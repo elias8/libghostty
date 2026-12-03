@@ -25,6 +25,14 @@ void main() {
         expect(result.consumed, 3);
         expect(result.width, 2);
       });
+
+      test('widens a text-default emoji with a skin tone modifier', () {
+        expect(unicodeGraphemeWidth([0x261D]), (consumed: 1, width: 1));
+        expect(unicodeGraphemeWidth([0x261D, 0x1F3FB]), (
+          consumed: 2,
+          width: 2,
+        ));
+      });
     });
   });
 }

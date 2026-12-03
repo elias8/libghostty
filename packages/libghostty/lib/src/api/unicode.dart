@@ -25,9 +25,11 @@ int unicodeCodepointWidth(int codepoint) {
 ///
 /// This uses the same segmentation and width rules as terminal grapheme
 /// clustering mode 2027. It accounts for emoji variation selectors,
-/// ZWJ sequences, combining marks, and skin tone modifiers. When mode 2027 is
-/// disabled, terminal layout is predicted by summing [unicodeCodepointWidth]
-/// for each codepoint instead.
+/// ZWJ sequences, combining marks, and skin tone modifiers. A skin tone
+/// modifier that extends an emoji cluster makes it two cells wide, including
+/// text-default emoji such as U+261D followed by U+1F3FB.
+/// When mode 2027 is disabled, terminal layout is predicted by summing
+/// [unicodeCodepointWidth] for each codepoint instead.
 ///
 /// This is not a streaming API. The provided list must contain a complete
 /// first grapheme cluster, or the logical end of the string. If input arrives

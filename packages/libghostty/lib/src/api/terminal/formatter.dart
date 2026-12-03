@@ -81,6 +81,11 @@ final class Formatter {
   /// Each call reads the terminal's current state, so calling [format]
   /// after a [Terminal.write] reflects the updated content.
   ///
+  /// In HTML output, targets starting with `http://`, `https://`, `mailto:`, or
+  /// `file://` keep their URLs. Prefix matching ignores case. Spaces and bytes
+  /// outside printable ASCII are percent-encoded. Other links keep their text
+  /// and use `#` as the target.
+  ///
   /// Throws [OutOfMemoryException] if the output buffer allocation fails.
   String format() {
     final handle = _requireHandle();

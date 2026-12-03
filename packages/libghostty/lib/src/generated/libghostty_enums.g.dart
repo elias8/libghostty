@@ -116,7 +116,7 @@ enum BuildInfo {
   featureGridIntrospection(18),
 
   /// Whether this build includes the `%glyph_protocol` feature, which lets
-  /// applications register custom glyphs with 's glyph protocol. It
+  /// applications register custom glyphs with Ghostty's glyph protocol. It
   /// has no functions of its own. See @ref features.
   ///
   /// Output type: bool *
@@ -574,7 +574,7 @@ enum FormatterOption {
   ///
   /// To format the terminal's active selection, read it with
   /// GHOSTTY_TERMINAL_DATA_SELECTION and set it here. For the same text
-  ///  copies to the clipboard, use plain output with
+  /// Ghostty copies to the clipboard, use plain output with
   /// GHOSTTY_FORMATTER_OPT_UNWRAP and GHOSTTY_FORMATTER_OPT_TRIM both true.
   ///
   /// @code{.c}
@@ -684,7 +684,7 @@ enum ImageProtocol {
 
 /// Physical key codes.
 ///
-/// The set of key codes that  is aware of. These represent physical keys
+/// The set of key codes that Ghostty is aware of. These represent physical keys
 /// on the keyboard and are layout-independent. For example, the "a" key on a US
 /// keyboard is the same as the "ф" key on a Russian keyboard, but both will
 /// report the same key_a value.
@@ -1619,23 +1619,55 @@ enum MouseEncoderOption {
   invalid(0),
 
   /// Mouse tracking mode (value: MouseTrackingMode,
-  /// default: GHOSTTY_MOUSE_TRACKING_NONE).
+  /// default: GHOSTTY_MOUSE_TRACKING_NONE). Changing it forgets the cell
+  /// remembered by GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL.
   event(1),
 
   /// Mouse output format (value: MouseFormat,
-  /// default: GHOSTTY_MOUSE_FORMAT_X10).
+  /// default: GHOSTTY_MOUSE_FORMAT_X10). Changing it forgets the cell
+  /// remembered by GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL.
   format(2),
 
   /// Renderer size context (value: MouseEncoderSize, default: a
-  /// 1x1 pixel screen with 1x1 pixel cells and no padding).
+  /// 1x1 pixel screen with 1x1 pixel cells and no padding). Changing it
+  /// forgets the cell remembered by
+  /// GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL. Setting the size it
+  /// already has does nothing, so it's fine to set it before every event.
   size(3),
 
   /// Whether any mouse button is currently pressed (value: bool,
   /// default: false).
   anyButtonPressed(4),
 
-  /// Whether to enable motion deduplication by last cell (value: bool,
+  /// Whether to skip motion events that stay in the same cell (value: bool,
   /// default: false).
+  ///
+  /// When this is on, the encoder remembers the cell of the last event it
+  /// wrote, and writes nothing for a motion event in that same cell. Motion
+  /// is reported only when the pointer moves to a different cell. This is
+  /// what xterm and Ghostty do, and it's what most programs expect. Turn it
+  /// on unless you have a reason not to.
+  ///
+  /// The SGR-Pixels format reports positions in pixels rather than cells,
+  /// so this option has no effect on it. Every motion event is written.
+  ///
+  /// The encoder forgets the remembered cell when the tracking mode, the
+  /// format or the size changes, so the first motion after a change is
+  /// always written. Setting an option to the value it already has doesn't
+  /// count as a change. Turning this option off, or calling
+  /// ghostty_mouse_encoder_reset(), forgets it too.
+  ///
+  /// That means you can sync the encoder before every event safely:
+  ///
+  /// @code{.c}
+  /// ghostty_mouse_encoder_set(encoder,
+  /// GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &(bool){true});
+  ///
+  /// // For each mouse event:
+  /// ghostty_mouse_encoder_set_from_terminal(encoder, terminal);
+  /// ghostty_mouse_encoder_set(encoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+  /// ghostty_mouse_encoder_encode(encoder, event, buf, sizeof(buf), &written);
+  /// @endcode
   trackLastCell(5);
 
   final int value;
@@ -1813,7 +1845,7 @@ enum OptimizeMode {
 /// macOS option key behavior.
 ///
 /// Determines whether the "option" key on macOS is treated as "alt" or not.
-/// See the  `macos-option-as-alt` configuration option for more details.
+/// See the Ghostty `macos-option-as-alt` configuration option for more details.
 ///
 /// @ingroup key
 enum OptionAsAlt {
@@ -3036,7 +3068,7 @@ enum SearchData {
   ///
   /// Matches are found a page at a time, so the list can include
   /// matches slightly outside the visible viewport when they share a
-  /// page with it. 's own renderer behaves the same way.
+  /// page with it. Ghostty's own renderer behaves the same way.
   /// Converting each match to viewport coordinates with
   /// ghostty_terminal_point_from_grid_ref() clips this naturally: skip
   /// matches that fail the conversion or whose row is beyond the
@@ -3356,7 +3388,7 @@ enum SelectionGestureEventOption {
   /// Word-boundary codepoints: Codepoints*.
   ///
   /// The codepoints are copied into event-owned storage when set. If unset,
-  /// operations that need word boundaries use 's defaults.
+  /// operations that need word boundaries use Ghostty's defaults.
   ///
   /// Valid for PRESS, DRAG, AUTOSCROLL_TICK, and DEEP_PRESS.
   wordBoundaryCodepoints(6),
@@ -4299,7 +4331,7 @@ enum TerminalData {
   /// There is intentionally no change notification for scroll state.
   /// Callers building scrollbars should poll this once per frame or
   /// per write batch and diff the result to detect changes; this is
-  /// what 's own renderer does.
+  /// what Ghostty's own renderer does.
   ///
   /// Output type: TerminalScrollbar *
   scrollbar(9),
@@ -4877,7 +4909,7 @@ enum TerminalOption {
   ///
   /// This is an estimate. Internally, libghostty only prunes bytes up
   /// to a "page"-granularity. A page is the minimum allocated unit of
-  /// grid space within . A page at the time of writing these docs
+  /// grid space within Ghostty. A page at the time of writing these docs
   /// is about 400KB, so the byte limit will be within this delta.
   ///
   /// This works alongside the line limit configuration. If both are set,
@@ -4910,7 +4942,7 @@ enum TerminalOption {
   ///
   /// This is an estimate. Internally, libghostty only prunes lines up
   /// to a "page"-granularity. A page is the minimum allocated unit of
-  /// grid space within . As a result, the actual available scrollback
+  /// grid space within Ghostty. As a result, the actual available scrollback
   /// lines will almost always be higher than configured. The magnitude
   /// of the difference depends on the number of used styles, graphemes, etc.
   /// since the row-count in a page is dynamic based on that. In general,

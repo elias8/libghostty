@@ -165,9 +165,9 @@ external double ghostty_color_contrast(
 @ffi.Native<ffi.Double Function(ffi.Pointer<ColorRgb>)>()
 external double ghostty_color_luminance(ffi.Pointer<ColorRgb> color);
 
-/// Get 's built-in default 256-color palette.
+/// Get Ghostty's built-in default 256-color palette.
 ///
-/// Writes exactly 256 entries: 's base16 defaults, the xterm
+/// Writes exactly 256 entries: Ghostty's base16 defaults, the xterm
 /// 6x6x6 color cube, and the grayscale ramp.
 ///
 /// @param[out] out The output palette, an array of exactly 256
@@ -180,19 +180,19 @@ external void ghostty_color_palette_default(ffi.Pointer<ColorRgb> out);
 /// Generate a 256-color palette from base colors.
 ///
 /// The base palette supplies indices 0-15, which are always preserved.
-/// If @p base is NULL, 's default palette is used. If @p skip is
+/// If @p base is NULL, Ghostty's default palette is used. If @p skip is
 /// NULL, no extra indices are skipped. Set bits in @p skip preserve those
 /// indices from @p base. The 216-color cube at indices 16-231 is generated
 /// with trilinear CIELAB interpolation, and the grayscale ramp at indices
 /// 232-255 is interpolated from the background to the foreground.
 ///
 /// For light themes, @p harmonious controls whether the generated palette
-/// keeps the background-to-foreground orientation. When false,
+/// keeps the background-to-foreground orientation. When false, Ghostty
 /// swaps the light background and dark foreground so the cube and ramp run
 /// dark-to-light. The output palette may be the same pointer as @p base.
 ///
 /// @param base The base palette, an array of exactly 256 ColorRgb
-/// values, or NULL to use 's default palette
+/// values, or NULL to use Ghostty's default palette
 /// @param skip The palette indices to preserve from @p base, or NULL for
 /// an empty mask
 /// @param bg The terminal background color (NULL does nothing)
@@ -222,9 +222,9 @@ external void ghostty_color_palette_generate(
   ffi.Pointer<ColorRgb> out,
 );
 
-/// Parse a flexible  color value.
+/// Parse a flexible Ghostty color value.
 ///
-/// Accepts 's terminal color syntax: X11 color names, hex colors
+/// Accepts Ghostty's terminal color syntax: X11 color names, hex colors
 /// in 3-, 6-, 9-, or 12-digit form (the leading # is optional for 3- and
 /// 6-digit values), and `rgb:<red>/<green>/<blue>` or
 /// `rgbi:<red>/<green>/<blue>` specifications. Leading and trailing spaces
@@ -254,9 +254,9 @@ Result ghostty_color_parse(
   return Result.fromValue(_ghostty_color_parse(value, len, out));
 }
 
-/// Parse a  palette entry.
+/// Parse a Ghostty palette entry.
 ///
-/// Accepts  palette config syntax: N=COLOR. N is a palette index
+/// Accepts Ghostty palette config syntax: N=COLOR. N is a palette index
 /// from 0 to 255 in decimal or in 0x, 0o, or 0b-prefixed form. Spaces and
 /// tabs around N and COLOR are ignored. COLOR accepts the same syntax as
 /// ghostty_color_parse().
@@ -299,7 +299,7 @@ Result ghostty_color_parse_palette_entry(
 
 /// Parse an X11 color name.
 ///
-/// The color name is resolved from 's embedded rgb.txt table.
+/// The color name is resolved from Ghostty's embedded rgb.txt table.
 /// Leading and trailing spaces and tabs are trimmed, and matching is
 /// ASCII case-insensitive. Hex values are not accepted by this function.
 ///
@@ -330,7 +330,7 @@ Result ghostty_color_parse_x11(
 /// Calculate perceived luminance for an RGB color.
 ///
 /// Returns a normalized value from 0.0 for black to 1.0 for white.
-///  treats a background color as light when this exceeds 0.5.
+/// Ghostty treats a background color as light when this exceeds 0.5.
 /// This is not the metric used internally by
 /// ghostty_color_palette_generate(), which uses CIELAB lightness.
 ///
@@ -434,7 +434,7 @@ Result ghostty_color_scheme_report_encode(
 @ffi.Native<ffi.Size Function()>()
 external int ghostty_color_x11_name_count();
 
-/// Get 's X11 color name table.
+/// Get Ghostty's X11 color name table.
 ///
 /// The returned pointer references static memory valid for the program
 /// lifetime and is never NULL. Entries are in rgb.txt order and are
@@ -2428,7 +2428,8 @@ Result ghostty_mouse_encoder_reset(MouseEncoder encoder) {
 ///
 /// Passing NULL for `value` resets the option to its default, the same
 /// value a new encoder starts with. Each option's default is listed on
-/// MouseEncoderOption.
+/// MouseEncoderOption. A reset works like setting the default
+/// yourself. If the option already has its default, nothing changes.
 ///
 /// @code{.c}
 /// MouseFormat format = GHOSTTY_MOUSE_FORMAT_SGR;
@@ -2469,9 +2470,13 @@ Result ghostty_mouse_encoder_set(
 /// Set encoder options from a terminal's current state.
 ///
 /// This sets tracking mode and output format from terminal state.
-/// It also clears the last-cell state, as ghostty_mouse_encoder_reset() does,
-/// so the next motion event isn't dropped as a repeat of the last cell.
 /// It does not modify size or any-button state.
+///
+/// If the terminal's tracking mode or format differs from the encoder's,
+/// the encoder also forgets the cell remembered by
+/// GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, so the next motion event is
+/// written even if it's in that cell. If neither differs, the encoder keeps
+/// the remembered cell. You can call this before every event.
 ///
 /// @param encoder The encoder handle
 /// @param terminal The terminal handle
@@ -6298,7 +6303,7 @@ Result ghostty_terminal_select_word(
 /// Derive the nearest word selection snapshot between two terminal grid refs.
 ///
 /// Starting at options->start, this searches toward options->end (inclusive)
-/// and returns the first selectable word found using 's word-selection
+/// and returns the first selectable word found using Ghostty's word-selection
 /// rules.
 ///
 /// This is useful for implementing double-click-and-drag selection in a UI. If
@@ -7044,13 +7049,21 @@ external int ghostty_unicode_codepoint_width(int cp);
 /// cluster is a valid emoji variation sequence base (per Unicode
 /// emoji-variation-sequences.txt). Invalid variation selectors are
 /// ignored entirely.
+/// - A skin tone modifier (U+1F3FB through U+1F3FF) that continues a
+/// cluster forces it wide (2), just like VS16. A modifier asks for the
+/// emoji form of the codepoint before it, so U+261D U+1F3FB (index
+/// pointing up, light skin tone) is 2 cells wide even though U+261D on
+/// its own is 1. A modifier only continues a cluster after an emoji that
+/// accepts skin tones, or after a Prepend codepoint such as U+0600.
+/// After anything else, such as "a", it starts a new cluster, which is
+/// 2 cells wide on its own.
 /// - Any other continuation codepoint that contributes to grapheme width
 /// forces the cluster wide (2). Note this means cluster width is NOT the
 /// maximum of per-codepoint widths: some continuation marks have narrow
 /// codepoint width yet still widen the cluster.
 ///
 /// Mode dependence: this models mode 2027 (grapheme clustering) enabled,
-/// which is 's recommended configuration. When mode 2027 is
+/// which is Ghostty's recommended configuration. When mode 2027 is
 /// disabled, clusters never combine and variation selectors never change
 /// width; predict layout in that case by summing
 /// ghostty_unicode_codepoint_width() over each codepoint instead.
@@ -7842,7 +7855,7 @@ final class ColorRgb extends ffi.Struct {
     ..ref.b = b;
 }
 
-/// An entry in 's X11 color name table.
+/// An entry in Ghostty's X11 color name table.
 ///
 /// @ingroup color
 final class ColorX11Entry extends ffi.Struct {
@@ -8283,7 +8296,7 @@ typedef DartGhosttyMode = int;
 ///
 /// Modifier side bits are only meaningful when the corresponding modifier bit is set.
 /// Not all platforms support distinguishing between left and right modifier
-/// keys and  is built to expect that some platforms may not provide this
+/// keys and Ghostty is built to expect that some platforms may not provide this
 /// information.
 ///
 /// @ingroup key
@@ -10394,7 +10407,7 @@ final class TerminalScrollbar extends ffi.Struct {
 /// This is a sized struct. Initialize it with GHOSTTY_INIT_SIZED(), then set
 /// the fields you need. See @ref sized-structs.
 ///
-/// If whitespace is NULL and whitespace_len is 0, 's default line-trim
+/// If whitespace is NULL and whitespace_len is 0, Ghostty's default line-trim
 /// whitespace codepoints are used. If whitespace_len is non-zero, whitespace
 /// must not be NULL.
 ///
@@ -10424,7 +10437,7 @@ final class TerminalSelectLineOptions extends ffi.Struct {
 /// This is a sized struct. Initialize it with GHOSTTY_INIT_SIZED(), then set
 /// the fields you need. See @ref sized-structs.
 ///
-/// If boundary_codepoints is NULL and boundary_codepoints_len is 0, 's
+/// If boundary_codepoints is NULL and boundary_codepoints_len is 0, Ghostty's
 /// default word-boundary codepoints are used. If boundary_codepoints_len is
 /// non-zero, boundary_codepoints must not be NULL.
 ///
@@ -10453,7 +10466,7 @@ final class TerminalSelectWordBetweenOptions extends ffi.Struct {
 /// This is a sized struct. Initialize it with GHOSTTY_INIT_SIZED(), then set
 /// the fields you need. See @ref sized-structs.
 ///
-/// If boundary_codepoints is NULL and boundary_codepoints_len is 0, 's
+/// If boundary_codepoints is NULL and boundary_codepoints_len is 0, Ghostty's
 /// default word-boundary codepoints are used. If boundary_codepoints_len is
 /// non-zero, boundary_codepoints must not be NULL.
 ///
