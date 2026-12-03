@@ -31,6 +31,7 @@ final class ViewAttachment extends ChangeNotifier {
   HyperlinkStyle? _idleLinkStyle;
   CellMetrics? _metrics;
   FocusNode? _focusNode;
+  Set<PhysicalKeyboardKey> _inheritedKeys = {};
   var _preeditText = '';
   var _wasFocused = false;
   ScrollController? _scrollController;
@@ -264,6 +265,12 @@ final class ViewAttachment extends ChangeNotifier {
 
   KeyEventResult handleKeyEvent(KeyEvent event) {
     if (_disposed || _controller.isDisposed) return .ignored;
+    final key = event.physicalKey;
+    if (_inheritedKeys.contains(key)) {
+      final freshPress = event is KeyDownEvent && !event.synthesized;
+      if (freshPress || event is KeyUpEvent) _inheritedKeys.remove(key);
+      if (!freshPress) return .handled;
+    }
     final result = _dispatchKeyEvent(event);
     if (_disposed || _controller.isDisposed) return result;
     if (result == .handled || result == .skipRemainingHandlers) {
@@ -319,6 +326,9 @@ final class ViewAttachment extends ChangeNotifier {
     focusNode.addListener(_handleFocusChanged);
     _textInput.viewId = viewId;
     if (_wasFocused) {
+      if (!wasFocused || !identical(previousFocusNode, focusNode)) {
+        _inheritedKeys = HardwareKeyboard.instance.physicalKeysPressed;
+      }
       if (!wasFocused) _controller._handleFocusChanged(focused: true);
       _textInput.ensureAttached();
     }
@@ -331,6 +341,7 @@ final class ViewAttachment extends ChangeNotifier {
     _focusNode?.removeListener(_handleFocusChanged);
     _focusNode = null;
     _wasFocused = false;
+    _inheritedKeys.clear();
     _preeditText = '';
     _textInput.detach();
   }
@@ -406,6 +417,9 @@ final class ViewAttachment extends ChangeNotifier {
     final focused = _focusNode?.hasFocus ?? false;
     if (focused == _wasFocused) return;
     _wasFocused = focused;
+    _inheritedKeys = focused
+        ? HardwareKeyboard.instance.physicalKeysPressed
+        : {};
     _controller._handleFocusChanged(focused: focused);
     if (_disposed || _controller.isDisposed) return;
     _syncBlink();
