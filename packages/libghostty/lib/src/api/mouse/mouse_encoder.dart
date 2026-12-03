@@ -114,8 +114,9 @@ final class MouseEncoder {
   ///
   /// Describes the rendered terminal geometry used to convert surface-space
   /// pixel positions into encoded cell coordinates. Call once up front and
-  /// again whenever the terminal grid dimensions or cell size change;
+  /// again whenever the terminal grid dimensions or cell size change.
   /// [encode] needs this to produce a non-empty sequence.
+  /// Setting the same size preserves the last cell used for deduplication.
   void setSize(MouseEncoderSize size) {
     final handle = _requireHandle();
     bindings.mouse.mouseEncoderSetSize(handle, size);
@@ -132,8 +133,10 @@ final class MouseEncoder {
 
   /// Sets whether to enable motion deduplication by last cell.
   ///
-  /// When enabled, consecutive motion events that resolve to the same cell are
-  /// suppressed. Call [reset] to clear the deduplication state.
+  /// When enabled, a motion event in the last reported cell is suppressed.
+  /// Changes to tracking mode, output format, or size clear the remembered
+  /// cell. Disabling deduplication or calling [reset] also clears it.
+  /// SGR-Pixels continues to report motion within the same cell.
   void setTrackLastCell({required bool enabled}) {
     final handle = _requireHandle();
     bindings.mouse.mouseEncoderSetBoolOpt(
@@ -147,8 +150,9 @@ final class MouseEncoder {
   ///
   /// Reads the terminal's mouse tracking mode and output format and applies
   /// them to the encoder. Call immediately before each [encode] so the
-  /// produced sequence matches the terminal's current state. Does not modify
-  /// size or any-button state.
+  /// produced sequence matches the terminal's current state. The last cell
+  /// used for deduplication is preserved when both settings match.
+  /// Size and button state are configured separately.
   void sync(Terminal terminal) {
     final handle = _requireHandle();
     final terminalHandle = terminal._requireHandle();

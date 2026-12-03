@@ -81,15 +81,9 @@ void extractEnums({
   var bindingsStr = bindingsBuf.toString();
 
   if (docPrefix != null) {
-    final docRegex = RegExp('(/// .*)$docPrefix');
-    enumStr = enumStr.replaceAllMapped(
-      docRegex,
-      (m) => m.group(0)!.replaceFirst(docPrefix, ''),
-    );
-    bindingsStr = bindingsStr.replaceAllMapped(
-      docRegex,
-      (m) => m.group(0)!.replaceFirst(docPrefix, ''),
-    );
+    final docRegex = RegExp('(/// .*?)${RegExp.escape(docPrefix)}(?=[A-Z])');
+    enumStr = enumStr.replaceAllMapped(docRegex, (m) => m[1]!);
+    bindingsStr = bindingsStr.replaceAllMapped(docRegex, (m) => m[1]!);
   }
 
   File(enumsPath).writeAsStringSync(enumStr);

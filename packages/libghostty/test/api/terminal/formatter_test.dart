@@ -63,6 +63,24 @@ void main() {
         expect(result, contains('\x1b['));
       });
 
+      test('restricts HTML link targets and encodes non-ASCII URLs', () {
+        terminal.write(
+          utf8.encode(
+            '\x1b]8;;custom:opaque\x1b\\Hidden target\x1b]8;;\x1b\\ '
+            '\x1b]8;;https://example.com/café\x1b\\Allowed link\x1b]8;;\x1b\\',
+          ),
+        );
+        final formatter = Formatter(terminal: terminal, format: .html);
+        addTearDown(formatter.dispose);
+
+        final result = formatter.format();
+        expect(result, contains('href="#">Hidden target</a>'));
+        expect(
+          result,
+          contains('href="https://example.com/caf%C3%A9">Allowed link</a>'),
+        );
+      });
+
       test('strips trailing whitespace when trim is true', () {
         terminal.write(Uint8List.fromList('Hi'.codeUnits));
         final trimmed = Formatter(
