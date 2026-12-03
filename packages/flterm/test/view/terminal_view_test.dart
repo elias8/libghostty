@@ -1121,6 +1121,72 @@ void main() {
       });
     });
 
+    group('hardware key ownership', () {
+      testWidgets('a replacement controller does not inherit held keys', (
+        tester,
+      ) async {
+        final replacement = TerminalController();
+        final focus = FocusNode();
+        addTearDown(replacement.dispose);
+        addTearDown(focus.dispose);
+        writeUtf8(controller, '\x1b[=31u');
+        writeUtf8(replacement, '\x1b[=31u');
+        final originalOutput = <Uint8List>[];
+        final replacementOutput = <Uint8List>[];
+        controller.onOutput = originalOutput.add;
+        replacement.onOutput = replacementOutput.add;
+
+        Future<void> show(TerminalController target) async {
+          await tester.pumpWidget(
+            wrapInApp(controller: target, focusNode: focus, autofocus: true),
+          );
+          await tester.pump();
+        }
+
+        await show(controller);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+        expect(decodeOutput(originalOutput), '\x1b[1;1:1D\x1b[1;1:1C');
+
+        await show(replacement);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+
+        expect(
+          decodeOutput(replacementOutput),
+          '\x1b[1;1:1D\x1b[1;1:2D\x1b[1;1:3D',
+        );
+      }, variant: TargetPlatformVariant.all());
+
+      testWidgets('focus gain does not claim a key already held', (
+        tester,
+      ) async {
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        await tester.pumpWidget(
+          wrapInApp(controller: controller, focusNode: focus),
+        );
+        final output = <Uint8List>[];
+        controller.onOutput = output.add;
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+        focus.requestFocus();
+        await tester.pump();
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+
+        expect(decodeOutput(output), '\x1b[D\x1b[D');
+      });
+    });
+
     testWidgets('Kitty keyboard input reports Caps Lock', (tester) async {
       writeUtf8(controller, '\x1b[=31u');
       final output = <Uint8List>[];
