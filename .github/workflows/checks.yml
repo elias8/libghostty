@@ -14,7 +14,6 @@ jobs:
     outputs:
       libghostty: ${{ steps.filter.outputs.libghostty }}
       flterm: ${{ steps.filter.outputs.flterm }}
-      ptyx: ${{ steps.filter.outputs.ptyx }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -36,16 +35,6 @@ jobs:
               - '!packages/libghostty/**/*.md'
               - 'packages/flterm/**'
               - '!packages/flterm/**/*.md'
-              - 'analysis_options.yaml'
-              - 'all_lint_rules.yaml'
-              - 'pubspec.yaml'
-              - 'pubspec.lock'
-              - '.github/workflows/pr-check.yml'
-              - '.github/workflows/checks.yml'
-              - '.github/workflows/build.yml'
-            ptyx:
-              - 'packages/ptyx/**'
-              - '!packages/ptyx/**/*.md'
               - 'analysis_options.yaml'
               - 'all_lint_rules.yaml'
               - 'pubspec.yaml'
@@ -104,36 +93,12 @@ jobs:
         working-directory: packages/flterm
         run: dart pub publish --dry-run
 
-  analyze-ptyx:
-    name: analyze-ptyx
-    needs: [changes]
-    if: needs.changes.outputs.ptyx == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          cache: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - run: flutter pub get
-      - run: dart format --set-exit-if-changed packages/ptyx
-      - run: dart analyze packages/ptyx
-      - name: publish dry run ptyx
-        working-directory: packages/ptyx
-        run: dart pub publish --dry-run
-
   analyze:
     name: analyze
     if: always()
     needs:
       - analyze-libghostty
       - analyze-flterm
-      - analyze-ptyx
     runs-on: ubuntu-latest
     steps:
       - name: verify package analysis
@@ -379,118 +344,6 @@ jobs:
         working-directory: packages/flterm/example
         run: flutter build web --release --wasm
 
-  test-ptyx-dart:
-    name: test-ptyx-dart-${{ matrix.os }}
-    needs: [analyze-ptyx, changes]
-    if: needs.changes.outputs.ptyx == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-arm64
-            runner: macos-latest
-          - os: linux-x64
-            runner: ubuntu-latest
-          - os: windows-x64
-            runner: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-tags: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          cache: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/git
-            ~/.cargo/registry
-            packages/ptyx/native/target
-          key: cargo-ptyx-dart-${{ runner.os }}-${{ hashFiles('packages/ptyx/native/Cargo.lock') }}
-          restore-keys: cargo-ptyx-dart-${{ runner.os }}-
-      - name: install rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - name: configure dart sdk
-        run: |
-          SDK="$(dirname "$(dirname "$(command -v dart)")")"
-          if command -v cygpath >/dev/null 2>&1; then
-            SDK="$(cygpath -w "$SDK")"
-          fi
-          printf 'DART_SDK=%s\n' "$SDK" >> "$GITHUB_ENV"
-          printf 'PTYX_DART_SDK=%s\n' "$SDK" >> "$GITHUB_ENV"
-      - run: flutter pub get
-      - name: run tests
-        working-directory: packages/ptyx
-        run: dart test
-
-  test-ptyx-rust:
-    name: test-ptyx-rust-${{ matrix.os }}
-    needs: [analyze-ptyx, changes]
-    if: needs.changes.outputs.ptyx == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    defaults:
-      run:
-        shell: bash
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: macos-arm64
-            runner: macos-latest
-          - os: linux-x64
-            runner: ubuntu-latest
-          - os: windows-x64
-            runner: windows-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-tags: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          channel: stable
-          cache: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/git
-            ~/.cargo/registry
-            packages/ptyx/native/target
-          key: cargo-ptyx-rust-${{ runner.os }}-${{ hashFiles('packages/ptyx/native/Cargo.lock') }}
-          restore-keys: cargo-ptyx-rust-${{ runner.os }}-
-      - name: install rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup component add rustfmt
-      - name: configure dart sdk
-        run: |
-          SDK="$(dirname "$(dirname "$(command -v dart)")")"
-          if command -v cygpath >/dev/null 2>&1; then
-            SDK="$(cygpath -w "$SDK")"
-          fi
-          printf 'DART_SDK=%s\n' "$SDK" >> "$GITHUB_ENV"
-          printf 'PTYX_DART_SDK=%s\n' "$SDK" >> "$GITHUB_ENV"
-      - name: check rust formatting
-        run: cargo fmt --manifest-path packages/ptyx/native/Cargo.toml -- --check
-      - name: run rust tests
-        run: cargo test --manifest-path packages/ptyx/native/Cargo.toml
-      - name: build rust docs
-        run: cargo doc --manifest-path packages/ptyx/native/Cargo.toml --no-deps
-
   # Single required status that aggregates every job above.
   # Branch protection requires only this context, which lets the matrix
   # and path-filtered jobs skip without blocking merges. Fails if any
@@ -504,14 +357,11 @@ jobs:
       - analyze
       - analyze-libghostty
       - analyze-flterm
-      - analyze-ptyx
       - test-libghostty-native
       - test-libghostty-wasm
       - test-flterm-golden
       - test-flterm-desktop
       - test-flterm-web
-      - test-ptyx-dart
-      - test-ptyx-rust
     runs-on: ubuntu-latest
     steps:
       - name: verify required checks
