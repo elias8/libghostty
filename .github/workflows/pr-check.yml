@@ -1,25 +1,13 @@
-name: pr-check
-run-name: pr-check
+name: pr-checks
+run-name: pr-checks
 
 on:
   pull_request:
-    branches: [ main ]
-    paths:
-      - 'packages/**'
-      - 'analysis_options.yaml'
-      - 'all_lint_rules.yaml'
-      - 'pubspec.yaml'
-      - 'pubspec.lock'
-      - '.github/workflows/pr-check.yml'
-      - '.github/workflows/checks.yml'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/release-flterm.yml'
-      - '.github/dependabot.yml'
-      - '.github/FUNDING.yml'
+    branches: [main]
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}

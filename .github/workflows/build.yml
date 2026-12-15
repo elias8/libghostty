@@ -1,17 +1,15 @@
-name: build
+name: Build and prepare releases
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'packages/libghostty/**'
-      - '!packages/libghostty/lib/src/hook/asset_hashes.dart'
-      - '.github/workflows/build.yml'
-      - '.github/workflows/checks.yml'
 
 concurrency:
   group: build-native
-  cancel-in-progress: false
+  queue: max
+
+permissions:
+  contents: read
 
 env:
   ZIG_VERSION: "0.17.0"
@@ -21,18 +19,31 @@ jobs:
     name: changes
     runs-on: ubuntu-latest
     outputs:
-      libghostty: ${{ steps.filter.outputs.libghostty }}
+      libghostty: ${{ steps.versions.outputs.native }}
+      libghostty-version: ${{ steps.versions.outputs.libghostty }}
+      flterm-version: ${{ steps.versions.outputs.flterm }}
+      targets: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
         with:
-          filters: |
-            libghostty:
-              - 'packages/libghostty/**'
-              - '!packages/libghostty/lib/src/hook/asset_hashes.dart'
-              - '.github/workflows/build.yml'
-              - '.github/workflows/checks.yml'
+          fetch-depth: 0
+      - id: versions
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$BEFORE" =~ ^0+$ ]]; then
+            BEFORE=$(git hash-object -w -t tree /dev/null)
+          else
+            bash .github/scripts/release-versions.sh "$BEFORE" >> "$GITHUB_OUTPUT"
+          fi
+          native_changes=$(git diff --name-only "$BEFORE" HEAD -- packages/libghostty \
+            .github/native-targets.json .github/workflows/build.yml .github/workflows/checks.yml \
+            ':(exclude)packages/libghostty/lib/src/hook/asset_hashes.dart')
+          if [[ -n "$native_changes" ]]; then
+            echo 'native=true' >> "$GITHUB_OUTPUT"
+          fi
+      - id: targets
+        run: echo "matrix=$(jq -c . .github/native-targets.json)" >> "$GITHUB_OUTPUT"
 
   validate:
     name: validate
@@ -48,7 +59,11 @@ jobs:
 
   checks:
     needs: [changes, validate]
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: |
+      !cancelled() && needs.changes.result == 'success' &&
+      (needs.validate.result == 'success' || needs.validate.result == 'skipped') &&
+      (needs.changes.outputs.libghostty == 'true' ||
+       needs.changes.outputs.libghostty-version != '' || needs.changes.outputs.flterm-version != '')
     uses: ./.github/workflows/checks.yml
 
   build-native:
@@ -62,50 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - target: aarch64-macos
-            runner: macos-15
-            ext: dylib
-          - target: x86_64-macos
-            runner: macos-15
-            ext: dylib
-          - target: aarch64-ios
-            build_target: aarch64-ios.13.0
-            runner: macos-15
-            ext: dylib
-          - target: aarch64-ios-simulator
-            build_target: aarch64-ios.13.0-simulator
-            runner: macos-15
-            ext: dylib
-            extra_args: -Dcpu=apple_a17
-          - target: x86_64-ios-simulator
-            runner: macos-15
-            ext: dylib
-          - target: x86_64-linux-gnu
-            runner: ubuntu-latest
-            ext: so
-          - target: aarch64-linux-gnu
-            runner: ubuntu-latest
-            ext: so
-          - target: x86_64-linux-musl
-            runner: ubuntu-latest
-            ext: so
-          - target: x86_64-windows
-            runner: windows-latest
-            ext: dll
-          - target: aarch64-windows
-            build_target: aarch64-windows-gnu
-            runner: ubuntu-latest
-            ext: dll
-          - target: aarch64-linux-android
-            runner: ubuntu-latest
-            ext: so
-          - target: x86_64-linux-android
-            runner: ubuntu-latest
-            ext: so
-          - target: arm-linux-androideabi
-            runner: ubuntu-latest
-            ext: so
+        include: ${{ fromJSON(needs.changes.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
@@ -122,7 +94,6 @@ jobs:
         run: |
           COMMIT=$(cat packages/libghostty/ghostty.version)
           echo "full=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "short=${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ghostty-cache
         with:
@@ -135,99 +106,96 @@ jobs:
           mkdir -p ghostty-src
           tar xzf ghostty.tar.gz -C ghostty-src --strip-components=1
           rm ghostty.tar.gz
-      - name: compile
+      - name: compile native library
+        if: matrix.ext != 'wasm'
         working-directory: ghostty-src
         run: zig build -Demit-lib-vt=true --release=fast -Dtarget=${{ matrix.build_target || matrix.target }} ${{ matrix.extra_args }}
-      - name: prepare artifact
-        id: artifact
-        run: |
-          FILENAME="libghostty-${{ matrix.target }}.${{ matrix.ext }}"
-          cp ghostty-src/zig-out/*/*ghostty-vt.${{ matrix.ext }} "$FILENAME"
-          echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.artifact.outputs.filename }}
-          path: ${{ steps.artifact.outputs.filename }}
-          retention-days: 1
-
-  build-wasm:
-    name: build-wasm
-    needs: [changes, checks]
-    if: needs.changes.outputs.libghostty == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - name: resolve ghostty source
-        id: ghostty
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          echo "full=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "short=${COMMIT:0:7}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ghostty-cache
-        with:
-          path: ghostty-src
-          key: ghostty-src-${{ steps.ghostty.outputs.full }}
-      - name: download ghostty source
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL "https://github.com/ghostty-org/ghostty/archive/${{ steps.ghostty.outputs.full }}.tar.gz" -o ghostty.tar.gz
-          mkdir -p ghostty-src
-          tar xzf ghostty.tar.gz -C ghostty-src --strip-components=1
-          rm ghostty.tar.gz
-      - name: compile wasm
+      - name: compile Wasm
+        if: matrix.ext == 'wasm'
         working-directory: ghostty-src
         run: zig build -Demit-lib-vt=true -Dtarget=wasm32-freestanding -Doptimize=ReleaseSmall
       - name: prepare artifact
         id: artifact
         run: |
-          FILENAME="libghostty-wasm32-freestanding.wasm"
-          cp ghostty-src/zig-out/bin/ghostty-vt.wasm "$FILENAME"
+          FILENAME="libghostty-${{ matrix.target }}.${{ matrix.ext }}"
+          if [[ "${{ matrix.ext }}" == wasm ]]; then
+            cp ghostty-src/zig-out/bin/ghostty-vt.wasm "$FILENAME"
+          else
+            cp ghostty-src/zig-out/*/*ghostty-vt.${{ matrix.ext }} "$FILENAME"
+          fi
           echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.artifact.outputs.filename }}
           path: ${{ steps.artifact.outputs.filename }}
-          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
-  update-hashes:
-    name: update-hashes
-    needs: [changes, build-native, build-wasm]
-    if: needs.changes.outputs.libghostty == 'true'
+  prepare-release:
+    needs: [changes, checks, build-native]
+    if: |
+      !cancelled() && needs.checks.result == 'success' &&
+      (needs.build-native.result == 'success' || needs.build-native.result == 'skipped') &&
+      (needs.changes.outputs.libghostty-version != '' || needs.changes.outputs.flterm-version != '')
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: release-app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.release-app.outputs.token }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changes.outputs.libghostty-version != ''
         with:
-          path: artifacts
+          pattern: libghostty-*
+          path: ${{ runner.temp }}/binaries
           merge-multiple: true
-      - name: download ghostty source
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          curl -fsSL "https://github.com/ghostty-org/ghostty/archive/$COMMIT.tar.gz" -o ghostty.tar.gz
-          mkdir -p ghostty
-          tar xzf ghostty.tar.gz -C ghostty --strip-components=1
-          rm ghostty.tar.gz
-      - name: isolate from repo git
-        run: touch ghostty/.git
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        if: needs.changes.outputs.libghostty-version != ''
         with:
           channel: stable
           cache: true
-      - name: generate asset hashes
-        working-directory: packages/libghostty
+      - name: Prepare libghostty release
+        if: needs.changes.outputs.libghostty-version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.changes.outputs.libghostty-version }}
+          FLTERM: ${{ needs.changes.outputs.flterm-version }}
         run: |
+          tag="libghostty-v$VERSION"
+          binaries="$RUNNER_TEMP/binaries"
+          tagged=$(git ls-remote --refs origin "refs/tags/$tag" | cut -f1)
+          if [[ -n "$tagged" ]]; then
+            git fetch origin "refs/tags/$tag"
+            [[ $(git show -s --format='%(trailers:key=Release-Signal,valueonly)' "$tagged") == "$GITHUB_SHA" ]]
+            exit 0
+          fi
+          bash .github/scripts/release-assets.sh "$binaries"
           flutter pub get
-          dart run tool/generate_binary_hash.dart ../../artifacts
-      - name: upload asset hashes
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: asset-hashes
-          path: packages/libghostty/lib/src/hook/asset_hashes.dart
-          retention-days: 1
+          (cd packages/libghostty && dart tool/generate_binary_hash.dart "$binaries" "$tag")
+          draft=$(gh release view "$tag" --json isDraft,targetCommitish) || draft=null
+          if [[ "$draft" == null ]]; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "libghostty v$VERSION" --notes ''
+          else
+            jq -e --arg signal "$GITHUB_SHA" '.isDraft and .targetCommitish == $signal' <<< "$draft" > /dev/null
+          fi
+          hashes=packages/libghostty/lib/src/hook/asset_hashes.dart
+          if ! bash .github/scripts/release-assets.sh "$tag" "$hashes"; then
+            [[ -z $(git ls-remote --heads origin "refs/heads/release-check/$tag-*") ]]
+            gh release upload "$tag" "$binaries"/libghostty-* --clobber
+            bash .github/scripts/release-assets.sh "$tag" "$hashes"
+          fi
+          bash .github/scripts/release-commit.sh prepare "$tag" "$FLTERM"
+      - name: Tag flterm-only release
+        if: needs.changes.outputs.libghostty-version == ''
+        env:
+          VERSION: ${{ needs.changes.outputs.flterm-version }}
+        run: git push origin "HEAD:refs/tags/flterm-v$VERSION"
