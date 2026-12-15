@@ -14,11 +14,13 @@ jobs:
     outputs:
       libghostty: ${{ steps.filter.outputs.libghostty }}
       flterm: ${{ steps.filter.outputs.flterm }}
+      release-ready: ${{ steps.release-order.outputs.ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
+          predicate-quantifier: some-with-excludes
           filters: |
             libghostty:
               - 'packages/libghostty/**'
@@ -27,6 +29,8 @@ jobs:
               - 'all_lint_rules.yaml'
               - 'pubspec.yaml'
               - 'pubspec.lock'
+              - '.github/scripts/check-publish.sh'
+              - '.github/scripts/release-versions.sh'
               - '.github/workflows/pr-check.yml'
               - '.github/workflows/checks.yml'
               - '.github/workflows/build.yml'
@@ -39,9 +43,25 @@ jobs:
               - 'all_lint_rules.yaml'
               - 'pubspec.yaml'
               - 'pubspec.lock'
+              - '.github/scripts/check-publish.sh'
+              - '.github/scripts/release-versions.sh'
               - '.github/workflows/pr-check.yml'
               - '.github/workflows/checks.yml'
               - '.github/workflows/build.yml'
+      - name: Check release metadata and order
+        id: release-order
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          source .github/scripts/release-versions.sh
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          bash .github/scripts/release-versions.sh "$BASE_SHA" > /dev/null
+          if release_base_is_ready "$BASE_SHA" HEAD; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          fi
 
   analyze-libghostty:
     name: analyze-libghostty
@@ -67,8 +87,7 @@ jobs:
       - run: dart format --set-exit-if-changed packages/libghostty
       - run: dart analyze packages/libghostty
       - name: publish dry run libghostty
-        working-directory: packages/libghostty
-        run: dart pub publish --dry-run
+        run: bash .github/scripts/check-publish.sh packages/libghostty
 
   analyze-flterm:
     name: analyze-flterm
@@ -90,8 +109,7 @@ jobs:
       - run: dart format --set-exit-if-changed packages/flterm
       - run: dart analyze packages/flterm
       - name: publish dry run flterm
-        working-directory: packages/flterm
-        run: dart pub publish --dry-run
+        run: bash .github/scripts/check-publish.sh packages/flterm
 
   analyze:
     name: analyze
@@ -368,5 +386,9 @@ jobs:
         run: |
           if [[ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
             echo "One or more required checks failed or were cancelled."
+            exit 1
+          fi
+          if [[ "${{ needs.changes.outputs.release-ready }}" == false ]]; then
+            echo "Wait for the libghostty hash commit on main, then update this PR."
             exit 1
           fi

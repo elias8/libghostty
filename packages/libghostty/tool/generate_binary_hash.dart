@@ -5,16 +5,9 @@ import 'package:crypto/crypto.dart';
 import 'package:libghostty/src/hook/ghostty_source.dart';
 import 'package:path/path.dart' as p;
 
-/// SHA256 hashes for pre-built native binaries.
+/// Writes asset hashes for the prebuilt binaries in the given directory.
 ///
-/// A GH actions step will download all libghostty binaries attached to a
-/// release to `artifacts/`.
-///
-/// This program replaces `lib/src/hook/asset_hashes.dart` to reference
-/// those hashes.
-///
-/// When given an argument, that is interpreted as a tag name about to be
-/// released. It asserts the source matches what this script would generate.
+/// The optional tag identifies the GitHub release that serves those binaries.
 void main(List<String> args) {
   if (args.isEmpty) {
     throw ArgumentError(

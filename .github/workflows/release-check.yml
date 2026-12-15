@@ -1,0 +1,35 @@
+name: release-check
+
+on:
+  push:
+    branches: ['release-check/libghostty-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.ref }}
+
+jobs:
+  checks:
+    if: github.event.deleted != true
+    uses: ./.github/workflows/checks.yml
+
+  promote:
+    needs: [checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        id: release-app
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          token: ${{ steps.release-app.outputs.token }}
+      - env:
+          GH_TOKEN: ${{ steps.release-app.outputs.token }}
+        run: bash .github/scripts/release-commit.sh promote
