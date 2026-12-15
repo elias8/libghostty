@@ -93,6 +93,10 @@ jobs:
           - target: x86_64-windows
             runner: windows-latest
             ext: dll
+          - target: aarch64-windows
+            build_target: aarch64-windows-gnu
+            runner: ubuntu-latest
+            ext: dll
           - target: aarch64-linux-android
             runner: ubuntu-latest
             ext: so
