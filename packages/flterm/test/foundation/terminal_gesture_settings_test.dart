@@ -13,7 +13,7 @@ void main() {
         expect(settings.selectAllShortcut, isTrue);
         expect(settings.blockSelectionModifier, GestureModifier.alt);
         expect(settings.longPressSelectionShape, TerminalSelectionShape.normal);
-        expect(settings.lineSelectMode, LineSelectMode.content);
+        expect(settings.lineSelectMode, LineSelectMode.full);
         expect(settings.selectionBehaviors, SelectionGestureBehaviors.standard);
         expect(settings.touchSelectionHandles, isTrue);
         expect(settings.magnifierConfiguration, isNull);
@@ -82,7 +82,7 @@ void main() {
           longPressSelectionShape: TerminalSelectionShape.rectangle,
         );
         const differentLineSelect = TerminalGestureSettings(
-          lineSelectMode: LineSelectMode.full,
+          lineSelectMode: LineSelectMode.content,
         );
         const differentBehaviors = TerminalGestureSettings(
           selectionBehaviors: SelectionGestureBehaviors(

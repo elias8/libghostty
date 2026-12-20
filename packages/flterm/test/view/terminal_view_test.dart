@@ -577,6 +577,95 @@ void main() {
       );
     });
 
+    testWidgets('mode 1049 clears with the primary pen on each entry', (
+      tester,
+    ) async {
+      final font = File(
+        'test/fixtures/fonts/JetBrainsMono-Regular.ttf',
+      ).readAsBytesSync();
+      final boundaryKey = GlobalKey();
+      TerminalViewGeometry? geometry;
+      const untouched = [Position(row: 3, col: 7), Position(row: 2, col: 6)];
+      const enter = '\x1b[?1049h';
+      const leave = '\x1b[?1049l';
+
+      Future<List<int>> backgrounds() async {
+        await tester.pump();
+        await tester.pump();
+        final boundary =
+            boundaryKey.currentContext!.findRenderObject()!
+                as RenderRepaintBoundary;
+        return (await tester.runAsync(() async {
+          final frame = await boundary.toImage();
+          try {
+            final data = (await frame.toByteData())!;
+            return [
+              for (final cell in untouched)
+                data.getUint32(
+                  (geometry!.cellRect(cell)!.center.dy.floor() * frame.width +
+                          geometry!.cellRect(cell)!.center.dx.floor()) *
+                      4,
+                ),
+            ];
+          } finally {
+            frame.dispose();
+          }
+        }))!;
+      }
+
+      try {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 360,
+                height: 210,
+                child: RepaintBoundary(
+                  key: boundaryKey,
+                  child: TerminalView(
+                    controller: controller,
+                    fontData: font,
+                    padding: EdgeInsets.zero,
+                    showKeyboard: false,
+                    overlayBuilder: (_, value) {
+                      geometry = value;
+                      return const SizedBox.shrink();
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        writeUtf8(controller, '\x1b[?25l\x1b[49m');
+        final primary = await backgrounds();
+
+        writeUtf8(controller, '$enter\x1b[48;2;200;0;0m$leave');
+        expect(await backgrounds(), primary);
+        writeUtf8(controller, '$enter\x1b[H\x1b[49mhello');
+        expect(
+          await backgrounds(),
+          primary,
+          reason: 'Entering again must not use the previous alternate pen.',
+        );
+        writeUtf8(controller, '\x1b[2J');
+        expect(await backgrounds(), primary);
+
+        writeUtf8(
+          controller,
+          '$leave\x1b[48;2;0;88;121m$enter\x1b[H\x1b[49mhello',
+        );
+        expect(await backgrounds(), [
+          0x005879ff,
+          0x005879ff,
+        ], reason: 'Untouched cells must use the inherited primary pen.');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }, tags: const ['ffi']);
+
     testWidgets('alternate screen keeps soft keyboard enabled', (tester) async {
       final calls = recordTextInputCalls();
       await tester.pumpWidget(

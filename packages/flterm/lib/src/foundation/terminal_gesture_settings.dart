@@ -8,15 +8,14 @@ import 'package:libghostty/libghostty.dart' show SelectionGestureBehaviors;
 /// which held key switches from normal to block selection during drag.
 enum GestureModifier { alt, control, meta, shift }
 
-/// How triple-click line selection determines the end column.
+/// Whether a line-wise selection includes its surrounding whitespace.
 ///
-/// Configures the trailing edge behavior when the gesture detector
-/// resolves a line selection via [TerminalGestureSettings.lineSelectMode].
+/// Used by [TerminalGestureSettings.lineSelectMode].
 enum LineSelectMode {
-  /// Selection ends at the last non-empty cell, trimming trailing blanks.
+  /// Trim leading and trailing whitespace.
   content,
 
-  /// Selection extends to the full row width regardless of content.
+  /// Keep the entire logical line, including indentation and trailing blanks.
   full,
 }
 
@@ -77,11 +76,12 @@ final class TerminalGestureSettings {
   /// [TerminalController.selectAll] still selects programmatically.
   final bool selectAllShortcut;
 
-  /// How triple-click line selection determines the end column.
+  /// How a mouse gesture configured for line selection treats whitespace.
   ///
-  /// [LineSelectMode.content] (default) trims trailing empty cells.
-  /// [LineSelectMode.full] always selects the full row width, which
-  /// is useful when pasting output where trailing whitespace matters.
+  /// [LineSelectMode.full] (default) includes whitespace and blank lines.
+  /// [LineSelectMode.content] trims leading and trailing whitespace from
+  /// endpoint lines while keeping blank lines spanned by a drag.
+  /// Both respect Ghostty's semantic prompt boundaries.
   final LineSelectMode lineSelectMode;
 
   /// Modifier key that switches drag selection to block (rectangular) mode.
@@ -122,7 +122,7 @@ final class TerminalGestureSettings {
     this.longPressSelection = true,
     this.touchSelectionHandles = true,
     this.magnifierConfiguration,
-    this.lineSelectMode = .content,
+    this.lineSelectMode = .full,
     this.blockSelectionModifier = .alt,
     this.selectionBehaviors = .standard,
     this.longPressSelectionShape = .normal,

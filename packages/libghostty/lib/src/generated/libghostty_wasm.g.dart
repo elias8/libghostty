@@ -811,6 +811,8 @@ extension type GhosttyExports(JSObject _) implements JSObject {
   /// Note that the `macos_option_as_alt` option cannot be determined from
   /// terminal state and is reset to `GHOSTTY_OPTION_AS_ALT_FALSE` by this
   /// call. Use ghostty_key_encoder_set() to set it afterward if needed.
+  /// The same goes for GHOSTTY_KEY_ENCODER_OPT_WIN32_INPUT, which this call
+  /// resets to false.
   ///
   /// @param encoder The encoder handle
   /// @param terminal The terminal handle
@@ -901,6 +903,15 @@ extension type GhosttyExports(JSObject _) implements JSObject {
   ///
   /// @ingroup key
   external void ghostty_key_event_get_utf8(Pointer sret, int event);
+
+  /// Get the key as a Windows keyboard reported it.
+  ///
+  /// @param event The key event handle
+  /// @return The values last set with ghostty_key_event_set_win32(), or a
+  /// zeroed struct if none were set or `event` is NULL
+  ///
+  /// @ingroup key
+  external void ghostty_key_event_get_win32(Pointer sret, int event);
 
   /// Create a new key event instance.
   ///
@@ -1019,6 +1030,114 @@ extension type GhosttyExports(JSObject _) implements JSObject {
   ///
   /// @ingroup key
   external int ghostty_key_event_set_utf8(int event, int utf8);
+
+  /// Set the key as a Windows keyboard reported it.
+  ///
+  /// Only the encoder's GHOSTTY_KEY_ENCODER_OPT_WIN32_INPUT option uses these
+  /// values. GhosttyKeyEventWin32 describes each field and the window message
+  /// it comes from. The struct is copied, and setting a zeroed struct clears
+  /// the values.
+  ///
+  /// For each value that is set, the encoder uses it in the record in place of
+  /// the value it would work out:
+  ///
+  /// - `virtual_key`: the record has this code. A key the encoder has no code
+  /// for, such as GHOSTTY_KEY_UNIDENTIFIED, now gets a record too. The key
+  /// event's text goes in that record when it is a single character, unless
+  /// the code is VK_PROCESSKEY (0xE5). Windows gives that code to a key an
+  /// input method used, and text from an input method is written as plain
+  /// text instead.
+  /// - `scan_code`: the record has this code, and `extended` decides whether
+  /// it is marked as an extended key.
+  /// - `unicode_char`: the record has this character, when `has_unicode_char`
+  /// is true. Without it, the encoder works the character out, using
+  /// `virtual_key` if it is set.
+  ///
+  /// Windows repeats the key's character in its release, so give the release
+  /// the character of the press too. A release without one gets the character
+  /// the encoder works out.
+  ///
+  /// In a window procedure, the values come from the key's message and the
+  /// character messages that TranslateMessage() posts after it. Most keys
+  /// type one UTF-16 unit, but a character such as an emoji is two, and
+  /// Windows posts one message for each. Take every one of them out of the
+  /// queue, or the rest are handled a second time as ordinary text:
+  ///
+  /// @code{.c}
+  /// case WM_KEYDOWN:
+  /// case WM_SYSKEYDOWN: {
+  /// GhosttyKeyEventWin32 win32 = {
+  /// .virtual_key = (uint16_t)wParam,
+  /// .scan_code = (uint16_t)((lParam >> 16) & 0xFF),
+  /// .extended = (lParam >> 24) & 1,
+  ///
+  /// // No character message means the key typed nothing, which is
+  /// // a value too, so the character is always set.
+  /// .has_unicode_char = true,
+  /// };
+  ///
+  /// // The key's character messages are the next ones in the queue.
+  /// WCHAR units[8];
+  /// int count = 0;
+  /// MSG next;
+  /// while (count < 8 &&
+  /// PeekMessageW(&next, hwnd, 0, 0, PM_NOREMOVE) &&
+  /// (next.message == WM_CHAR || next.message == WM_SYSCHAR)) {
+  /// units[count++] = (WCHAR)next.wParam;
+  /// PeekMessageW(&next, hwnd, next.message, next.message, PM_REMOVE);
+  /// }
+  /// if (count > 0) win32.unicode_char = units[0];
+  /// ghostty_key_event_set_win32(event, win32);
+  ///
+  /// // The units are also the key's text. Control characters, such as
+  /// // the ones Ctrl types, must not be set as text.
+  /// char utf8[32];
+  /// int len = 0;
+  /// if (count > 0 && units[0] >= 0x20 && units[0] != 0x7F) {
+  /// len = WideCharToMultiByte(CP_UTF8, 0, units, count,
+  /// utf8, sizeof(utf8), NULL, NULL);
+  /// }
+  /// ghostty_key_event_set_utf8(event, (GhosttyString){
+  /// .ptr = (const uint8_t *)utf8,
+  /// .len = (size_t)len,
+  /// });
+  ///
+  /// // Set the action, key and mods, then encode.
+  /// char out[128];
+  /// size_t written = 0;
+  /// ghostty_key_encoder_encode(encoder, event, out, sizeof(out), &written);
+  /// // Write out[0..written] to the pty.
+  ///
+  /// // The event doesn't copy its text, so it still points at utf8,
+  /// // which goes out of scope here. Clear the text so a later use of
+  /// // the event can't read it.
+  /// ghostty_key_event_set_utf8(event, (GhosttyString){0});
+  /// break;
+  /// }
+  /// @endcode
+  ///
+  /// For example, Ctrl with the "#" key of a German keyboard types the control
+  /// character 0x1C. The encoder can't work out either the code or the
+  /// character for this key, so both come from Windows:
+  ///
+  /// @code{.c}
+  /// GhosttyKeyEventWin32 win32 = {
+  /// .virtual_key = 0xBF, // VK_OEM_2
+  /// .scan_code = 0x2B,
+  /// .has_unicode_char = true,
+  /// .unicode_char = 0x1C,
+  /// };
+  /// GhosttyResult result = ghostty_key_event_set_win32(event, win32);
+  /// @endcode
+  ///
+  /// @param event The key event handle
+  /// @param win32 The values Windows reported for the key
+  /// @return GHOSTTY_SUCCESS on success, or GHOSTTY_INVALID_VALUE if `event`
+  /// is NULL or `virtual_key` or `scan_code` is above 0xFF. On error
+  /// the event is not changed.
+  ///
+  /// @ingroup key
+  external int ghostty_key_event_set_win32(int event, int win32);
 
   /// Advance playing animations and get the time of the next frame.
   ///

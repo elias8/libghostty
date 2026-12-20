@@ -590,63 +590,108 @@ void main() {
         expect(selection.endCol, 11);
       });
 
-      testWidgets('triple click selects line content only', (tester) async {
-        writeToTerminal(controller, 'Hello');
-
-        await tester.pumpWidget(buildHandler(controller: controller));
-
-        await tapMouse(tester, const Offset(40, 0), count: 3);
-
-        final selection = terminalFor(controller).selection!;
-        expect(selection.startCol, 0);
-        expect(selection.endCol, 5);
-      });
-
-      testWidgets('triple click on wrapped line selects full terminal line', (
+      testWidgets('content mode trims the line surrounding whitespace', (
         tester,
       ) async {
-        final narrowController = TerminalController(
-          config: const TerminalConfig(cols: 10, rows: 5),
-        );
-        addTearDown(narrowController.dispose);
-
-        writeToTerminal(narrowController, 'ABCDEFGHIJKLMNO');
-
-        await tester.pumpWidget(buildHandler(controller: narrowController));
-
-        await tapMouse(tester, const Offset(8, 16), count: 3);
-
-        final selection = terminalFor(narrowController).selection!;
-        expect(selection.startRow, 0);
-        expect(selection.startCol, 0);
-        expect(selection.endRow, 1);
-        expect(selection.endCol, 5);
-      });
-
-      testWidgets('triple click with fullRow mode selects entire row width', (
-        tester,
-      ) async {
-        final wideController = TerminalController(
-          config: const TerminalConfig(cols: 20, rows: 5),
-        );
-        addTearDown(wideController.dispose);
-
-        writeToTerminal(wideController, 'Hello');
-
+        writeToTerminal(controller, '  Hello  ');
         await tester.pumpWidget(
           buildHandler(
-            controller: wideController,
+            controller: controller,
             gestureSettings: const TerminalGestureSettings(
-              lineSelectMode: .full,
+              lineSelectMode: .content,
             ),
           ),
         );
 
-        await tapMouse(tester, const Offset(8, 0), count: 3);
+        await tapMouse(tester, const Offset(40, 0), count: 3);
 
-        final selection = terminalFor(wideController).selection!;
-        expect(selection.endCol, 20);
+        final selection = terminalFor(controller).selection!;
+        expect(selection.startCol, 2);
+        expect(selection.endCol, 7);
       });
+
+      for (final (mode, endColumn) in [
+        (LineSelectMode.full, 10),
+        (LineSelectMode.content, 5),
+      ]) {
+        testWidgets(
+          'triple click follows a wrapped line in ${mode.name} mode',
+          (tester) async {
+            final narrowController = TerminalController(
+              config: const TerminalConfig(cols: 10, rows: 5),
+            );
+            addTearDown(narrowController.dispose);
+            writeToTerminal(narrowController, 'ABCDEFGHIJKLMNO');
+            await tester.pumpWidget(
+              buildHandler(
+                controller: narrowController,
+                gestureSettings: TerminalGestureSettings(lineSelectMode: mode),
+              ),
+            );
+
+            await tapMouse(tester, const Offset(8, 16), count: 3);
+
+            final selection = terminalFor(narrowController).selection!;
+            expect(selection.startRow, 0);
+            expect(selection.startCol, 0);
+            expect(selection.endRow, 1);
+            expect(selection.endCol, endColumn);
+          },
+        );
+      }
+
+      testWidgets(
+        'the default line selection includes blanks and blank lines',
+        (tester) async {
+          writeToTerminal(controller, '  Hello  \r\n');
+          await tester.pumpWidget(buildHandler(controller: controller));
+          final terminal = terminalFor(controller);
+
+          await tapMouse(tester, const Offset(40, 0), count: 3);
+
+          expect(terminal.selection!.startCol, 0);
+          expect(terminal.selection!.endCol, terminal.geometry.cols);
+
+          await tapMouse(tester, const Offset(40, 32), count: 3);
+
+          expect(terminal.selection!.startRow, 2);
+          expect(terminal.selection!.startCol, 0);
+          expect(terminal.selection!.endCol, terminal.geometry.cols);
+        },
+      );
+
+      for (final mode in LineSelectMode.values) {
+        testWidgets('line drag retains the ${mode.name} endpoint policy', (
+          tester,
+        ) async {
+          writeToTerminal(controller, '  left  \r\n   right  \r\n');
+          await tester.pumpWidget(
+            buildHandler(
+              controller: controller,
+              gestureSettings: TerminalGestureSettings(lineSelectMode: mode),
+            ),
+          );
+          final terminal = terminalFor(controller);
+          final width = terminal.geometry.cols;
+          const start = Offset(32, 8);
+          await tapMouse(tester, start, count: 2);
+
+          final gesture = await mouseDown(tester, start);
+          await gesture.moveTo(const Offset(40, 24));
+
+          final selection = terminal.selection!;
+          expect(selection.startRow, 0);
+          expect(selection.startCol, mode == .content ? 2 : 0);
+          expect(selection.endRow, 1);
+          expect(selection.endCol, mode == .content ? 8 : width);
+
+          await gesture.moveTo(const Offset(40, 40));
+          await gesture.up();
+
+          expect(terminal.selection!.endRow, 2);
+          expect(terminal.selection!.endCol, width);
+        });
+      }
 
       testWidgets('tap counting resets on distant clicks', (tester) async {
         await tester.pumpWidget(buildHandler(controller: controller));
@@ -820,6 +865,7 @@ void main() {
           buildHandler(
             controller: controller,
             gestureSettings: const TerminalGestureSettings(
+              lineSelectMode: .content,
               selectionBehaviors: SelectionGestureBehaviors(
                 singleClick: .line,
                 doubleClick: .word,
@@ -843,6 +889,7 @@ void main() {
           buildHandler(
             controller: controller,
             gestureSettings: const TerminalGestureSettings(
+              lineSelectMode: .content,
               selectionBehaviors: SelectionGestureBehaviors(
                 singleClick: .cell,
                 doubleClick: .line,
