@@ -345,6 +345,10 @@ final class FfiTerminalBindings implements TerminalBindings {
       _getBool(terminal, .mouseTracking, 'ghostty_terminal_get');
 
   @override
+  bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal) =>
+      _getBoolOptional(terminal, .mouseShiftCapture);
+
+  @override
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal) =>
       .fromValue(_getU32(terminal, .mouseShape, 'ghostty_terminal_get'));
 
@@ -1460,6 +1464,9 @@ final class FfiTerminalBindings implements TerminalBindings {
       data,
       _outBool.cast(),
     );
+    if (result == .unsupported && data == .mouseShiftCapture) {
+      return null;
+    }
     return checkOptionalCode(result.value, operation: 'ghostty_terminal_get')
         ? _outBool.value
         : null;

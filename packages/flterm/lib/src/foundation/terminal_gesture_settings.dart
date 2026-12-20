@@ -8,6 +8,25 @@ import 'package:libghostty/libghostty.dart' show SelectionGestureBehaviors;
 /// which held key switches from normal to block selection during drag.
 enum GestureModifier { alt, control, meta, shift }
 
+/// How Shift affects mouse-button reporting while terminal tracking is active.
+///
+/// The running terminal application can request local selection or reporting
+/// with XTSHIFTESCAPE. Only the two preference policies honor that request.
+/// Wheel and trackpad scroll reports do not use this policy.
+enum MouseShiftCapture {
+  /// Keep shifted button gestures local unless the application requests them.
+  preferLocal,
+
+  /// Report shifted button gestures unless the application opts out.
+  preferApplication,
+
+  /// Always keep shifted button gestures local.
+  alwaysLocal,
+
+  /// Always report shifted button gestures to the application.
+  alwaysApplication,
+}
+
 /// Whether a line-wise selection includes its surrounding whitespace.
 ///
 /// Used by [TerminalGestureSettings.lineSelectMode].
@@ -19,12 +38,10 @@ enum LineSelectMode {
   full,
 }
 
-/// Controls which terminal selection affordances are enabled and how press
-/// gestures behave.
+/// Controls terminal selection affordances and Shift-modified mouse buttons.
 ///
-/// Passed to [TerminalView.gestureSettings]. Only affects selection
-/// behavior: mouse tracking (for terminal programs) and focus gestures
-/// work regardless of these settings.
+/// Passed to [TerminalView.gestureSettings]. Unmodified terminal mouse
+/// tracking and focus behavior are independent of selection settings.
 ///
 /// ```dart
 /// TerminalView(
@@ -90,9 +107,12 @@ final class TerminalGestureSettings {
   /// Set to null to disable modifier-based block selection.
   /// This modifier also switches selection shape during touch-handle drags.
   ///
-  /// Avoid [GestureModifier.shift]: Shift is used to bypass terminal
-  /// mouse tracking, and the two behaviors would conflict.
+  /// In a tracked terminal, Shift may be captured by the application
+  /// before it can switch local selection shape.
   final GestureModifier? blockSelectionModifier;
+
+  /// Host policy for Shift-modified mouse-button gestures.
+  final MouseShiftCapture mouseShiftCapture;
 
   /// Selection shape used for long-press gestures on touch devices.
   ///
@@ -124,6 +144,7 @@ final class TerminalGestureSettings {
     this.magnifierConfiguration,
     this.lineSelectMode = .full,
     this.blockSelectionModifier = .alt,
+    this.mouseShiftCapture = .preferLocal,
     this.selectionBehaviors = .standard,
     this.longPressSelectionShape = .normal,
     this.wordBoundaries,
@@ -135,6 +156,7 @@ final class TerminalGestureSettings {
     selectionBehaviors.doubleClick,
     selectionBehaviors.tripleClick,
     blockSelectionModifier,
+    mouseShiftCapture,
     longPressSelectionShape,
     lineSelectMode,
     dragSelection,
@@ -156,6 +178,7 @@ final class TerminalGestureSettings {
           selectionBehaviors.tripleClick ==
               other.selectionBehaviors.tripleClick &&
           blockSelectionModifier == other.blockSelectionModifier &&
+          mouseShiftCapture == other.mouseShiftCapture &&
           longPressSelectionShape == other.longPressSelectionShape &&
           lineSelectMode == other.lineSelectMode &&
           dragSelection == other.dragSelection &&

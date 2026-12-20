@@ -167,7 +167,9 @@ sealed class TerminalController implements Listenable {
   ///
   /// Programs enable DEC private modes 9, 1000, 1002, or 1003 to receive
   /// mouse reports. When active, pointer events are encoded and sent to the
-  /// program instead of performing selection. Hold Shift to bypass tracking.
+  /// program instead of performing selection. A shifted button gesture can
+  /// remain local depending on the view's gesture settings and the program.
+  /// Wheel and trackpad scrolling remain tracked.
   MouseTrackingMode get mouseTracking;
 
   /// The mouse pointer shape most recently requested by the terminal program.

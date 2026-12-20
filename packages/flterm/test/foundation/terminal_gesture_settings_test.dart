@@ -14,6 +14,7 @@ void main() {
         expect(settings.blockSelectionModifier, GestureModifier.alt);
         expect(settings.longPressSelectionShape, TerminalSelectionShape.normal);
         expect(settings.lineSelectMode, LineSelectMode.full);
+        expect(settings.mouseShiftCapture, MouseShiftCapture.preferLocal);
         expect(settings.selectionBehaviors, SelectionGestureBehaviors.standard);
         expect(settings.touchSelectionHandles, isTrue);
         expect(settings.magnifierConfiguration, isNull);
@@ -84,6 +85,9 @@ void main() {
         const differentLineSelect = TerminalGestureSettings(
           lineSelectMode: LineSelectMode.content,
         );
+        const differentMouseShiftCapture = TerminalGestureSettings(
+          mouseShiftCapture: MouseShiftCapture.alwaysLocal,
+        );
         const differentBehaviors = TerminalGestureSettings(
           selectionBehaviors: SelectionGestureBehaviors(
             singleClick: SelectionGestureBehavior.word,
@@ -106,6 +110,7 @@ void main() {
         expect(a, isNot(equals(differentLongPress)));
         expect(a, isNot(equals(differentLineSelect)));
         expect(a, isNot(equals(differentBehaviors)));
+        expect(a, isNot(equals(differentMouseShiftCapture)));
         expect(a, isNot(equals(differentWordBoundaries)));
       });
     });

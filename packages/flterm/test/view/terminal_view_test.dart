@@ -3357,9 +3357,7 @@ void main() {
         expect(fixture.scrollController.position.pixels, isNot(initialPixels));
       });
 
-      testWidgets('Shift leaves trackpad pan available to scrolling', (
-        tester,
-      ) async {
+      testWidgets('Shift pan reports to the tracked terminal', (tester) async {
         final fixture = await pumpScrollableTerminal(tester);
         final initialPixels = fixture.scrollController.position.pixels;
         writeUtf8(controller, '\x1b[?1003h\x1b[?1006h');
@@ -3380,11 +3378,14 @@ void main() {
         await tester.pump();
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
 
-        expect(output, isEmpty);
-        expect(fixture.scrollController.position.pixels, isNot(initialPixels));
+        expect(
+          utf8.decode(output.expand((bytes) => bytes).toList()),
+          contains('\x1b[<68;'),
+        );
+        expect(fixture.scrollController.position.pixels, initialPixels);
       });
 
-      testWidgets('virtual Shift leaves trackpad pan available to scrolling', (
+      testWidgets('virtual Shift pan reports to the tracked terminal', (
         tester,
       ) async {
         final fixture = await pumpScrollableTerminal(tester);
@@ -3406,8 +3407,11 @@ void main() {
         await tester.sendEventToBinding(pointer.panZoomEnd());
         await tester.pump();
 
-        expect(output, isEmpty);
-        expect(fixture.scrollController.position.pixels, isNot(initialPixels));
+        expect(
+          utf8.decode(output.expand((bytes) => bytes).toList()),
+          contains('\x1b[<68;'),
+        );
+        expect(fixture.scrollController.position.pixels, initialPixels);
       });
 
       testWidgets('pixel offset maps to terminal row after existing scroll', (

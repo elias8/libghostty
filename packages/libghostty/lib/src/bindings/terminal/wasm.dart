@@ -372,6 +372,20 @@ final class WasmTerminalBindings implements TerminalBindings {
       _getBool(terminal, .mouseTracking, 'ghostty_terminal_get');
 
   @override
+  bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal) {
+    final frame = _scratch.acquire(const []);
+    try {
+      return _readOptionalBool(
+        terminal,
+        .mouseShiftCapture,
+        frame.variableAddress(0, 1),
+      );
+    } finally {
+      frame.release();
+    }
+  }
+
+  @override
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal) =>
       .fromValue(_getU32(terminal, .mouseShape, 'ghostty_terminal_get'));
 
@@ -1777,20 +1791,31 @@ final class WasmTerminalBindings implements TerminalBindings {
   }
 
   bool? _getOptionalBool(LibGhosttyHandle terminal, TerminalData data) {
-    final pointer = _requirePointer(_exports.allocateBytes(1));
+    final pointer = _allocateBytes(1);
     try {
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        data.value,
-        pointer,
-      );
-      if (!checkOptionalCode(result, operation: 'ghostty_terminal_get')) {
-        return null;
-      }
-      return _memory.readU8(pointer) != 0;
+      return _readOptionalBool(terminal, data, pointer);
     } finally {
       _exports.freeBytes(pointer, 1);
     }
+  }
+
+  bool? _readOptionalBool(
+    LibGhosttyHandle terminal,
+    TerminalData data,
+    int pointer,
+  ) {
+    final result = _exports.ghostty_terminal_get(
+      terminal.value,
+      data.value,
+      pointer,
+    );
+    if (result == Result.unsupported.value && data == .mouseShiftCapture) {
+      return null;
+    }
+    if (!checkOptionalCode(result, operation: 'ghostty_terminal_get')) {
+      return null;
+    }
+    return _memory.readU8(pointer) != 0;
   }
 
   RgbColor? _getOptionalColor(LibGhosttyHandle terminal, TerminalData data) {

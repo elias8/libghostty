@@ -61,6 +61,8 @@ abstract interface class TerminalBindings {
   int terminalGetKittyKeyboardFlags(LibGhosttyHandle terminal);
   TerminalMemoryUsage terminalGetMemoryUsage(LibGhosttyHandle terminal);
   bool terminalGetMouseTracking(LibGhosttyHandle terminal);
+
+  bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal);
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal);
   String terminalGetPwd(LibGhosttyHandle terminal);
   int terminalGetRows(LibGhosttyHandle terminal);

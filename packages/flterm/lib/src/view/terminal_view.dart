@@ -223,6 +223,7 @@ final class _TerminalViewState extends State<TerminalView>
                   links: _attachment.links,
                   metrics: _metrics,
                   readVirtualMods: _attachment.readVirtualMods,
+                  readMouseShiftCapture: _attachment.readMouseShiftCapture,
                   onMouseInput: _attachment.onMouseInput,
                   onScrollInput: _attachment.onScrollInput,
                   settings: widget.gestureSettings,
