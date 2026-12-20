@@ -137,6 +137,7 @@ void main() {
           alignment: Alignment.topLeft,
           child: InteractionRegion(
             readVirtualMods: resolvedAttachment.readVirtualMods,
+            readMouseShiftCapture: resolvedAttachment.readMouseShiftCapture,
             onMouseInput: resolvedAttachment.onMouseInput,
             onScrollInput: resolvedAttachment.onScrollInput,
             selection: resolvedAttachment.selectionInput,
@@ -590,63 +591,108 @@ void main() {
         expect(selection.endCol, 11);
       });
 
-      testWidgets('triple click selects line content only', (tester) async {
-        writeToTerminal(controller, 'Hello');
-
-        await tester.pumpWidget(buildHandler(controller: controller));
-
-        await tapMouse(tester, const Offset(40, 0), count: 3);
-
-        final selection = terminalFor(controller).selection!;
-        expect(selection.startCol, 0);
-        expect(selection.endCol, 5);
-      });
-
-      testWidgets('triple click on wrapped line selects full terminal line', (
+      testWidgets('content mode trims the line surrounding whitespace', (
         tester,
       ) async {
-        final narrowController = TerminalController(
-          config: const TerminalConfig(cols: 10, rows: 5),
-        );
-        addTearDown(narrowController.dispose);
-
-        writeToTerminal(narrowController, 'ABCDEFGHIJKLMNO');
-
-        await tester.pumpWidget(buildHandler(controller: narrowController));
-
-        await tapMouse(tester, const Offset(8, 16), count: 3);
-
-        final selection = terminalFor(narrowController).selection!;
-        expect(selection.startRow, 0);
-        expect(selection.startCol, 0);
-        expect(selection.endRow, 1);
-        expect(selection.endCol, 5);
-      });
-
-      testWidgets('triple click with fullRow mode selects entire row width', (
-        tester,
-      ) async {
-        final wideController = TerminalController(
-          config: const TerminalConfig(cols: 20, rows: 5),
-        );
-        addTearDown(wideController.dispose);
-
-        writeToTerminal(wideController, 'Hello');
-
+        writeToTerminal(controller, '  Hello  ');
         await tester.pumpWidget(
           buildHandler(
-            controller: wideController,
+            controller: controller,
             gestureSettings: const TerminalGestureSettings(
-              lineSelectMode: .full,
+              lineSelectMode: .content,
             ),
           ),
         );
 
-        await tapMouse(tester, const Offset(8, 0), count: 3);
+        await tapMouse(tester, const Offset(40, 0), count: 3);
 
-        final selection = terminalFor(wideController).selection!;
-        expect(selection.endCol, 20);
+        final selection = terminalFor(controller).selection!;
+        expect(selection.startCol, 2);
+        expect(selection.endCol, 7);
       });
+
+      for (final (mode, endColumn) in [
+        (LineSelectMode.full, 10),
+        (LineSelectMode.content, 5),
+      ]) {
+        testWidgets(
+          'triple click follows a wrapped line in ${mode.name} mode',
+          (tester) async {
+            final narrowController = TerminalController(
+              config: const TerminalConfig(cols: 10, rows: 5),
+            );
+            addTearDown(narrowController.dispose);
+            writeToTerminal(narrowController, 'ABCDEFGHIJKLMNO');
+            await tester.pumpWidget(
+              buildHandler(
+                controller: narrowController,
+                gestureSettings: TerminalGestureSettings(lineSelectMode: mode),
+              ),
+            );
+
+            await tapMouse(tester, const Offset(8, 16), count: 3);
+
+            final selection = terminalFor(narrowController).selection!;
+            expect(selection.startRow, 0);
+            expect(selection.startCol, 0);
+            expect(selection.endRow, 1);
+            expect(selection.endCol, endColumn);
+          },
+        );
+      }
+
+      testWidgets(
+        'the default line selection includes blanks and blank lines',
+        (tester) async {
+          writeToTerminal(controller, '  Hello  \r\n');
+          await tester.pumpWidget(buildHandler(controller: controller));
+          final terminal = terminalFor(controller);
+
+          await tapMouse(tester, const Offset(40, 0), count: 3);
+
+          expect(terminal.selection!.startCol, 0);
+          expect(terminal.selection!.endCol, terminal.geometry.cols);
+
+          await tapMouse(tester, const Offset(40, 32), count: 3);
+
+          expect(terminal.selection!.startRow, 2);
+          expect(terminal.selection!.startCol, 0);
+          expect(terminal.selection!.endCol, terminal.geometry.cols);
+        },
+      );
+
+      for (final mode in LineSelectMode.values) {
+        testWidgets('line drag retains the ${mode.name} endpoint policy', (
+          tester,
+        ) async {
+          writeToTerminal(controller, '  left  \r\n   right  \r\n');
+          await tester.pumpWidget(
+            buildHandler(
+              controller: controller,
+              gestureSettings: TerminalGestureSettings(lineSelectMode: mode),
+            ),
+          );
+          final terminal = terminalFor(controller);
+          final width = terminal.geometry.cols;
+          const start = Offset(32, 8);
+          await tapMouse(tester, start, count: 2);
+
+          final gesture = await mouseDown(tester, start);
+          await gesture.moveTo(const Offset(40, 24));
+
+          final selection = terminal.selection!;
+          expect(selection.startRow, 0);
+          expect(selection.startCol, mode == .content ? 2 : 0);
+          expect(selection.endRow, 1);
+          expect(selection.endCol, mode == .content ? 8 : width);
+
+          await gesture.moveTo(const Offset(40, 40));
+          await gesture.up();
+
+          expect(terminal.selection!.endRow, 2);
+          expect(terminal.selection!.endCol, width);
+        });
+      }
 
       testWidgets('tap counting resets on distant clicks', (tester) async {
         await tester.pumpWidget(buildHandler(controller: controller));
@@ -820,6 +866,7 @@ void main() {
           buildHandler(
             controller: controller,
             gestureSettings: const TerminalGestureSettings(
+              lineSelectMode: .content,
               selectionBehaviors: SelectionGestureBehaviors(
                 singleClick: .line,
                 doubleClick: .word,
@@ -843,6 +890,7 @@ void main() {
           buildHandler(
             controller: controller,
             gestureSettings: const TerminalGestureSettings(
+              lineSelectMode: .content,
               selectionBehaviors: SelectionGestureBehaviors(
                 singleClick: .cell,
                 doubleClick: .line,
@@ -1118,6 +1166,114 @@ void main() {
         final gesture = await mouseDown(tester, const Offset(24, 16));
         await gesture.up();
 
+        expect(events, isEmpty);
+      });
+
+      for (final policy in MouseShiftCapture.values) {
+        testWidgets('resolves program preference with ${policy.name}', (
+          tester,
+        ) async {
+          controller.toggleMod(const Mods.shift());
+          enableSgrMouseTracking(controller);
+          final events = <Uint8List>[];
+          controller.onOutput = events.add;
+          await tester.pumpWidget(
+            buildHandler(
+              controller: controller,
+              gestureSettings: TerminalGestureSettings(
+                mouseShiftCapture: policy,
+              ),
+            ),
+          );
+
+          Future<void> expectClick({required bool reported}) async {
+            events.clear();
+            await tapMouse(tester, const Offset(24, 16));
+            expect(sgrCodes(events), reported ? [4, 4] : isEmpty);
+          }
+
+          await expectClick(
+            reported:
+                policy == .preferApplication || policy == .alwaysApplication,
+          );
+          writeToTerminal(controller, '\x1b[>1s');
+          await expectClick(reported: policy != .alwaysLocal);
+          writeToTerminal(controller, '\x1b[>0s');
+          await expectClick(reported: policy == .alwaysApplication);
+        });
+      }
+
+      testWidgets('Shift hover reports without a pressed mouse button', (
+        tester,
+      ) async {
+        enableAnySgrMouseTracking(controller);
+        final events = <Uint8List>[];
+        controller.onOutput = events.add;
+        await tester.pumpWidget(buildHandler(controller: controller));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+        await sendPointerEvent(
+          tester,
+          const PointerHoverEvent(
+            position: Offset(24, 16),
+            kind: PointerDeviceKind.mouse,
+          ),
+        );
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+
+        expect(sgrCodes(events), [39]);
+      });
+
+      for (final (kind, name) in [
+        (PointerDeviceKind.stylus, 'pen click'),
+        (PointerDeviceKind.touch, 'touch tap'),
+      ]) {
+        testWidgets('a shifted $name honors the program preference', (
+          tester,
+        ) async {
+          enableSgrMouseTracking(controller);
+          writeToTerminal(controller, '\x1b[>1s');
+          controller.toggleMod(const Mods.shift());
+          final events = <Uint8List>[];
+          controller.onOutput = events.add;
+          await tester.pumpWidget(buildHandler(controller: controller));
+
+          await tester.tapAt(const Offset(24, 16), kind: kind);
+
+          expect(sgrCodes(events), [4, 4]);
+        });
+      }
+
+      testWidgets('a replacement view reads its current terminal preference', (
+        tester,
+      ) async {
+        final replacement = TerminalController();
+        addTearDown(replacement.dispose);
+        final events = <Uint8List>[];
+        controller.onOutput = events.add;
+        replacement.onOutput = events.add;
+        for (final current in [controller, replacement]) {
+          current.toggleMod(const Mods.shift());
+          enableSgrMouseTracking(current);
+        }
+        writeToTerminal(controller, '\x1b[>1s');
+
+        await tester.pumpWidget(buildHandler(controller: controller));
+        final first = await mouseDown(
+          tester,
+          const Offset(24, 16),
+          pointer: 504,
+        );
+        await first.up();
+        expect(sgrCodes(events), [4, 4]);
+
+        events.clear();
+        await tester.pumpWidget(buildHandler(controller: replacement));
+        final second = await mouseDown(
+          tester,
+          const Offset(24, 16),
+          pointer: 505,
+        );
+        await second.up();
         expect(events, isEmpty);
       });
 
@@ -1615,26 +1771,61 @@ void main() {
         expect(sgrCodes(events), [0, 32, 0]);
       });
 
-      testWidgets('keeps terminal ownership when Shift changes', (
+      testWidgets(
+        'Shift suppresses drag motion without losing button ownership',
+        (tester) async {
+          enableAnySgrMouseTracking(controller);
+          final events = <Uint8List>[];
+          controller.onOutput = events.add;
+          await tester.pumpWidget(buildHandler(controller: controller));
+          final gesture = await mouseDown(
+            tester,
+            const Offset(24, 16),
+            pointer: 1003,
+          );
+          events.clear();
+
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+          await gesture.moveBy(const Offset(8, 0));
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+          await gesture.up();
+
+          expect(sgrCodes(events), [0]);
+        },
+      );
+
+      testWidgets('Shift escape does not leak new buttons in a mouse chord', (
         tester,
       ) async {
         enableAnySgrMouseTracking(controller);
         final events = <Uint8List>[];
         controller.onOutput = events.add;
         await tester.pumpWidget(buildHandler(controller: controller));
-        final gesture = await mouseDown(
-          tester,
-          const Offset(24, 16),
-          pointer: 1003,
-        );
-        events.clear();
-
+        final mouse = TestPointer(506, PointerDeviceKind.mouse);
+        await sendPointerEvent(tester, mouse.down(const Offset(24, 16)));
         await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-        await gesture.moveBy(const Offset(8, 0));
+        await sendPointerEvent(
+          tester,
+          const PointerMoveEvent(
+            pointer: 506,
+            kind: PointerDeviceKind.mouse,
+            position: Offset(32, 16),
+            buttons: kPrimaryMouseButton | kSecondaryMouseButton,
+          ),
+        );
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
-        await gesture.up();
+        await sendPointerEvent(
+          tester,
+          const PointerMoveEvent(
+            pointer: 506,
+            kind: PointerDeviceKind.mouse,
+            position: Offset(40, 16),
+            buttons: kPrimaryMouseButton | kSecondaryMouseButton,
+          ),
+        );
+        await sendPointerEvent(tester, mouse.up());
 
-        expect(sgrCodes(events), [36, 0]);
+        expect(sgrCodes(events), [0, 32, 0]);
       });
 
       testWidgets('keeps simultaneous pointers independent', (tester) async {
@@ -2315,47 +2506,58 @@ void main() {
         expect(sgrCodes(events), [64, 64, 67, 67, 67]);
       });
 
-      testWidgets('does not claim trackpad pan with physical Shift', (
+      for (final physical in [true, false]) {
+        final modifier = physical ? 'physical' : 'virtual';
+        testWidgets('reports trackpad pan with $modifier Shift', (
+          tester,
+        ) async {
+          enableSgrMouseTracking(controller);
+          final events = <Uint8List>[];
+          controller.onOutput = events.add;
+          if (!physical) controller.toggleMod(const Mods.shift());
+
+          await tester.pumpWidget(buildHandler(controller: controller));
+          if (physical) await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+          final pointer = TestPointer(34, PointerDeviceKind.trackpad);
+          const position = Offset(24, 16);
+          await sendPointerEvent(tester, pointer.panZoomStart(position));
+          await sendPointerEvent(
+            tester,
+            pointer.panZoomUpdate(position, pan: const Offset(0, 16)),
+          );
+          await sendPointerEvent(tester, pointer.panZoomEnd());
+          if (physical) await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+
+          expect(sgrCodes(events), [68]);
+        });
+      }
+
+      testWidgets('Shift wheel reporting is independent of click policy', (
         tester,
       ) async {
         enableSgrMouseTracking(controller);
+        writeToTerminal(controller, '\x1b[>0s');
         final events = <Uint8List>[];
         controller.onOutput = events.add;
-
-        await tester.pumpWidget(buildHandler(controller: controller));
+        await tester.pumpWidget(
+          buildHandler(
+            controller: controller,
+            gestureSettings: const TerminalGestureSettings(
+              mouseShiftCapture: .alwaysLocal,
+            ),
+          ),
+        );
         await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-        final pointer = TestPointer(34, PointerDeviceKind.trackpad);
-        const position = Offset(24, 16);
-        await sendPointerEvent(tester, pointer.panZoomStart(position));
         await sendPointerEvent(
           tester,
-          pointer.panZoomUpdate(position, pan: const Offset(0, 16)),
+          const PointerScrollEvent(
+            position: Offset(24, 16),
+            scrollDelta: Offset(0, -16),
+          ),
         );
-        await sendPointerEvent(tester, pointer.panZoomEnd());
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
 
-        expect(events, isEmpty);
-      });
-
-      testWidgets('does not claim trackpad pan with virtual Shift', (
-        tester,
-      ) async {
-        enableSgrMouseTracking(controller);
-        final events = <Uint8List>[];
-        controller.onOutput = events.add;
-        controller.toggleMod(const Mods.shift());
-
-        await tester.pumpWidget(buildHandler(controller: controller));
-        final pointer = TestPointer(35, PointerDeviceKind.trackpad);
-        const position = Offset(24, 16);
-        await sendPointerEvent(tester, pointer.panZoomStart(position));
-        await sendPointerEvent(
-          tester,
-          pointer.panZoomUpdate(position, pan: const Offset(0, 16)),
-        );
-        await sendPointerEvent(tester, pointer.panZoomEnd());
-
-        expect(events, isEmpty);
+        expect(sgrCodes(events), [68]);
       });
 
       testWidgets('ignores trackpad scale and rotation without pan', (
@@ -3791,30 +3993,31 @@ void main() {
         expect(controller.hasSelection, isTrue);
       });
 
-      testWidgets('Shift bypasses tracked alternate-screen scrolling', (
-        tester,
-      ) async {
-        writeToTerminal(controller, '\x1b[?1049hhello');
-        enableSgrMouseTracking(controller);
-        controller.selectAll();
-        final events = <Uint8List>[];
-        controller.onOutput = events.add;
+      testWidgets(
+        'Shift scroll reports take precedence over alternate scroll',
+        (tester) async {
+          writeToTerminal(controller, '\x1b[?1049hhello');
+          enableSgrMouseTracking(controller);
+          controller.selectAll();
+          final events = <Uint8List>[];
+          controller.onOutput = events.add;
 
-        await tester.pumpWidget(buildHandler(controller: controller));
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
-        final pointer = TestPointer(56, PointerDeviceKind.trackpad);
-        const position = Offset(24, 16);
-        await sendPointerEvent(tester, pointer.panZoomStart(position));
-        await sendPointerEvent(
-          tester,
-          pointer.panZoomUpdate(position, pan: const Offset(0, 16)),
-        );
-        await sendPointerEvent(tester, pointer.panZoomEnd());
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+          await tester.pumpWidget(buildHandler(controller: controller));
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+          final pointer = TestPointer(56, PointerDeviceKind.trackpad);
+          const position = Offset(24, 16);
+          await sendPointerEvent(tester, pointer.panZoomStart(position));
+          await sendPointerEvent(
+            tester,
+            pointer.panZoomUpdate(position, pan: const Offset(0, 16)),
+          );
+          await sendPointerEvent(tester, pointer.panZoomEnd());
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
 
-        expect(events, isEmpty);
-        expect(controller.hasSelection, isTrue);
-      });
+          expect(sgrCodes(events), [68]);
+          expect(controller.hasSelection, isFalse);
+        },
+      );
     });
   });
 }

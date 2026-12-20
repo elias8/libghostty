@@ -301,6 +301,9 @@ final class ViewAttachment extends ChangeNotifier {
     _controller._handleTerminalScroll(event);
   }
 
+  bool? readMouseShiftCapture() =>
+      _disposed || _controller.isDisposed ? null : terminal.mouseShiftCapture;
+
   Mods readVirtualMods() =>
       _controller.isDisposed ? const .none() : _controller.virtualMods;
 

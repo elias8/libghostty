@@ -363,6 +363,14 @@ final class Terminal with ChangeNotifier implements NativeFinalizable {
   bool get isMouseTracking =>
       bindings.terminal.terminalGetMouseTracking(_requireHandle());
 
+  /// The application's XTSHIFTESCAPE preference for Shift-click reporting.
+  ///
+  /// True requests reporting and false requests local selection. Null means
+  /// the application has not set a preference or the loaded core predates it.
+  /// The host decides whether to honor this preference.
+  bool? get mouseShiftCapture =>
+      bindings.terminal.terminalGetMouseShiftCapture(_requireHandle());
+
   /// Whether the viewport is at the active terminal area instead of scrollback.
   bool get isViewportActive {
     return bindings.terminal.terminalGetViewportActive(_requireHandle());

@@ -48,6 +48,7 @@ final class InteractionRegion extends StatefulWidget {
   final SelectionInteraction selection;
   final TerminalGestureSettings settings;
   final ValueGetter<Mods> readVirtualMods;
+  final ValueGetter<bool?> readMouseShiftCapture;
   final ValueChanged<MouseInput> onMouseInput;
   final ValueChanged<int> onViewportRowChanged;
   final ValueChanged<ScrollInput> onScrollInput;
@@ -67,6 +68,7 @@ final class InteractionRegion extends StatefulWidget {
     required this.onMouseInput,
     required this.onScrollInput,
     required this.readVirtualMods,
+    required this.readMouseShiftCapture,
     required this.terminalBackground,
     required this.onViewportRowChanged,
     this.settings = const TerminalGestureSettings(),
@@ -477,7 +479,7 @@ final class _InteractionRegionState extends State<InteractionRegion> {
       _terminalOwnsInteraction = false;
       return;
     }
-    if (_pressCell == null && _isMouseTracked()) {
+    if (_pressCell == null && _tracksMouseButtons()) {
       return;
     }
     _releaseSelectionPress(widget.metrics.cellAt(details.localPosition));
@@ -511,20 +513,17 @@ final class _InteractionRegionState extends State<InteractionRegion> {
       _cancelSelectionInteraction(widget.selection, clearSelection: true);
       return;
     }
-    final tracked = _isMouseTracked();
-    final button = tracked ? _buttonForDownEvent(event) : null;
+    final button = _tracksMouseButtons() ? _buttonForDownEvent(event) : null;
     if (_interactionPointer == null) {
       _interactionPointer = event.pointer;
       _interactionTimeStamp = event.timeStamp;
       _terminalOwnsInteraction = button != null;
     }
-    if (!tracked) return;
     if (button == null) return;
     if (event.kind == .touch && _interactionPointer != event.pointer) return;
 
     final pointer = _TrackedPointer(
       button: button,
-      buttons: 0,
       kind: event.kind,
       position: event.localPosition,
       tapCandidate: event.kind == .touch,
@@ -541,7 +540,7 @@ final class _InteractionRegionState extends State<InteractionRegion> {
   }
 
   void _handleTrackedHover(PointerHoverEvent event) {
-    if (!_isMouseTracked()) return;
+    if (widget.interaction.value.mouseTracking == .none) return;
     if (!_isHoverKind(event.kind)) return;
     _sendMouseEvent(.motion, event.localPosition, target: _mouseTarget(widget));
   }
@@ -560,17 +559,28 @@ final class _InteractionRegionState extends State<InteractionRegion> {
         (event.localPosition - pointer.downPosition).distance > kTouchSlop) {
       pointer.tapCandidate = false;
     }
-    final moved = pointer.position != event.localPosition;
-    if (pointer.kind == .mouse) {
-      _updateMouseButtons(pointer, event.buttons, event.localPosition);
-      if (!moved) return;
-    } else if (pointer.kind == .stylus || pointer.kind == .invertedStylus) {
-      _updateStylusButton(pointer, event.buttons, event.localPosition);
-      if (!moved) return;
-    } else {
+    if (pointer.kind == .touch) {
       pointer.position = event.localPosition;
+      return;
     }
-    if (pointer.kind == .touch) return;
+    final moved = pointer.position != event.localPosition;
+    final reportPressed = _tracksMouseButtons();
+    if (pointer.kind == .mouse) {
+      _updateMouseButtons(
+        pointer,
+        event.buttons,
+        event.localPosition,
+        reportPress: reportPressed,
+      );
+    } else {
+      _updateStylusButton(
+        pointer,
+        event.buttons,
+        event.localPosition,
+        reportPress: reportPressed,
+      );
+    }
+    if (!moved || (event.buttons != 0 && !reportPressed)) return;
     _sendMouseEvent(
       .motion,
       event.localPosition,
@@ -616,10 +626,18 @@ final class _InteractionRegionState extends State<InteractionRegion> {
     _ => false,
   };
 
-  bool _isMouseTracked() {
-    return widget.interaction.value.mouseTracking != .none &&
-        !HardwareKeyboard.instance.isShiftPressed &&
-        !widget.readVirtualMods().hasShift;
+  bool _tracksMouseButtons() {
+    if (widget.interaction.value.mouseTracking == .none) return false;
+    if (!HardwareKeyboard.instance.isShiftPressed &&
+        !widget.readVirtualMods().hasShift) {
+      return true;
+    }
+    return switch (widget.settings.mouseShiftCapture) {
+      .alwaysLocal => false,
+      .alwaysApplication => true,
+      .preferLocal => widget.readMouseShiftCapture() ?? false,
+      .preferApplication => widget.readMouseShiftCapture() ?? true,
+    };
   }
 
   MouseButton? _mouseButtonForBit(int button) => _mouseButtons[button];
@@ -793,13 +811,15 @@ final class _InteractionRegionState extends State<InteractionRegion> {
   void _updateMouseButtons(
     _TrackedPointer pointer,
     int buttons,
-    Offset position,
-  ) {
-    final nextButtons = buttons & _supportedMouseButtons;
+    Offset position, {
+    bool reportPress = true,
+  }) {
+    final nextPhysical = buttons & _supportedMouseButtons;
     final previousButtons = pointer.buttons;
-    final removed = previousButtons & ~nextButtons;
-    final added = nextButtons & ~previousButtons;
-    pointer.buttons = nextButtons;
+    final removed = previousButtons & ~nextPhysical;
+    final added = reportPress ? nextPhysical & ~pointer.physicalButtons : 0;
+    pointer.physicalButtons = nextPhysical;
+    pointer.buttons = (previousButtons & nextPhysical) | added;
 
     for (final entry in _mouseButtons.entries) {
       if (removed & entry.key == 0) continue;
@@ -844,10 +864,18 @@ final class _InteractionRegionState extends State<InteractionRegion> {
   void _updateStylusButton(
     _TrackedPointer pointer,
     int buttons,
-    Offset position,
-  ) {
+    Offset position, {
+    bool reportPress = true,
+  }) {
     final previousButton = pointer.buttons == 0 ? null : pointer.button;
-    final nextButton = _stylusButtonForMask(buttons);
+    final previousPhysical = _stylusButtonForMask(pointer.physicalButtons);
+    final nextPhysical = _stylusButtonForMask(buttons);
+    final nextButton = previousPhysical == nextPhysical
+        ? previousButton
+        : reportPress
+        ? nextPhysical
+        : null;
+    pointer.physicalButtons = buttons;
     pointer.buttons = nextButton == null ? 0 : kPrimaryButton;
 
     if (previousButton != nextButton) {
@@ -931,13 +959,14 @@ final class _TrackedPointer {
   final PointerDeviceKind kind;
   final _MouseTarget target;
   MouseButton button;
-  int buttons;
+  var buttons = 0;
+  // A locally routed chord must not turn into a delayed press when Shift lifts.
+  var physicalButtons = 0;
   Offset position;
   bool tapCandidate;
 
   _TrackedPointer({
     required this.button,
-    required this.buttons,
     required this.kind,
     required this.position,
     required this.tapCandidate,

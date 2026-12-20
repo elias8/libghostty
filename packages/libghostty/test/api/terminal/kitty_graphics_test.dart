@@ -156,6 +156,14 @@ void main() {
 
   group('LibGhostty', () {
     group('setPngDecoder', () {
+      const onePixelPng =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+      const twoPixelPng =
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=';
+
+      Uint8List transmitPng(int id, {String payload = onePixelPng}) =>
+          Uint8List.fromList('\x1b_Gf=100,a=t,i=$id;$payload\x1b\\'.codeUnits);
+
       late Terminal terminal;
 
       setUp(() {
@@ -188,11 +196,9 @@ void main() {
           );
         });
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=55;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(55, payload: twoPixelPng));
 
-        expect(pngBytesSeen, hasLength(1));
+        expect(pngBytesSeen, [base64Decode(twoPixelPng)]);
         final image = KittyGraphics.of(terminal)!.image(55);
         expect(image, isNotNull);
         expect(image!.width, 2);
@@ -204,9 +210,7 @@ void main() {
       test('rejects payload when callback returns null', () {
         LibGhostty.setPngDecoder((_) => null);
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=56;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(56));
 
         expect(KittyGraphics.of(terminal)!.image(56), isNull);
       });
@@ -216,9 +220,7 @@ void main() {
           throw StateError('decoder failed');
         });
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=58;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(58));
 
         expect(KittyGraphics.of(terminal)!.image(58), isNull);
       });
@@ -228,9 +230,7 @@ void main() {
           (_) => DecodedImage(width: 1, height: 1, rgba: Uint8List(3)),
         );
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=59;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(59));
 
         expect(KittyGraphics.of(terminal)!.image(59), isNull);
       });
@@ -240,9 +240,7 @@ void main() {
           (_) => DecodedImage(width: 1, height: 1, rgba: Uint8List(5)),
         );
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=60;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(60));
 
         expect(KittyGraphics.of(terminal)!.image(60), isNull);
       });
@@ -252,9 +250,7 @@ void main() {
           (_) => DecodedImage(width: 2, height: 1, rgba: Uint8List(4)),
         );
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=61;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(61, payload: twoPixelPng));
 
         expect(KittyGraphics.of(terminal)!.image(61), isNull);
       });
@@ -267,9 +263,7 @@ void main() {
         });
         LibGhostty.clearPngDecoder();
 
-        terminal.write(
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=57;aGVsbG8=\x1b\\'.codeUnits),
-        );
+        terminal.write(transmitPng(57));
         expect(called, 0);
         expect(KittyGraphics.of(terminal)!.image(57), isNull);
       });

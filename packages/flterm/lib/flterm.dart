@@ -67,6 +67,7 @@ export 'src/foundation/terminal_gesture_settings.dart'
     show
         GestureModifier,
         LineSelectMode,
+        MouseShiftCapture,
         TerminalGestureSettings,
         TerminalSelectionShape;
 export 'src/foundation/terminal_theme.dart'

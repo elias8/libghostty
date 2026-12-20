@@ -47,6 +47,7 @@ final class SelectionInteraction extends ChangeNotifier {
   var _cellWidth = 0.0;
   var _columns = 0;
   var _disposed = false;
+  var _trimLineSelection = false;
   var _rows = 0;
   SurfaceGeometry? _geometry;
 
@@ -67,7 +68,7 @@ final class SelectionInteraction extends ChangeNotifier {
   void cancelGesture() {
     if (_disposed) return;
     stopAutoscroll();
-    _gesture.reset();
+    resetGesture();
     _selection._set(null, clearIfNull: true);
   }
 
@@ -91,14 +92,14 @@ final class SelectionInteraction extends ChangeNotifier {
   void handleAutoscroll(SelectionPointerInput event) {
     _checkNotDisposed();
     if (_columns <= 0 || _rows <= 0) return;
-    _selection._set(_applyAutoscroll(event));
+    _selection._set(_trimLineEndpoints(_applyAutoscroll(event)));
   }
 
   void handleDrag(SelectionPointerInput event) {
     _checkNotDisposed();
     final ref = _viewportRef(_cellAt(event.pixelX, event.pixelY));
     if (ref == null) return;
-    _selection._set(_applyDrag(event, ref));
+    _selection._set(_trimLineEndpoints(_applyDrag(event, ref)));
   }
 
   void handlePress(SelectionPressInput event) {
@@ -109,13 +110,15 @@ final class SelectionInteraction extends ChangeNotifier {
       return;
     }
 
-    var selection = _applyPress(event, ref);
-    if (selection != null &&
-        event.fullWidthLine &&
-        _gesture.state.behavior == .line) {
-      selection = _fullWidthLine(selection);
-    }
-    _selection._set(selection, clearIfNull: true);
+    final selection = _applyPress(event, ref);
+    _trimLineSelection =
+        !event.fullWidthLine &&
+        selection != null &&
+        _gesture.state.behavior == .line;
+    _selection._set(
+      _trimLineSelection ? _selectLineContent(ref) : selection,
+      clearIfNull: true,
+    );
   }
 
   void handleRelease(Position cell) {
@@ -134,6 +137,7 @@ final class SelectionInteraction extends ChangeNotifier {
   void resetGesture() {
     if (_disposed) return;
     _wordBoundaryCodepoints = null;
+    _trimLineSelection = false;
     _gesture.reset();
   }
 
@@ -255,23 +259,15 @@ final class SelectionInteraction extends ChangeNotifier {
     _columns = geometry.cols;
   }
 
-  Selection _fullWidthLine(Selection selection) {
-    final start = selection.start.positionIn(.viewport);
-    final end = selection.end.positionIn(.viewport);
-    if (start == null || end == null) return selection;
-    _ensureGridSize();
-    if (_columns <= 0) return selection;
+  Selection? _selectLineContent(GridRef ref) =>
+      _selection._terminal.selectLine(ref, semanticPromptBoundary: true);
+
+  Selection? _trimLineEndpoints(Selection? selection) {
+    if (!_trimLineSelection || selection == null) return selection;
+    // Preserve the original content gesture’s full-width blank lines.
     return Selection.fromRefs(
-      start: .at(
-        _selection._terminal,
-        Position(row: start.row, col: 0),
-        pointTag: .viewport,
-      ),
-      end: .at(
-        _selection._terminal,
-        Position(row: end.row, col: _columns - 1),
-        pointTag: .viewport,
-      ),
+      start: _selectLineContent(selection.start)?.start ?? selection.start,
+      end: _selectLineContent(selection.end)?.end ?? selection.end,
     );
   }
 

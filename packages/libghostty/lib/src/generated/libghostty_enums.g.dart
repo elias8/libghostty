@@ -1123,7 +1123,27 @@ enum KeyEncoderOption {
   /// See https://vt100.net/dec/ek-vt3xx-tp-002.pdf page 170
   /// If `false` (the default), `backspace` emits 0x7f
   /// If `true`, `backspace` emits 0x08
-  backarrowKeyMode(8);
+  backarrowKeyMode(8),
+
+  /// win32-input-mode (value: bool, default: false).
+  ///
+  /// Encode every key event as a Windows key record in the form
+  /// `CSI Vk ; Sc ; Uc ; Kd ; Cs ; Rc _` according to the spec here:
+  /// https://github.com/microsoft/terminal/blob/main/doc/specs/%234999%20-%20Improved%20keyboard%20handling%20in%20Conpty.md
+  ///
+  /// Nonzero Kitty keyboard flags take precedence over this option, as
+  /// in Windows Terminal. ConPTY keeps mode 9001 set for the life of the
+  /// console, so otherwise a program there could never use the Kitty
+  /// protocol.
+  ///
+  /// ghostty_key_encoder_set_from_terminal() never enables this option,
+  /// even if the terminal has mode 9001 set, and resets it to false.
+  /// This is because Windows consoles unconditionally set mode 9001,
+  /// but programs running within the consoles can choose to enable
+  /// ENABLE_VIRTUAL_TERMINAL_INPUT on the console which would mean they
+  /// want higher fidelity raw input bytes. The terminal state alone can't
+  /// know this, so the caller must figure this out.
+  win32Input(9);
 
   final int value;
   const KeyEncoderOption(this.value);
@@ -1138,6 +1158,7 @@ enum KeyEncoderOption {
     6 => kittyFlags,
     7 => macosOptionAsAlt,
     8 => backarrowKeyMode,
+    9 => win32Input,
     _ => throw ArgumentError('Unknown value for KeyEncoderOption: $value'),
   };
 }
@@ -4617,7 +4638,37 @@ enum TerminalData {
   /// avoid reading it after every write.
   ///
   /// Output type: TerminalMemoryUsage *
-  memoryUsage(42);
+  memoryUsage(42),
+
+  /// Whether the program wants mouse events with shift held, as set by
+  /// XTSHIFTESCAPE (CSI > Ps s).
+  ///
+  /// If false, shift should bypass mouse tracking, for example to select text.
+  /// Returns GHOSTTY_NO_VALUE if the program hasn't set it.
+  ///
+  /// Output type: bool *
+  mouseShiftCapture(43),
+
+  /// Whether the program has turned on xterm's modifyOtherKeys state 2.
+  ///
+  /// In this state the program expects modified keys that the legacy
+  /// encoding can't tell apart, such as Ctrl+Enter, as
+  /// `CSI 27 ; mods ; code ~`.
+  /// ghostty_key_encoder_set_from_terminal() already copies this state into
+  /// GHOSTTY_KEY_ENCODER_OPT_MODIFY_OTHER_KEYS_STATE_2. Read it yourself when
+  /// your own choices depend on it, such as whether to set
+  /// GHOSTTY_KEY_ENCODER_OPT_WIN32_INPUT.
+  ///
+  /// It starts off. The program turns it on with `CSI > 4 ; 2 m`. Any of
+  /// these turn it off:
+  ///
+  /// - `CSI > 4 m`, `CSI > 4 ; 0 m` or `CSI > 4 ; 1 m`
+  /// - `CSI > m`, `CSI > 0 m`, `CSI > 1 m` or `CSI > 2 m`
+  /// - `CSI > n`, with any parameter
+  /// - a soft reset (DECSTR) or a full reset (RIS or ghostty_terminal_reset())
+  ///
+  /// Output type: bool *
+  modifyOtherKeysState2(44);
 
   final int value;
   const TerminalData(this.value);
@@ -4666,6 +4717,8 @@ enum TerminalData {
     40 => clipboardWriteMaxBytes,
     41 => mouseShape,
     42 => memoryUsage,
+    43 => mouseShiftCapture,
+    44 => modifyOtherKeysState2,
     _ => throw ArgumentError('Unknown value for TerminalData: $value'),
   };
 }

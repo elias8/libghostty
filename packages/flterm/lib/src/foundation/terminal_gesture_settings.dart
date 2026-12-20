@@ -8,24 +8,40 @@ import 'package:libghostty/libghostty.dart' show SelectionGestureBehaviors;
 /// which held key switches from normal to block selection during drag.
 enum GestureModifier { alt, control, meta, shift }
 
-/// How triple-click line selection determines the end column.
+/// How Shift affects mouse-button reporting while terminal tracking is active.
 ///
-/// Configures the trailing edge behavior when the gesture detector
-/// resolves a line selection via [TerminalGestureSettings.lineSelectMode].
+/// The running terminal application can request local selection or reporting
+/// with XTSHIFTESCAPE. Only the two preference policies honor that request.
+/// Wheel and trackpad scroll reports do not use this policy.
+enum MouseShiftCapture {
+  /// Keep shifted button gestures local unless the application requests them.
+  preferLocal,
+
+  /// Report shifted button gestures unless the application opts out.
+  preferApplication,
+
+  /// Always keep shifted button gestures local.
+  alwaysLocal,
+
+  /// Always report shifted button gestures to the application.
+  alwaysApplication,
+}
+
+/// Whether a line-wise selection includes its surrounding whitespace.
+///
+/// Used by [TerminalGestureSettings.lineSelectMode].
 enum LineSelectMode {
-  /// Selection ends at the last non-empty cell, trimming trailing blanks.
+  /// Trim leading and trailing whitespace.
   content,
 
-  /// Selection extends to the full row width regardless of content.
+  /// Keep the entire logical line, including indentation and trailing blanks.
   full,
 }
 
-/// Controls which terminal selection affordances are enabled and how press
-/// gestures behave.
+/// Controls terminal selection affordances and Shift-modified mouse buttons.
 ///
-/// Passed to [TerminalView.gestureSettings]. Only affects selection
-/// behavior: mouse tracking (for terminal programs) and focus gestures
-/// work regardless of these settings.
+/// Passed to [TerminalView.gestureSettings]. Unmodified terminal mouse
+/// tracking and focus behavior are independent of selection settings.
 ///
 /// ```dart
 /// TerminalView(
@@ -77,11 +93,12 @@ final class TerminalGestureSettings {
   /// [TerminalController.selectAll] still selects programmatically.
   final bool selectAllShortcut;
 
-  /// How triple-click line selection determines the end column.
+  /// How a mouse gesture configured for line selection treats whitespace.
   ///
-  /// [LineSelectMode.content] (default) trims trailing empty cells.
-  /// [LineSelectMode.full] always selects the full row width, which
-  /// is useful when pasting output where trailing whitespace matters.
+  /// [LineSelectMode.full] (default) includes whitespace and blank lines.
+  /// [LineSelectMode.content] trims leading and trailing whitespace from
+  /// endpoint lines while keeping blank lines spanned by a drag.
+  /// Both respect Ghostty's semantic prompt boundaries.
   final LineSelectMode lineSelectMode;
 
   /// Modifier key that switches drag selection to block (rectangular) mode.
@@ -90,9 +107,12 @@ final class TerminalGestureSettings {
   /// Set to null to disable modifier-based block selection.
   /// This modifier also switches selection shape during touch-handle drags.
   ///
-  /// Avoid [GestureModifier.shift]: Shift is used to bypass terminal
-  /// mouse tracking, and the two behaviors would conflict.
+  /// In a tracked terminal, Shift may be captured by the application
+  /// before it can switch local selection shape.
   final GestureModifier? blockSelectionModifier;
+
+  /// Host policy for Shift-modified mouse-button gestures.
+  final MouseShiftCapture mouseShiftCapture;
 
   /// Selection shape used for long-press gestures on touch devices.
   ///
@@ -122,8 +142,9 @@ final class TerminalGestureSettings {
     this.longPressSelection = true,
     this.touchSelectionHandles = true,
     this.magnifierConfiguration,
-    this.lineSelectMode = .content,
+    this.lineSelectMode = .full,
     this.blockSelectionModifier = .alt,
+    this.mouseShiftCapture = .preferLocal,
     this.selectionBehaviors = .standard,
     this.longPressSelectionShape = .normal,
     this.wordBoundaries,
@@ -135,6 +156,7 @@ final class TerminalGestureSettings {
     selectionBehaviors.doubleClick,
     selectionBehaviors.tripleClick,
     blockSelectionModifier,
+    mouseShiftCapture,
     longPressSelectionShape,
     lineSelectMode,
     dragSelection,
@@ -156,6 +178,7 @@ final class TerminalGestureSettings {
           selectionBehaviors.tripleClick ==
               other.selectionBehaviors.tripleClick &&
           blockSelectionModifier == other.blockSelectionModifier &&
+          mouseShiftCapture == other.mouseShiftCapture &&
           longPressSelectionShape == other.longPressSelectionShape &&
           lineSelectMode == other.lineSelectMode &&
           dragSelection == other.dragSelection &&

@@ -426,12 +426,8 @@ final class _ScrollGestureRegionState extends State<ScrollGestureRegion>
         metrics.cellHeight <= 0) {
       return null;
     }
-    if (widget.interaction.value.mouseTracking != .none) {
-      return readPointerModifiers(widget.readVirtualMods()).hasShift
-          ? null
-          : .pan;
-    }
     final interaction = widget.interaction.value;
+    if (interaction.mouseTracking != .none) return .pan;
     return interaction.activeScreen == .alternate && interaction.alternateScroll
         ? .vertical
         : null;
@@ -548,15 +544,11 @@ final class _ScrollGestureRegionState extends State<ScrollGestureRegion>
     }
   }
 
-  _ScrollTarget _targetAt(Offset position) {
-    final mods = readPointerModifiers(widget.readVirtualMods());
-    return (
-      position: position,
-      mods: mods,
-      reportMouse:
-          widget.interaction.value.mouseTracking != .none && !mods.hasShift,
-    );
-  }
+  _ScrollTarget _targetAt(Offset position) => (
+    position: position,
+    mods: readPointerModifiers(widget.readVirtualMods()),
+    reportMouse: widget.interaction.value.mouseTracking != .none,
+  );
 
   void _tick(Duration elapsed) {
     final activity = _activity;

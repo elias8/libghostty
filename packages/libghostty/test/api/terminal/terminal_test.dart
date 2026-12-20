@@ -54,6 +54,29 @@ void main() {
       });
     });
 
+    group('mouse Shift capture', () {
+      test('reports the XTSHIFTESCAPE overrides until a full reset', () {
+        void write(String value) =>
+            terminal.write(Uint8List.fromList(value.codeUnits));
+
+        expect(terminal.mouseShiftCapture, isNull);
+        write('\x1b[>1s');
+        expect(terminal.mouseShiftCapture, isTrue);
+        write('\x1b[>9s');
+        expect(terminal.mouseShiftCapture, isTrue);
+        write('\x1b[?1049h\x1b[!p\x1b[?1049l');
+        expect(terminal.mouseShiftCapture, isTrue);
+        write('\x1b[>0s');
+        expect(terminal.mouseShiftCapture, isFalse);
+        write('\x1b[>1s\x1b[>s');
+        expect(terminal.mouseShiftCapture, isFalse);
+        write('\x1bc');
+        expect(terminal.mouseShiftCapture, isNull);
+        terminal.dispose();
+        expect(() => terminal.mouseShiftCapture, throwsStateError);
+      });
+    });
+
     group('cursor state', () {
       test(
         'reads active coordinates, pending wrap, and visibility directly',
