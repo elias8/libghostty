@@ -61,7 +61,6 @@ linter:
     prefer_double_quotes: false
 
     # Keep final-variable and parameter choices consistent across packages.
-    prefer_final_parameters: false
     unnecessary_final: false
 
     # These rules are too noisy or too narrow for a reusable package workspace.
@@ -74,7 +73,6 @@ linter:
     diagnostic_describe_all_properties: false
     document_ignores: false
     flutter_style_todos: false
-    one_member_abstracts: false
     prefer_expression_function_bodies: false
     prefer_foreach: false
     prefer_int_literals: false

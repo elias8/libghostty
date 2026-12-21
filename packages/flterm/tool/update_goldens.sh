@@ -21,14 +21,14 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/../../.." && pwd)"
-readonly flutter_version='3.47.5'
+readonly flutter_version='3.50.3'
 readonly flutter_image="ghcr.io/gmeligio/flutter-linux:${flutter_version}"
-readonly flutter_image_digest='sha256:4c07ea2b6ea99aa87d90c26541f20d3a8cc13c2e523a253560932795da909f60'
+readonly flutter_image_digest='sha256:4e04c0a5f25f85ef20ca3f675f06c0fc5c7efc0a57cc4211695bf26a2d5a190c'
 readonly platform='linux/amd64'
 readonly pub_cache='flterm-pub-cache'
 readonly zig_cache='flterm-zig-cache'
-readonly zig_version='0.16.0'
-readonly zig_image="kassany/alpine-ziglang:${zig_version}@sha256:fe91ff23f39ba362e6d37b50dc951f5e1e7f79154af9db3f6547e34378fc195b"
+readonly zig_version='0.17.0'
+readonly zig_archive_sha256='1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026'
 
 if ! docker image inspect "$flutter_image" >/dev/null 2>&1; then
   docker pull --platform "$platform" "$flutter_image"
@@ -54,14 +54,22 @@ if ! docker run --rm \
     --user root \
     --entrypoint sh \
     -v "$zig_cache:/cache" \
-    "$zig_image" \
+    "$flutter_image" \
     -euc '
-      test "$(zig version)" = "$1"
-      destination="/cache/zig-$1"
-      mkdir -p "$destination"
-      cp -a "/zig/$1/files/." "$destination"
-      chown -R 1001:1001 "$destination"
-    ' sh "$zig_version"
+      version=$1
+      archive=$(mktemp)
+      staging=$(mktemp -d /cache/.zig-XXXXXXXX)
+      cleanup() { rm -f "$archive"; rm -rf "$staging"; }
+      trap cleanup EXIT
+      curl --fail --location --silent --show-error \
+        "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz" \
+        --output "$archive"
+      printf "%s  %s\n" "$2" "$archive" | sha256sum --check --status
+      tar -xJf "$archive" --strip-components=1 -C "$staging"
+      test "$("$staging/zig" version)" = "$version"
+      chmod 755 "$staging"
+      mv -T "$staging" "/cache/zig-$version"
+    ' sh "$zig_version" "$zig_archive_sha256"
 fi
 
 docker run --rm -i \
