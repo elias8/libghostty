@@ -11,9 +11,7 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'utility.dart';
 
-final class FfiUtilityBindings implements UtilityBindings {
-  const FfiUtilityBindings();
-
+final class const FfiUtilityBindings() implements UtilityBindings {
   @override
   int buildInfo(BuildInfo data) {
     return using((arena) {

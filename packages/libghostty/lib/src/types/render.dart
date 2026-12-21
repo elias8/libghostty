@@ -5,15 +5,13 @@ import 'color.dart';
 
 /// Number of extra rows requested or captured above and below the viewport.
 @immutable
-final class RenderOverscan {
+final class const RenderOverscan({
   /// Rows above the top of the viewport.
-  final int above;
+  required final int above,
 
   /// Rows below the bottom of the viewport.
-  final int below;
-
-  const RenderOverscan({required this.above, required this.below});
-
+  required final int below,
+}) {
   @override
   int get hashCode => Object.hash(above, below);
 
@@ -30,16 +28,13 @@ final class RenderOverscan {
 /// Compare values for equality or use them as map keys. The words have no
 /// meaning outside equality and preserve the complete upstream 128-bit id.
 @immutable
-final class RenderRowId {
+final class const RenderRowId({
   /// First opaque word of the row id.
-  final BigInt word0;
+  required final BigInt word0,
 
   /// Second opaque word of the row id.
-  final BigInt word1;
-
-  /// Creates an opaque row id from its two unsigned 64-bit words.
-  const RenderRowId({required this.word0, required this.word1});
-
+  required final BigInt word1,
+}) {
   @override
   int get hashCode => Object.hash(word0, word1);
 
@@ -56,45 +51,36 @@ final class RenderRowId {
 /// When [viewportHasValue] is false, [viewportX], [viewportY], and [wideTail]
 /// contain placeholder values and must not be used.
 @immutable
-final class RenderStateCursor {
+final class const RenderStateCursor({
   /// Whether the cursor has a position in the visible viewport.
-  final bool viewportHasValue;
+  final bool viewportHasValue = false,
 
   /// Column within the viewport.
-  final int viewportX;
+  final int viewportX = 0,
 
   /// Row within the viewport.
-  final int viewportY;
+  final int viewportY = 0,
 
   /// Whether the cursor is on the tail of a wide character.
-  final bool wideTail;
+  final bool wideTail = false,
 
   /// Whether terminal modes make the cursor visible.
-  final bool visible;
+  final bool visible = true,
 
   /// Whether terminal modes make the cursor blink.
-  final bool blinking;
+  final bool blinking = false,
 
   /// Whether the cursor is at a password input field.
-  final bool passwordInput;
+  final bool passwordInput = false,
 
   /// Visual style of the cursor.
-  final CursorStyle visualStyle;
-
+  final CursorStyle visualStyle = .block,
+}) {
   /// Creates an immutable cursor state.
   ///
   /// [viewportX], [viewportY], and [wideTail] are meaningful only when
   /// [viewportHasValue] is true.
-  const RenderStateCursor({
-    this.viewportHasValue = false,
-    this.viewportX = 0,
-    this.viewportY = 0,
-    this.wideTail = false,
-    this.visible = true,
-    this.blinking = false,
-    this.passwordInput = false,
-    this.visualStyle = .block,
-  });
+  this;
 
   @override
   int get hashCode => Object.hash(
@@ -170,41 +156,32 @@ final class RenderStateCursor {
 /// }
 /// ```
 @immutable
-final class SgrAttribute {
+final class const SgrAttribute({
   /// The attribute type.
-  final SgrAttributeTag tag;
+  required final SgrAttributeTag tag,
 
   /// RGB color for direct color attributes ([SgrAttributeTag.directColorFg],
   /// [SgrAttributeTag.directColorBg], [SgrAttributeTag.underlineColor]).
   /// Null for non-color attributes.
-  final RgbColor? color;
+  final RgbColor? color,
 
   /// Palette index for indexed color attributes ([SgrAttributeTag.fg8],
   /// [SgrAttributeTag.bg8], [SgrAttributeTag.fg256],
   /// [SgrAttributeTag.bg256], etc.). Zero for non-indexed attributes.
-  final int paletteIndex;
+  final int paletteIndex = 0,
 
   /// Full SGR parameter list when [tag] is [SgrAttributeTag.unknown].
   /// Empty for recognized attributes.
-  final List<int> unknownFull;
+  final List<int> unknownFull = const [],
 
   /// Partial parameter list where parsing stopped when [tag] is
   /// [SgrAttributeTag.unknown]. Empty for recognized attributes.
-  final List<int> unknownPartial;
+  final List<int> unknownPartial = const [],
 
   /// Underline style when [tag] is [SgrAttributeTag.underline].
   /// [SgrUnderline.none] for other attributes.
-  final SgrUnderline underlineStyle;
-
-  const SgrAttribute({
-    required this.tag,
-    this.color,
-    this.paletteIndex = 0,
-    this.unknownFull = const [],
-    this.unknownPartial = const [],
-    this.underlineStyle = SgrUnderline.none,
-  });
-}
+  final SgrUnderline underlineStyle = SgrUnderline.none,
+});
 
 /// SGR style applied to a terminal cell.
 ///
@@ -213,58 +190,43 @@ final class SgrAttribute {
 /// colors default to [DefaultColor], and underline defaults to
 /// [SgrUnderline.none].
 @immutable
-final class Style {
+final class const Style({
   /// Whether bold (SGR 1) is active.
-  final bool bold;
+  final bool bold = false,
 
   /// Whether italic (SGR 3) is active.
-  final bool italic;
+  final bool italic = false,
 
   /// Whether faint/dim (SGR 2) is active.
-  final bool faint;
+  final bool faint = false,
 
   /// Whether blink (SGR 5/6) is active.
-  final bool blink;
+  final bool blink = false,
 
   /// Whether inverse/reverse video (SGR 7) is active.
-  final bool inverse;
+  final bool inverse = false,
 
   /// Whether invisible (SGR 8) is active.
-  final bool invisible;
+  final bool invisible = false,
 
   /// Whether overline (SGR 53) is active.
-  final bool overline;
+  final bool overline = false,
 
   /// Whether strikethrough (SGR 9) is active.
-  final bool strikethrough;
+  final bool strikethrough = false,
 
   /// Foreground color. [DefaultColor] when no color is explicitly set.
-  final CellColor foreground;
+  final CellColor foreground = const DefaultColor(),
 
   /// Background color. [DefaultColor] when no color is explicitly set.
-  final CellColor background;
+  final CellColor background = const DefaultColor(),
 
   /// Underline style: none, single, double, curly, dotted, or dashed.
-  final SgrUnderline underline;
+  final SgrUnderline underline = SgrUnderline.none,
 
   /// Underline color, or null when using the foreground color.
-  final CellColor? underlineColor;
-
-  const Style({
-    this.bold = false,
-    this.italic = false,
-    this.faint = false,
-    this.blink = false,
-    this.inverse = false,
-    this.invisible = false,
-    this.overline = false,
-    this.strikethrough = false,
-    this.foreground = const DefaultColor(),
-    this.background = const DefaultColor(),
-    this.underline = SgrUnderline.none,
-    this.underlineColor,
-  });
-
+  final CellColor? underlineColor,
+}) {
   @override
   int get hashCode => Object.hash(
     bold,
@@ -303,24 +265,17 @@ final class Style {
 /// Contains the effective foreground, background, cursor color, and the
 /// full 256-color palette after applying any OSC overrides.
 @immutable
-final class TerminalColors {
+final class const TerminalColors({
   /// Cursor color, or null if no explicit cursor color is set. When null, the
   /// renderer should choose its own cursor color.
-  final RgbColor? cursor;
+  final RgbColor? cursor,
 
   /// Effective foreground color.
-  final RgbColor foreground;
+  required final RgbColor foreground,
 
   /// Effective background color.
-  final RgbColor background;
+  required final RgbColor background,
 
   /// The active 256-color palette with OSC 4 overrides applied.
-  final List<RgbColor> palette;
-
-  const TerminalColors({
-    this.cursor,
-    required this.foreground,
-    required this.background,
-    required this.palette,
-  });
-}
+  required final List<RgbColor> palette,
+});

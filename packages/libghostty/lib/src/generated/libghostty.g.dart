@@ -7,6 +7,7 @@
 library;
 
 import 'dart:ffi' as ffi;
+
 import 'libghostty_enums.g.dart';
 
 /// Allocate a buffer of `len` bytes.
@@ -7287,20 +7288,18 @@ final class Allocator extends ffi.Struct {
 /// @ingroup allocator
 typedef AllocatorAllocFn =
     ffi.Pointer<ffi.NativeFunction<AllocatorAllocFnFunction>>;
-typedef AllocatorAllocFnFunction =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Size len,
-      ffi.Uint8 alignment,
-      ffi.UintPtr ret_addr,
-    );
-typedef DartGhosttyAllocatorAllocFnFunction =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Pointer<ffi.Void> ctx,
-      int len,
-      int alignment,
-      int ret_addr,
-    );
+typedef AllocatorAllocFnFunction = ffi.Pointer<ffi.Void> Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Size len,
+  ffi.Uint8 alignment,
+  ffi.UintPtr ret_addr,
+);
+typedef DartGhosttyAllocatorAllocFnFunction = ffi.Pointer<ffi.Void> Function(
+  ffi.Pointer<ffi.Void> ctx,
+  int len,
+  int alignment,
+  int ret_addr,
+);
 
 /// Free a block.
 ///
@@ -7316,22 +7315,20 @@ typedef DartGhosttyAllocatorAllocFnFunction =
 /// @ingroup allocator
 typedef AllocatorFreeFn =
     ffi.Pointer<ffi.NativeFunction<AllocatorFreeFnFunction>>;
-typedef AllocatorFreeFnFunction =
-    ffi.Void Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      ffi.Size memory_len,
-      ffi.Uint8 alignment,
-      ffi.UintPtr ret_addr,
-    );
-typedef DartGhosttyAllocatorFreeFnFunction =
-    void Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      int memory_len,
-      int alignment,
-      int ret_addr,
-    );
+typedef AllocatorFreeFnFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  ffi.Size memory_len,
+  ffi.Uint8 alignment,
+  ffi.UintPtr ret_addr,
+);
+typedef DartGhosttyAllocatorFreeFnFunction = void Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  int memory_len,
+  int alignment,
+  int ret_addr,
+);
 
 /// Grow or shrink a block, moving it if that is cheaper than a copy.
 ///
@@ -7356,24 +7353,22 @@ typedef DartGhosttyAllocatorFreeFnFunction =
 /// @ingroup allocator
 typedef AllocatorRemapFn =
     ffi.Pointer<ffi.NativeFunction<AllocatorRemapFnFunction>>;
-typedef AllocatorRemapFnFunction =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      ffi.Size memory_len,
-      ffi.Uint8 alignment,
-      ffi.Size new_len,
-      ffi.UintPtr ret_addr,
-    );
-typedef DartGhosttyAllocatorRemapFnFunction =
-    ffi.Pointer<ffi.Void> Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      int memory_len,
-      int alignment,
-      int new_len,
-      int ret_addr,
-    );
+typedef AllocatorRemapFnFunction = ffi.Pointer<ffi.Void> Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  ffi.Size memory_len,
+  ffi.Uint8 alignment,
+  ffi.Size new_len,
+  ffi.UintPtr ret_addr,
+);
+typedef DartGhosttyAllocatorRemapFnFunction = ffi.Pointer<ffi.Void> Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  int memory_len,
+  int alignment,
+  int new_len,
+  int ret_addr,
+);
 
 /// Try to grow or shrink a block without moving it.
 ///
@@ -7422,24 +7417,22 @@ typedef DartGhosttyAllocatorRemapFnFunction =
 /// @ingroup allocator
 typedef AllocatorResizeFn =
     ffi.Pointer<ffi.NativeFunction<AllocatorResizeFnFunction>>;
-typedef AllocatorResizeFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      ffi.Size memory_len,
-      ffi.Uint8 alignment,
-      ffi.Size new_len,
-      ffi.UintPtr ret_addr,
-    );
-typedef DartGhosttyAllocatorResizeFnFunction =
-    bool Function(
-      ffi.Pointer<ffi.Void> ctx,
-      ffi.Pointer<ffi.Void> memory,
-      int memory_len,
-      int alignment,
-      int new_len,
-      int ret_addr,
-    );
+typedef AllocatorResizeFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  ffi.Size memory_len,
+  ffi.Uint8 alignment,
+  ffi.Size new_len,
+  ffi.UintPtr ret_addr,
+);
+typedef DartGhosttyAllocatorResizeFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> ctx,
+  ffi.Pointer<ffi.Void> memory,
+  int memory_len,
+  int alignment,
+  int new_len,
+  int ret_addr,
+);
 
 /// The functions that make up a custom allocator.
 ///
@@ -7727,16 +7720,14 @@ final class ClipboardReadReply extends ffi.Struct {
 /// @ingroup effects
 typedef ClipboardReadReplyFn =
     ffi.Pointer<ffi.NativeFunction<ClipboardReadReplyFnFunction>>;
-typedef ClipboardReadReplyFnFunction =
-    ffi.Void Function(
-      ffi.Pointer<ClipboardRead> read,
-      ffi.Pointer<ClipboardReadReply> reply,
-    );
-typedef DartGhosttyClipboardReadReplyFnFunction =
-    void Function(
-      ffi.Pointer<ClipboardRead> read,
-      ffi.Pointer<ClipboardReadReply> reply,
-    );
+typedef ClipboardReadReplyFnFunction = ffi.Void Function(
+  ffi.Pointer<ClipboardRead> read,
+  ffi.Pointer<ClipboardReadReply> reply,
+);
+typedef DartGhosttyClipboardReadReplyFnFunction = void Function(
+  ffi.Pointer<ClipboardRead> read,
+  ffi.Pointer<ClipboardReadReply> reply,
+);
 
 /// A synchronous request to write clipboard contents.
 ///
@@ -7854,16 +7845,14 @@ final class ClipboardWriteReply extends ffi.Struct {
 /// @ingroup effects
 typedef ClipboardWriteReplyFn =
     ffi.Pointer<ffi.NativeFunction<ClipboardWriteReplyFnFunction>>;
-typedef ClipboardWriteReplyFnFunction =
-    ffi.Void Function(
-      ffi.Pointer<ClipboardWrite> write,
-      ffi.Pointer<ClipboardWriteReply> reply,
-    );
-typedef DartGhosttyClipboardWriteReplyFnFunction =
-    void Function(
-      ffi.Pointer<ClipboardWrite> write,
-      ffi.Pointer<ClipboardWriteReply> reply,
-    );
+typedef ClipboardWriteReplyFnFunction = ffi.Void Function(
+  ffi.Pointer<ClipboardWrite> write,
+  ffi.Pointer<ClipboardWriteReply> reply,
+);
+typedef DartGhosttyClipboardWriteReplyFnFunction = void Function(
+  ffi.Pointer<ClipboardWrite> write,
+  ffi.Pointer<ClipboardWriteReply> reply,
+);
 
 /// A buffer you provide for the library to fill with Unicode codepoints.
 ///
@@ -8483,14 +8472,16 @@ final class MimeReader extends ffi.Struct {
 /// @return true once all the data was written, false if it could not
 /// be read or the writer refused a write
 typedef MimeReaderFn = ffi.Pointer<ffi.NativeFunction<MimeReaderFnFunction>>;
-typedef MimeReaderFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      String mime,
-      Writer writer,
-    );
-typedef DartGhosttyMimeReaderFnFunction =
-    bool Function(ffi.Pointer<ffi.Void> userdata, String mime, Writer writer);
+typedef MimeReaderFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  String mime,
+  Writer writer,
+);
+typedef DartGhosttyMimeReaderFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  String mime,
+  Writer writer,
+);
 
 /// A packed 16-bit terminal mode.
 ///
@@ -8787,20 +8778,18 @@ final class Reader extends ffi.Struct {
 /// @param[out] out_read Number of bytes read when returning true; non-NULL
 /// @return true for a successful read or end-of-file, false for a fatal error
 typedef ReaderFn = ffi.Pointer<ffi.NativeFunction<ReaderFnFunction>>;
-typedef ReaderFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> buffer,
-      ffi.Size capacity,
-      ffi.Pointer<ffi.Size> out_read,
-    );
-typedef DartGhosttyReaderFnFunction =
-    bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> buffer,
-      int capacity,
-      ffi.Pointer<ffi.Size> out_read,
-    );
+typedef ReaderFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> buffer,
+  ffi.Size capacity,
+  ffi.Pointer<ffi.Size> out_read,
+);
+typedef DartGhosttyReaderFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> buffer,
+  int capacity,
+  ffi.Pointer<ffi.Size> out_read,
+);
 
 /// Opaque handle to a render state instance.
 ///
@@ -9617,22 +9606,20 @@ final class SurfacePosition extends ffi.Struct {
 /// false on failure
 typedef SysDecodePngFn =
     ffi.Pointer<ffi.NativeFunction<SysDecodePngFnFunction>>;
-typedef SysDecodePngFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<Allocator> allocator,
-      ffi.Pointer<ffi.Uint8> data,
-      ffi.Size data_len,
-      ffi.Pointer<SysImage> out,
-    );
-typedef DartGhosttySysDecodePngFnFunction =
-    bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<Allocator> allocator,
-      ffi.Pointer<ffi.Uint8> data,
-      int data_len,
-      ffi.Pointer<SysImage> out,
-    );
+typedef SysDecodePngFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<Allocator> allocator,
+  ffi.Pointer<ffi.Uint8> data,
+  ffi.Size data_len,
+  ffi.Pointer<SysImage> out,
+);
+typedef DartGhosttySysDecodePngFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<Allocator> allocator,
+  ffi.Pointer<ffi.Uint8> data,
+  int data_len,
+  ffi.Pointer<SysImage> out,
+);
 
 /// A decoded image, filled in by a decode callback such as
 /// SysDecodePngFn.
@@ -9695,24 +9682,22 @@ final class SysImage extends ffi.Struct {
 /// @param message     Pointer to the log message bytes
 /// @param message_len Length of the log message in bytes
 typedef SysLogFn = ffi.Pointer<ffi.NativeFunction<SysLogFnFunction>>;
-typedef SysLogFnFunction =
-    ffi.Void Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.UnsignedInt level,
-      ffi.Pointer<ffi.Uint8> scope,
-      ffi.Size scope_len,
-      ffi.Pointer<ffi.Uint8> message,
-      ffi.Size message_len,
-    );
-typedef DartGhosttySysLogFnFunction =
-    void Function(
-      ffi.Pointer<ffi.Void> userdata,
-      SysLogLevel level,
-      ffi.Pointer<ffi.Uint8> scope,
-      int scope_len,
-      ffi.Pointer<ffi.Uint8> message,
-      int message_len,
-    );
+typedef SysLogFnFunction = ffi.Void Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.UnsignedInt level,
+  ffi.Pointer<ffi.Uint8> scope,
+  ffi.Size scope_len,
+  ffi.Pointer<ffi.Uint8> message,
+  ffi.Size message_len,
+);
+typedef DartGhosttySysLogFnFunction = void Function(
+  ffi.Pointer<ffi.Void> userdata,
+  SysLogLevel level,
+  ffi.Pointer<ffi.Uint8> scope,
+  int scope_len,
+  ffi.Pointer<ffi.Uint8> message,
+  int message_len,
+);
 
 /// Callback type for secure random bytes.
 ///
@@ -9727,18 +9712,16 @@ typedef DartGhosttySysLogFnFunction =
 /// @return true if the buffer was filled, false if no entropy is available
 typedef SysRandomSecureFn =
     ffi.Pointer<ffi.NativeFunction<SysRandomSecureFnFunction>>;
-typedef SysRandomSecureFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> buf,
-      ffi.Size len,
-    );
-typedef DartGhosttySysRandomSecureFnFunction =
-    bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> buf,
-      int len,
-    );
+typedef SysRandomSecureFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> buf,
+  ffi.Size len,
+);
+typedef DartGhosttySysRandomSecureFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> buf,
+  int len,
+);
 
 /// Opaque handle to a terminal instance.
 ///
@@ -9755,10 +9738,14 @@ typedef Terminal = ffi.Pointer<TerminalImpl>;
 /// @ingroup effects
 typedef TerminalBellFn =
     ffi.Pointer<ffi.NativeFunction<TerminalBellFnFunction>>;
-typedef TerminalBellFnFunction =
-    ffi.Void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
-typedef DartGhosttyTerminalBellFnFunction =
-    void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalBellFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
+typedef DartGhosttyTerminalBellFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 /// Callback function type for clipboard_read.
 ///
@@ -9793,18 +9780,16 @@ typedef DartGhosttyTerminalBellFnFunction =
 /// @ingroup effects
 typedef TerminalClipboardReadFn =
     ffi.Pointer<ffi.NativeFunction<TerminalClipboardReadFnFunction>>;
-typedef TerminalClipboardReadFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ClipboardRead> read,
-    );
-typedef DartGhosttyTerminalClipboardReadFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ClipboardRead> read,
-    );
+typedef TerminalClipboardReadFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ClipboardRead> read,
+);
+typedef DartGhosttyTerminalClipboardReadFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ClipboardRead> read,
+);
 
 /// Callback function type for clipboard_write.
 ///
@@ -9832,18 +9817,16 @@ typedef DartGhosttyTerminalClipboardReadFnFunction =
 /// @ingroup effects
 typedef TerminalClipboardWriteFn =
     ffi.Pointer<ffi.NativeFunction<TerminalClipboardWriteFnFunction>>;
-typedef TerminalClipboardWriteFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ClipboardWrite> write,
-    );
-typedef DartGhosttyTerminalClipboardWriteFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ClipboardWrite> write,
-    );
+typedef TerminalClipboardWriteFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ClipboardWrite> write,
+);
+typedef DartGhosttyTerminalClipboardWriteFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ClipboardWrite> write,
+);
 
 /// Callback function type for color scheme queries (CSI ? 996 n).
 ///
@@ -9864,18 +9847,16 @@ typedef DartGhosttyTerminalClipboardWriteFnFunction =
 /// @ingroup effects
 typedef TerminalColorSchemeFn =
     ffi.Pointer<ffi.NativeFunction<TerminalColorSchemeFnFunction>>;
-typedef TerminalColorSchemeFnFunction =
-    ffi.Bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.UnsignedInt> out_scheme,
-    );
-typedef DartGhosttyTerminalColorSchemeFnFunction =
-    bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.UnsignedInt> out_scheme,
-    );
+typedef TerminalColorSchemeFnFunction = ffi.Bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.UnsignedInt> out_scheme,
+);
+typedef DartGhosttyTerminalColorSchemeFnFunction = bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.UnsignedInt> out_scheme,
+);
 
 /// A request to show a desktop notification.
 ///
@@ -9907,18 +9888,16 @@ final class TerminalDesktopNotification extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalDesktopNotificationFn =
     ffi.Pointer<ffi.NativeFunction<TerminalDesktopNotificationFnFunction>>;
-typedef TerminalDesktopNotificationFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalDesktopNotification> notification,
-    );
-typedef DartGhosttyTerminalDesktopNotificationFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalDesktopNotification> notification,
-    );
+typedef TerminalDesktopNotificationFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalDesktopNotification> notification,
+);
+typedef DartGhosttyTerminalDesktopNotificationFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalDesktopNotification> notification,
+);
 
 /// Callback function type for device attributes queries (DA1/DA2/DA3).
 ///
@@ -9962,18 +9941,16 @@ typedef DartGhosttyTerminalDesktopNotificationFnFunction =
 /// @ingroup effects
 typedef TerminalDeviceAttributesFn =
     ffi.Pointer<ffi.NativeFunction<TerminalDeviceAttributesFnFunction>>;
-typedef TerminalDeviceAttributesFnFunction =
-    ffi.Bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<DeviceAttributes> out_attrs,
-    );
-typedef DartGhosttyTerminalDeviceAttributesFnFunction =
-    bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<DeviceAttributes> out_attrs,
-    );
+typedef TerminalDeviceAttributesFnFunction = ffi.Bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<DeviceAttributes> out_attrs,
+);
+typedef DartGhosttyTerminalDeviceAttributesFnFunction = bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<DeviceAttributes> out_attrs,
+);
 
 /// Callback function type for enquiry (ENQ, 0x05).
 ///
@@ -9989,8 +9966,10 @@ typedef DartGhosttyTerminalDeviceAttributesFnFunction =
 /// @ingroup effects
 typedef TerminalEnquiryFn =
     ffi.Pointer<ffi.NativeFunction<TerminalEnquiryFnFunction>>;
-typedef TerminalEnquiryFnFunction =
-    String Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalEnquiryFnFunction = String Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 final class TerminalImpl extends ffi.Opaque {}
 
@@ -10309,18 +10288,16 @@ final class TerminalProgramStatus extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalProgramStatusFn =
     ffi.Pointer<ffi.NativeFunction<TerminalProgramStatusFnFunction>>;
-typedef TerminalProgramStatusFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalProgramStatus> report,
-    );
-typedef DartGhosttyTerminalProgramStatusFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalProgramStatus> report,
-    );
+typedef TerminalProgramStatusFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalProgramStatus> report,
+);
+typedef DartGhosttyTerminalProgramStatusFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalProgramStatus> report,
+);
 
 /// A progress report emitted by the running program.
 ///
@@ -10363,18 +10340,16 @@ final class TerminalProgressReport extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalProgressReportFn =
     ffi.Pointer<ffi.NativeFunction<TerminalProgressReportFnFunction>>;
-typedef TerminalProgressReportFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalProgressReport> report,
-    );
-typedef DartGhosttyTerminalProgressReportFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalProgressReport> report,
-    );
+typedef TerminalProgressReportFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalProgressReport> report,
+);
+typedef DartGhosttyTerminalProgressReportFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalProgressReport> report,
+);
 
 /// Callback function type for pwd_changed.
 ///
@@ -10398,10 +10373,14 @@ typedef DartGhosttyTerminalProgressReportFnFunction =
 /// @ingroup effects
 typedef TerminalPwdChangedFn =
     ffi.Pointer<ffi.NativeFunction<TerminalPwdChangedFnFunction>>;
-typedef TerminalPwdChangedFnFunction =
-    ffi.Void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
-typedef DartGhosttyTerminalPwdChangedFnFunction =
-    void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalPwdChangedFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
+typedef DartGhosttyTerminalPwdChangedFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 /// Callback function type for render_hold.
 ///
@@ -10432,14 +10411,16 @@ typedef DartGhosttyTerminalPwdChangedFnFunction =
 /// @ingroup effects
 typedef TerminalRenderHoldFn =
     ffi.Pointer<ffi.NativeFunction<TerminalRenderHoldFnFunction>>;
-typedef TerminalRenderHoldFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Bool held,
-    );
-typedef DartGhosttyTerminalRenderHoldFnFunction =
-    void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata, bool held);
+typedef TerminalRenderHoldFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Bool held,
+);
+typedef DartGhosttyTerminalRenderHoldFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  bool held,
+);
 
 /// Callback function type for reset.
 ///
@@ -10467,10 +10448,14 @@ typedef DartGhosttyTerminalRenderHoldFnFunction =
 /// @ingroup effects
 typedef TerminalResetFn =
     ffi.Pointer<ffi.NativeFunction<TerminalResetFnFunction>>;
-typedef TerminalResetFnFunction =
-    ffi.Void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
-typedef DartGhosttyTerminalResetFnFunction =
-    void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalResetFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
+typedef DartGhosttyTerminalResetFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 /// A request from the running program to resize the window.
 ///
@@ -10503,18 +10488,16 @@ final class TerminalResizeWindow extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalResizeWindowFn =
     ffi.Pointer<ffi.NativeFunction<TerminalResizeWindowFnFunction>>;
-typedef TerminalResizeWindowFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalResizeWindow> request,
-    );
-typedef DartGhosttyTerminalResizeWindowFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalResizeWindow> request,
-    );
+typedef TerminalResizeWindowFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalResizeWindow> request,
+);
+typedef DartGhosttyTerminalResizeWindowFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalResizeWindow> request,
+);
 
 /// A request to resize the window's text area to a size in rows and columns.
 ///
@@ -10793,18 +10776,16 @@ final class TerminalSemanticPrompt extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalSemanticPromptFn =
     ffi.Pointer<ffi.NativeFunction<TerminalSemanticPromptFnFunction>>;
-typedef TerminalSemanticPromptFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalSemanticPrompt> event,
-    );
-typedef DartGhosttyTerminalSemanticPromptFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalSemanticPrompt> event,
-    );
+typedef TerminalSemanticPromptFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalSemanticPrompt> event,
+);
+typedef DartGhosttyTerminalSemanticPromptFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalSemanticPrompt> event,
+);
 
 /// Callback function type for terminal size reports.
 ///
@@ -10845,18 +10826,16 @@ typedef DartGhosttyTerminalSemanticPromptFnFunction =
 /// @ingroup effects
 typedef TerminalSizeFn =
     ffi.Pointer<ffi.NativeFunction<TerminalSizeFnFunction>>;
-typedef TerminalSizeFnFunction =
-    ffi.Bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<SizeReportSize> out_size,
-    );
-typedef DartGhosttyTerminalSizeFnFunction =
-    bool Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<SizeReportSize> out_size,
-    );
+typedef TerminalSizeFnFunction = ffi.Bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<SizeReportSize> out_size,
+);
+typedef DartGhosttyTerminalSizeFnFunction = bool Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<SizeReportSize> out_size,
+);
 
 /// Callback function type for title_changed.
 ///
@@ -10870,10 +10849,14 @@ typedef DartGhosttyTerminalSizeFnFunction =
 /// @ingroup effects
 typedef TerminalTitleChangedFn =
     ffi.Pointer<ffi.NativeFunction<TerminalTitleChangedFnFunction>>;
-typedef TerminalTitleChangedFnFunction =
-    ffi.Void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
-typedef DartGhosttyTerminalTitleChangedFnFunction =
-    void Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalTitleChangedFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
+typedef DartGhosttyTerminalTitleChangedFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 /// An OSC sequence whose number libghostty-vt does not implement.
 ///
@@ -10957,18 +10940,16 @@ final class TerminalUnknownSequence extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalUnknownSequenceFn =
     ffi.Pointer<ffi.NativeFunction<TerminalUnknownSequenceFnFunction>>;
-typedef TerminalUnknownSequenceFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalUnknownSequence> sequence,
-    );
-typedef DartGhosttyTerminalUnknownSequenceFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<TerminalUnknownSequence> sequence,
-    );
+typedef TerminalUnknownSequenceFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalUnknownSequence> sequence,
+);
+typedef DartGhosttyTerminalUnknownSequenceFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<TerminalUnknownSequence> sequence,
+);
 
 /// Unsupported terminal sequence value.
 ///
@@ -11020,20 +11001,18 @@ final class TerminalUnknownStringSequence extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalWritePtyFn =
     ffi.Pointer<ffi.NativeFunction<TerminalWritePtyFnFunction>>;
-typedef TerminalWritePtyFnFunction =
-    ffi.Void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> data,
-      ffi.Size len,
-    );
-typedef DartGhosttyTerminalWritePtyFnFunction =
-    void Function(
-      Terminal terminal,
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> data,
-      int len,
-    );
+typedef TerminalWritePtyFnFunction = ffi.Void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> data,
+  ffi.Size len,
+);
+typedef DartGhosttyTerminalWritePtyFnFunction = void Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);
 
 /// Where ghostty_terminal_vt_write_until() stopped, and why.
 ///
@@ -11146,8 +11125,10 @@ final class TerminalWriteStop extends ffi.Struct {
 /// @ingroup effects
 typedef TerminalXtversionFn =
     ffi.Pointer<ffi.NativeFunction<TerminalXtversionFnFunction>>;
-typedef TerminalXtversionFnFunction =
-    String Function(Terminal terminal, ffi.Pointer<ffi.Void> userdata);
+typedef TerminalXtversionFnFunction = String Function(
+  Terminal terminal,
+  ffi.Pointer<ffi.Void> userdata,
+);
 
 /// Opaque handle to a tracked grid reference.
 ///
@@ -11199,15 +11180,13 @@ final class Writer extends ffi.Struct {
 /// @param len Number of source bytes; always greater than zero
 /// @return true if the complete slice was accepted, false on fatal error
 typedef WriterFn = ffi.Pointer<ffi.NativeFunction<WriterFnFunction>>;
-typedef WriterFnFunction =
-    ffi.Bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> data,
-      ffi.Size len,
-    );
-typedef DartGhosttyWriterFnFunction =
-    bool Function(
-      ffi.Pointer<ffi.Void> userdata,
-      ffi.Pointer<ffi.Uint8> data,
-      int len,
-    );
+typedef WriterFnFunction = ffi.Bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> data,
+  ffi.Size len,
+);
+typedef DartGhosttyWriterFnFunction = bool Function(
+  ffi.Pointer<ffi.Void> userdata,
+  ffi.Pointer<ffi.Uint8> data,
+  int len,
+);

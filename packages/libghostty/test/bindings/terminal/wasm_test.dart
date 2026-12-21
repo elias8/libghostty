@@ -93,10 +93,16 @@ void main() {
         web.TableDescriptor(element: 'anyfunc', initial: 0),
       );
       var result = Result.unsupported.value;
-      harness.object['ghostty_terminal_get'] =
-          ((JSNumber _, JSNumber _, JSNumber _) => result.toJS).toJS;
-      harness.object['ghostty_terminal_set'] =
-          ((JSNumber _, JSNumber _, JSNumber _) => result.toJS).toJS;
+      harness.object['ghostty_terminal_get'] = ((
+        JSNumber _,
+        JSNumber _,
+        JSNumber _,
+      ) => result.toJS).toJS;
+      harness.object['ghostty_terminal_set'] = ((
+        JSNumber _,
+        JSNumber _,
+        JSNumber _,
+      ) => result.toJS).toJS;
       final bindings = WasmTerminalBindings(harness.exports, layout);
       const terminal = LibGhosttyHandle.fromAddress(7);
 

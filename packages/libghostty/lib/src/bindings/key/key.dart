@@ -1,7 +1,7 @@
 import '../../generated/libghostty_enums.g.dart';
 import '../types.dart';
 
-abstract interface class KeyBindings {
+abstract interface class KeyBindings() {
   String keyEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event);
   void keyEncoderFree(LibGhosttyHandle encoder);
   LibGhosttyHandle keyEncoderNew();

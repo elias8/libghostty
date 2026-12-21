@@ -12,17 +12,22 @@ import 'kitty_graphics.dart';
 
 const _wasmOutputSlotSize = 8;
 
-final class WasmKittyGraphicsBindings implements KittyGraphicsBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
+final class WasmKittyGraphicsBindings._(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+  WasmAllocationOwner owner,
+) implements KittyGraphicsBindings {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
   late final int _keys;
   late final int _values;
   late final int _multi;
   late final int _written;
 
-  factory WasmKittyGraphicsBindings(GhosttyExports exports, Layouts layout) {
+  factory(GhosttyExports exports, Layouts layout) {
     final owner = WasmAllocationOwner(exports);
     try {
       final bindings = WasmKittyGraphicsBindings._(exports, layout, owner);
@@ -34,15 +39,7 @@ final class WasmKittyGraphicsBindings implements KittyGraphicsBindings {
     }
   }
 
-  WasmKittyGraphicsBindings._(
-    this._exports,
-    this._layout,
-    WasmAllocationOwner owner,
-  ) : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      ) {
+  this {
     _keys = _allocate(owner, 12 * 4, alignment: 4);
     _values = _allocate(owner, 12 * 4, alignment: 4);
     _multi = _allocate(owner, 12 * _wasmOutputSlotSize, alignment: 8);

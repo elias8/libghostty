@@ -42,7 +42,7 @@ typedef RawCellSummary = ({int codepoint, int styleId, CellWide wide});
 ///
 /// The caller owns and reuses the instance. Read or copy its fields before the
 /// next cell is decoded.
-final class RawCellData {
+final class RawCellData() {
   CellContentTag contentTag = .codepoint;
   var codepoint = 0;
   var hasGrapheme = false;
@@ -132,7 +132,7 @@ typedef RawSelectionGestureState = ({
 /// This type is internal to the bindings. A view is reused by its owner rather
 /// than allocated for every row. Contents must be reacquired after the row or
 /// render state changes, including when the binding keeps an owned copy.
-final class RawCellsView {
+final class RawCellsView() {
   /// Reusable owned packed cells for bindings that copy external memory.
   ByteData? copiedCells;
 
@@ -171,5 +171,5 @@ final class RawCellsView {
 /// An opaque libghostty handle represented by its native address or Wasm
 /// pointer.
 extension type const LibGhosttyHandle._(int value) {
-  const LibGhosttyHandle.fromAddress(int value) : this._(value);
+  const new fromAddress(int value) : this._(value);
 }

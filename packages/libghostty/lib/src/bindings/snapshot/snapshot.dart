@@ -4,7 +4,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/snapshot_progress.dart';
 import '../types.dart';
 
-abstract interface class SnapshotBindings {
+abstract interface class SnapshotBindings() {
   LibGhosttyHandle snapshotDecoderDecode(LibGhosttyHandle decoder);
   void snapshotDecoderFree(LibGhosttyHandle decoder);
   int? snapshotDecoderHistoryRows(

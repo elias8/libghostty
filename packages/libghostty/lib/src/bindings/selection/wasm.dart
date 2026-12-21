@@ -17,11 +17,16 @@ const _wasmOutputSlotSize = 8;
 
 const _wasmPointerSize = 4;
 
-final class WasmSelectionBindings implements SelectionBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
+final class WasmSelectionBindings._(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+  WasmAllocationOwner owner,
+) implements SelectionBindings {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
   late final int _outSize;
   late final _formatter = WasmFormatterBindings(_exports, _layout);
   late final int _multiKeys;
@@ -29,7 +34,7 @@ final class WasmSelectionBindings implements SelectionBindings {
   late final int _multiOut;
   late final int _multiGridRef;
 
-  factory WasmSelectionBindings(GhosttyExports exports, Layouts layout) {
+  factory(GhosttyExports exports, Layouts layout) {
     final owner = WasmAllocationOwner(exports);
     try {
       final bindings = WasmSelectionBindings._(exports, layout, owner);
@@ -41,15 +46,7 @@ final class WasmSelectionBindings implements SelectionBindings {
     }
   }
 
-  WasmSelectionBindings._(
-    this._exports,
-    this._layout,
-    WasmAllocationOwner owner,
-  ) : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      ) {
+  this {
     _outSize = _allocatePersistentSize(owner);
     _multiKeys = owner.allocate(5 * _wasmEnumSize);
     _multiValues = owner.allocate(5 * _wasmPointerSize);

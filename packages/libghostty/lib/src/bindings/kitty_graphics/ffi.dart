@@ -11,13 +11,11 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'kitty_graphics.dart';
 
-final class FfiKittyGraphicsBindings implements KittyGraphicsBindings {
+final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
   final _keys = calloc<UnsignedInt>(12);
   final _values = calloc<Pointer<Void>>(12);
   final _multi = calloc<Uint64>(12);
   final _written = calloc<Size>();
-
-  FfiKittyGraphicsBindings();
 
   @override
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {

@@ -4,27 +4,21 @@ import '../generated/libghostty_enums.g.dart';
 
 /// Result of restoring one terminal snapshot record.
 @immutable
-sealed class SnapshotProgress {
+sealed class const SnapshotProgress({
   /// Screen affected by this record.
-  final TerminalScreen screen;
-
-  const SnapshotProgress({required this.screen});
-}
+  required final TerminalScreen screen,
+});
 
 /// Result of restoring a history page.
-final class SnapshotPageProgress extends SnapshotProgress {
+final class const SnapshotPageProgress({
+  required super.screen,
+
   /// Rows prepended from the page. Zero means the page could not be applied.
-  final int rows;
+  required final int rows,
 
   /// Page records remaining in this screen's history sequence.
-  final int remaining;
-
-  const SnapshotPageProgress({
-    required super.screen,
-    required this.rows,
-    required this.remaining,
-  });
-
+  required final int remaining,
+}) extends SnapshotProgress {
   @override
   int get hashCode => Object.hash(screen, rows, remaining);
 
@@ -37,23 +31,18 @@ final class SnapshotPageProgress extends SnapshotProgress {
 }
 
 /// Result of restoring pixels for a Kitty image or animation frame.
-final class SnapshotImageProgress extends SnapshotProgress {
+final class const SnapshotImageProgress({
+  required super.screen,
+
   /// Kitty image identifier.
-  final int imageId;
+  required final int imageId,
 
   /// Kitty frame number. One is the image itself; later numbers are frames.
-  final int frame;
+  required final int frame,
 
   /// Bytes attached to the image. Zero means the pixels were dropped.
-  final int bytes;
-
-  const SnapshotImageProgress({
-    required super.screen,
-    required this.imageId,
-    required this.frame,
-    required this.bytes,
-  });
-
+  required final int bytes,
+}) extends SnapshotProgress {
   @override
   int get hashCode => Object.hash(screen, imageId, frame, bytes);
 

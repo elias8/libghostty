@@ -13,7 +13,7 @@ import 'package:web/web.dart' as web;
 @JS('WebAssembly.instantiate')
 external JSPromise _instantiate(JSArrayBuffer bytes, JSObject imports);
 
-final class WasmBindingFixture {
+final class WasmBindingFixture() {
   late Layouts layout;
   late GhosttyExports exports;
   late StreamChannel<Object?> _assetChannel;
@@ -46,7 +46,7 @@ final class WasmBindingFixture {
   Future<void> close() => _assetChannel.sink.close();
 }
 
-final class FaultExports {
+final class FaultExports() {
   final memory = web.Memory(web.MemoryDescriptor(initial: 8, maximum: 16));
   final object = newJsObject();
   final allocations = <(int, int)>[];
@@ -58,7 +58,7 @@ final class FaultExports {
 
   late final GhosttyExports exports;
 
-  FaultExports() {
+  this {
     object['memory'] = memory;
     object['ghostty_wasm_alloc'] = (JSNumber size) {
       final length = size.toDartInt;
@@ -67,9 +67,8 @@ final class FaultExports {
       final pointer = _nextAddress;
       allocations.add((pointer, length));
       if (poisonAllocations) {
-        Memory(
-          exports,
-        ).writeBytes(pointer, Uint8List(length)..fillRange(0, length, 0xff));
+        Memory(exports)
+            .writeBytes(pointer, Uint8List(length)..fillRange(0, length, 0xff));
       }
       _nextAddress = (_nextAddress + length + 15) ~/ 16 * 16;
       return pointer.toJS;

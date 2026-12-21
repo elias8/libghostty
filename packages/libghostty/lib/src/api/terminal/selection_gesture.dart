@@ -10,7 +10,7 @@ part of 'terminal.dart';
 /// Members other than [dispose] throw [StateError] after this gesture or its
 /// creating terminal has been disposed. Invalid event data throws
 /// [InvalidValueException].
-final class SelectionGesture {
+final class SelectionGesture(Terminal terminal) {
   static final _finalizer = Finalizer((
     ({LibGhosttyHandle handle, WeakReference<Terminal> terminal}) token,
   ) {
@@ -22,12 +22,10 @@ final class SelectionGesture {
   });
 
   final LibGhosttyHandle _handle;
-  Terminal? _terminal;
+  Terminal? _terminal = terminal;
 
   /// Creates a gesture state machine bound to [terminal].
-  SelectionGesture(Terminal terminal)
-    : _handle = bindings.selection.selectionGestureNew(),
-      _terminal = terminal {
+  this : _handle = bindings.selection.selectionGestureNew() {
     _finalizer.attach(this, (
       handle: _handle,
       terminal: WeakReference(terminal),
@@ -97,29 +95,22 @@ final class SelectionGesture {
 
 /// Selection behavior table for single-, double-, and triple-click gestures.
 @immutable
-final class SelectionGestureBehaviors {
+final class const SelectionGestureBehaviors({
+  /// Behavior for single-click selection gestures.
+  required final SelectionGestureBehavior singleClick,
+
+  /// Behavior for double-click selection gestures.
+  required final SelectionGestureBehavior doubleClick,
+
+  /// Behavior for triple-click selection gestures.
+  required final SelectionGestureBehavior tripleClick,
+}) {
   /// Standard terminal selection behavior: cell, word, line.
   static const standard = SelectionGestureBehaviors(
     singleClick: .cell,
     doubleClick: .word,
     tripleClick: .line,
   );
-
-  /// Behavior for single-click selection gestures.
-  final SelectionGestureBehavior singleClick;
-
-  /// Behavior for double-click selection gestures.
-  final SelectionGestureBehavior doubleClick;
-
-  /// Behavior for triple-click selection gestures.
-  final SelectionGestureBehavior tripleClick;
-
-  /// Creates a behavior table for gesture press events.
-  const SelectionGestureBehaviors({
-    required this.singleClick,
-    required this.doubleClick,
-    required this.tripleClick,
-  });
 }
 
 /// Reusable event data for a selection gesture operation.
@@ -130,32 +121,33 @@ final class SelectionGestureBehaviors {
 /// Members other than [dispose] throw [StateError] after disposal. Invalid
 /// option values or options unsupported for this event type throw
 /// [InvalidValueException].
-final class SelectionGestureEvent {
+final class SelectionGestureEvent._(SelectionGestureEventType type) {
   static final _finalizer = Finalizer(
     bindings.selection.selectionGestureEventFree,
   );
 
-  final LibGhosttyHandle _handle;
+  final LibGhosttyHandle _handle = bindings.selection.selectionGestureEventNew(
+    type,
+  );
   var _disposed = false;
   GridRef? _ref;
 
   /// Creates an autoscroll tick event.
-  SelectionGestureEvent.autoscrollTick() : this._(.autoscrollTick);
+  new autoscrollTick() : this._(.autoscrollTick);
 
   /// Creates a deep-press event.
-  SelectionGestureEvent.deepPress() : this._(.deepPress);
+  new deepPress() : this._(.deepPress);
 
   /// Creates a drag event.
-  SelectionGestureEvent.drag() : this._(.drag);
+  new drag() : this._(.drag);
 
   /// Creates a press event.
-  SelectionGestureEvent.press() : this._(.press);
+  new press() : this._(.press);
 
   /// Creates a release event.
-  SelectionGestureEvent.release() : this._(.release);
+  new release() : this._(.release);
 
-  SelectionGestureEvent._(SelectionGestureEventType type)
-    : _handle = bindings.selection.selectionGestureEventNew(type) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 
@@ -323,53 +315,36 @@ final class SelectionGestureEvent {
 
 /// Display geometry used to interpret drag and autoscroll gesture events.
 @immutable
-final class SelectionGestureGeometry {
+final class const SelectionGestureGeometry({
   /// Number of rendered terminal columns. Must be non-zero.
-  final int columns;
+  required final int columns,
 
   /// Width of one terminal cell in surface pixels. Must be non-zero.
-  final int cellWidth;
+  required final int cellWidth,
 
   /// Left padding before the terminal grid begins in surface pixels.
-  final int paddingLeft;
+  required final int paddingLeft,
 
   /// Height of the rendered terminal surface in surface pixels. Must be
   /// non-zero.
-  final int screenHeight;
-
-  /// Creates display geometry for drag and autoscroll events.
-  const SelectionGestureGeometry({
-    required this.columns,
-    required this.cellWidth,
-    required this.paddingLeft,
-    required this.screenHeight,
-  });
-}
+  required final int screenHeight,
+});
 
 /// Current readable state for a selection gesture.
 @immutable
-final class SelectionGestureState {
+final class const SelectionGestureState({
   /// Current click count. Zero means inactive.
-  final int clickCount;
+  required final int clickCount,
 
   /// Whether the current or last left-click gesture dragged.
-  final bool dragged;
+  required final bool dragged,
 
   /// Current autoscroll request.
-  final SelectionGestureAutoscroll autoscroll;
+  required final SelectionGestureAutoscroll autoscroll,
 
   /// Current gesture behavior.
-  final SelectionGestureBehavior behavior;
+  required final SelectionGestureBehavior behavior,
 
   /// Current left-click anchor, or null when there is no active anchor.
-  final GridRef? anchor;
-
-  /// Creates a selection gesture state snapshot.
-  const SelectionGestureState({
-    required this.clickCount,
-    required this.dragged,
-    required this.autoscroll,
-    required this.behavior,
-    required this.anchor,
-  });
-}
+  required final GridRef? anchor,
+});

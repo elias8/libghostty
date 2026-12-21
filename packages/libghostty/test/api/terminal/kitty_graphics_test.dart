@@ -87,9 +87,9 @@ void main() {
           terminal.write(_transmitRedPixel(id: 8));
           final destination = Uint8List.fromList([1, 1, 1, 1]);
 
-          final written = KittyGraphics.of(
-            terminal,
-          )!.image(8)!.copyPixelDataInto(destination);
+          final written = KittyGraphics.of(terminal)!
+              .image(8)!
+              .copyPixelDataInto(destination);
 
           expect(written, 3);
         });
@@ -415,9 +415,10 @@ void main() {
           ),
         );
 
-        final renderInfo = KittyGraphics.of(
-          terminal,
-        )!.placements().single.renderInfo;
+        final renderInfo = KittyGraphics.of(terminal)!
+            .placements()
+            .single
+            .renderInfo;
 
         expect(
           (

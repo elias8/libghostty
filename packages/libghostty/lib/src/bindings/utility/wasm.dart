@@ -12,18 +12,15 @@ import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
 import 'utility.dart';
 
-final class WasmUtilityBindings implements UtilityBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
-
-  WasmUtilityBindings(this._exports, this._layout)
-    : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      );
+final class WasmUtilityBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements UtilityBindings {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
 
   @override
   int buildInfo(BuildInfo data) {

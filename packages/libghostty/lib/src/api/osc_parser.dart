@@ -9,37 +9,28 @@ import '../generated/libghostty_enums.g.dart';
 /// Query [type] to determine what command was parsed, then read the
 /// corresponding data field (e.g. [windowTitle] for
 /// [OscCommandType.changeWindowTitle]).
-final class OscCommand {
+final class const OscCommand({
   /// The parsed command type, or [OscCommandType.invalid] if the sequence
   /// was malformed.
-  final OscCommandType type;
+  required final OscCommandType type,
 
   /// The window title from a [OscCommandType.changeWindowTitle] command,
   /// or null for other command types.
   ///
   /// This is a Dart-owned snapshot of the title and remains valid after the
   /// parser is reused or disposed.
-  final String? windowTitle;
+  final String? windowTitle,
 
   /// Captured bytes from an unimplemented OSC command, or null for other
   /// command types. The bytes are copied and remain valid after parser reuse.
-  final Uint8List? unknownContent;
+  final Uint8List? unknownContent,
 
   /// Whether [unknownContent] was shortened, or null for other command types.
-  final bool? unknownTruncated;
+  final bool? unknownTruncated,
 
   /// How the unknown OSC sequence ended, or null for other command types.
-  final OscTerminator? unknownTerminator;
-
-  /// Creates a parsed OSC command value.
-  const OscCommand({
-    required this.type,
-    this.windowTitle,
-    this.unknownContent,
-    this.unknownTruncated,
-    this.unknownTerminator,
-  });
-}
+  final OscTerminator? unknownTerminator,
+});
 
 /// Streaming parser for OSC (Operating System Command) sequences.
 ///
@@ -64,10 +55,12 @@ final class OscCommand {
 ///
 /// parser.dispose();
 /// ```
-final class OscParser {
+final class OscParser({int unknownMaxBytes = 0}) {
   static final _finalizer = Finalizer(bindings.parser.oscFree);
 
-  final LibGhosttyHandle _handle;
+  final LibGhosttyHandle _handle = bindings.parser.oscNew(
+    unknownMaxBytes: _checkUnknownMaxBytes(unknownMaxBytes),
+  );
   var _disposed = false;
 
   /// Creates a new OSC parser.
@@ -79,10 +72,7 @@ final class OscParser {
   /// WebAssembly targets.
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  OscParser({int unknownMaxBytes = 0})
-    : _handle = bindings.parser.oscNew(
-        unknownMaxBytes: _checkUnknownMaxBytes(unknownMaxBytes),
-      ) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 

@@ -3,9 +3,8 @@ import 'dart:js_interop';
 import 'package:web/web.dart' as web;
 
 Future<JSObject> instantiateArtifact(web.Response response, JSObject imports) {
-  return _compileArtifact(
-    response,
-  ).then((module) => _instantiateModule(module, imports).toDart);
+  return _compileArtifact(response)
+      .then((module) => _instantiateModule(module, imports).toDart);
 }
 
 Future<JSObject> _compileArtifact(web.Response response) async {

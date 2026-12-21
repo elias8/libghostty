@@ -21,7 +21,7 @@ topics:
   - libghostty
 
 environment:
-  sdk: ^3.11.0
+  sdk: ^3.14.0
 
 dependencies:
   code_assets: ^2.2.0

@@ -12,7 +12,7 @@ import 'snapshot.dart';
 
 const _initialEncodeCapacity = 4096;
 
-final class FfiSnapshotBindings implements SnapshotBindings {
+final class FfiSnapshotBindings() implements SnapshotBindings {
   var _encodeBuffer = calloc<Uint8>(_initialEncodeCapacity);
   var _encodeCapacity = _initialEncodeCapacity;
   final Pointer<Size> _written = calloc<Size>();
@@ -26,7 +26,7 @@ final class FfiSnapshotBindings implements SnapshotBindings {
   final Pointer<Size> _progressWritten = calloc<Size>();
   final Map<int, (Pointer<Uint8>, int)> _sources = {};
 
-  FfiSnapshotBindings() {
+  this {
     _progressValues
       ..[0] = _progressScreen.cast()
       ..[1] = _progressRows.cast()

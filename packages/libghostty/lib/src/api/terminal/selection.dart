@@ -17,22 +17,22 @@ part of 'terminal.dart';
 /// terminal.selection = Selection.fromRefs(start: start, end: end);
 /// ```
 @immutable
-final class Selection {
+final class const Selection._(
   /// Start of the selection range, inclusive.
-  final GridRef start;
+  final GridRef start,
 
   /// End of the selection range, inclusive.
-  final GridRef end;
+  final GridRef end,
 
   /// Whether endpoints describe a rectangular block selection.
-  final bool rectangle;
-
+  final bool rectangle,
+) {
   /// Creates a selection from two grid-reference snapshots.
   ///
   /// Both refs must come from the same [Terminal]. The refs are values and are
   /// not consumed by the selection. The created selection follows normal
   /// [GridRef] lifetime rules. Do not reuse it after mutating the terminal.
-  factory Selection.fromRefs({
+  factory fromRefs({
     required GridRef start,
     required GridRef end,
     bool rectangle = false,
@@ -43,9 +43,7 @@ final class Selection {
     return Selection._(start, end, rectangle);
   }
 
-  const Selection._(this.start, this.end, this.rectangle);
-
-  Selection._fromRaw(Terminal terminal, RawSelection selection)
+  new _fromRaw(Terminal terminal, RawSelection selection)
     : this._(
         GridRef._fromValue(terminal, selection.start),
         GridRef._fromValue(terminal, selection.end),

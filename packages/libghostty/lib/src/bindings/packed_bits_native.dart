@@ -2,15 +2,9 @@
 int extract(int raw, int shift, int divisor, int modulus) =>
     (raw >>> shift) & (modulus - 1);
 
-final class PackedBit {
-  final int lsb;
-  final int width;
-  final int divisor;
-  final int modulus;
-
-  PackedBit({required this.lsb, required this.width})
-    : divisor = _powerOfTwo(lsb),
-      modulus = _powerOfTwo(width);
+final class PackedBit({required final int lsb, required final int width}) {
+  final int divisor = _powerOfTwo(lsb);
+  final int modulus = _powerOfTwo(width);
 }
 
 int extractWords(int lo, int hi, PackedBit bit) {

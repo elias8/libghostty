@@ -11,69 +11,51 @@ import '../generated/libghostty_enums.g.dart';
 /// explicit empty representation; it does not request that the clipboard be
 /// cleared.
 @immutable
-final class ClipboardContent {
+final class const ClipboardContent({
   /// MIME type of the representation.
-  final String mime;
+  required final String mime,
 
   /// Decoded bytes owned by Dart.
-  final Uint8List data;
-
-  const ClipboardContent({required this.mime, required this.data});
-}
+  required final Uint8List data,
+});
 
 /// The synchronous answer to a [ClipboardReadRequest].
 @immutable
-final class ClipboardReadReply {
-  /// Whether a successful credentialed request should be remembered.
-  final bool remember;
-
-  /// MIME types available on the clipboard when requested.
-  final List<String> available;
-
+final class const ClipboardReadReply({
   /// Outcome of the read.
-  final ClipboardReadResult result;
+  required final ClipboardReadResult result,
+
+  /// Whether a successful credentialed request should be remembered.
+  final bool remember = false,
 
   /// Clipboard representations returned to the terminal program.
-  final List<ClipboardContent> contents;
+  final List<ClipboardContent> contents = const [],
 
-  const ClipboardReadReply({
-    required this.result,
-    this.remember = false,
-    this.contents = const [],
-    this.available = const [],
-  });
-}
+  /// MIME types available on the clipboard when requested.
+  final List<String> available = const [],
+});
 
 /// A synchronous request to read clipboard representations.
 @immutable
-final class ClipboardReadRequest {
+final class const ClipboardReadRequest({
   /// Whether the program requested the complete available MIME list.
-  final bool list;
+  required final bool list,
 
   /// Name of the requesting program, when supplied by the protocol.
-  final String name;
-
-  /// Whether the terminal already granted this program permission.
-  final bool granted;
-
-  /// Whether this request supplied credentials that can be remembered.
-  final bool canRemember;
+  required final String name,
 
   /// MIME types requested by the terminal program, in preference order.
-  final List<String> mimes;
+  required final List<String> mimes,
+
+  /// Whether the terminal already granted this program permission.
+  required final bool granted,
 
   /// Clipboard source.
-  final ClipboardLocation location;
+  required final ClipboardLocation location,
 
-  const ClipboardReadRequest({
-    required this.list,
-    required this.name,
-    required this.mimes,
-    required this.granted,
-    required this.location,
-    required this.canRemember,
-  });
-}
+  /// Whether this request supplied credentials that can be remembered.
+  required final bool canRemember,
+});
 
 /// A protocol-neutral request to replace or clear clipboard contents.
 ///
@@ -82,52 +64,38 @@ final class ClipboardReadRequest {
 /// OSC 52, iTerm2 OSC 1337, and Kitty OSC 5522 writes use this same normalized
 /// representation.
 @immutable
-final class ClipboardWrite {
-  /// Name of the program requesting the write, when supplied by the protocol.
-  final String name;
-
-  /// Whether the terminal already granted this program permission.
-  final bool granted;
-
-  /// Whether this request supplied credentials that can be remembered.
-  final bool canRemember;
-
+final class const ClipboardWrite({
   /// Clipboard destination.
-  final ClipboardLocation location;
+  required final ClipboardLocation location,
 
   /// Representations of the value to commit atomically.
-  final List<ClipboardContent> contents;
+  required final List<ClipboardContent> contents,
 
-  const ClipboardWrite({
-    required this.location,
-    required this.contents,
-    this.name = '',
-    this.granted = false,
-    this.canRemember = false,
-  });
-}
+  /// Name of the program requesting the write, when supplied by the protocol.
+  final String name = '',
+
+  /// Whether the terminal already granted this program permission.
+  final bool granted = false,
+
+  /// Whether this request supplied credentials that can be remembered.
+  final bool canRemember = false,
+});
 
 /// An image decoded from PNG into top-to-bottom RGBA pixel bytes.
 ///
 /// Return this from the PNG decoder callback. The binding copies [rgba] into
 /// memory owned by libghostty before returning from the callback.
 @immutable
-final class DecodedImage {
+final class const DecodedImage({
   /// Image width in pixels.
-  final int width;
+  required final int width,
 
   /// Image height in pixels.
-  final int height;
+  required final int height,
 
   /// RGBA bytes in row-major order.
-  final Uint8List rgba;
-
-  const DecodedImage({
-    required this.width,
-    required this.height,
-    required this.rgba,
-  });
-}
+  required final Uint8List rgba,
+});
 
 /// A desktop notification requested by terminal content through OSC 9 or
 /// OSC 777.
@@ -135,15 +103,13 @@ final class DecodedImage {
 /// Both strings are copied into Dart-owned memory. [title] is empty when the
 /// protocol omits it.
 @immutable
-final class DesktopNotification {
+final class const DesktopNotification({
   /// Notification title.
-  final String title;
+  required final String title,
 
   /// Notification body.
-  final String body;
-
-  const DesktopNotification({required this.title, required this.body});
-
+  required final String body,
+}) {
   @override
   int get hashCode => Object.hash(title, body);
 
@@ -159,18 +125,13 @@ final class DesktopNotification {
 /// Response format: CSI ? Pp ; Ps... c
 /// where Pp is the conformance level and Ps are feature codes.
 @immutable
-final class DeviceAttributesPrimary {
+final class const DeviceAttributesPrimary({
   /// Conformance level (Pp parameter). For example, 62 for VT220.
-  final int conformanceLevel;
+  final int conformanceLevel = 62,
 
   /// DA1 feature codes (Ps parameters).
-  final List<int> features;
-
-  const DeviceAttributesPrimary({
-    this.conformanceLevel = 62,
-    this.features = const [],
-  });
-}
+  final List<int> features = const [],
+});
 
 /// Response data for device attributes queries (DA1/DA2/DA3).
 ///
@@ -178,43 +139,31 @@ final class DeviceAttributesPrimary {
 /// or CSI = c queries. The terminal reads whichever sub-structure matches the
 /// request type.
 @immutable
-final class DeviceAttributesResponse {
+final class const DeviceAttributesResponse({
   /// Primary device attributes (DA1). Response to CSI c.
-  final DeviceAttributesPrimary primary;
+  final DeviceAttributesPrimary primary = const DeviceAttributesPrimary(),
 
   /// Secondary device attributes (DA2). Response to CSI > c.
-  final DeviceAttributesSecondary secondary;
+  final DeviceAttributesSecondary secondary = const DeviceAttributesSecondary(),
 
   /// Tertiary device attributes (DA3). Response to CSI = c.
-  final DeviceAttributesTertiary tertiary;
-
-  const DeviceAttributesResponse({
-    this.primary = const DeviceAttributesPrimary(),
-    this.secondary = const DeviceAttributesSecondary(),
-    this.tertiary = const DeviceAttributesTertiary(),
-  });
-}
+  final DeviceAttributesTertiary tertiary = const DeviceAttributesTertiary(),
+});
 
 /// Secondary device attributes (DA2) response data.
 ///
 /// Response format: CSI > Pp ; Pv ; Pc c
 @immutable
-final class DeviceAttributesSecondary {
+final class const DeviceAttributesSecondary({
   /// Terminal type identifier (Pp). For example, 1 for VT220.
-  final int deviceType;
+  final int deviceType = 1,
 
   /// Firmware/patch version number (Pv).
-  final int firmwareVersion;
+  final int firmwareVersion = 0,
 
   /// ROM cartridge registration number (Pc). Always 0 for emulators.
-  final int romCartridge;
-
-  const DeviceAttributesSecondary({
-    this.deviceType = 1,
-    this.firmwareVersion = 0,
-    this.romCartridge = 0,
-  });
-
+  final int romCartridge = 0,
+}) {
   @override
   int get hashCode => Object.hash(deviceType, firmwareVersion, romCartridge);
 
@@ -230,12 +179,10 @@ final class DeviceAttributesSecondary {
 ///
 /// Response format: DCS ! | D...D ST (DECRPTUI).
 @immutable
-final class DeviceAttributesTertiary {
+final class const DeviceAttributesTertiary({
   /// Unit ID encoded as 8 uppercase hex digits in the response.
-  final int unitId;
-
-  const DeviceAttributesTertiary({this.unitId = 0});
-
+  final int unitId = 0,
+}) {
   @override
   int get hashCode => unitId.hashCode;
 
@@ -246,15 +193,13 @@ final class DeviceAttributesTertiary {
 
 /// A progress report requested by terminal content through OSC 9;4.
 @immutable
-final class TerminalProgress {
+final class const TerminalProgress({
   /// Literal state reported by the running program.
-  final TerminalProgressState state;
+  required final TerminalProgressState state,
 
   /// Percentage from 0 through 100, or null when the protocol omits it.
-  final int? progress;
-
-  const TerminalProgress({required this.state, this.progress});
-
+  final int? progress,
+}) {
   @override
   int get hashCode => Object.hash(state, progress);
 
@@ -271,62 +216,46 @@ final class TerminalProgress {
 /// bytes. Reading this value visits every screen page, so read it when
 /// checking memory budgets instead of after every terminal write.
 @immutable
-final class TerminalMemoryUsage {
+final class const TerminalMemoryUsage({
   /// Whether this build can compress scrollback pages.
-  final bool compressionSupported;
+  required final bool compressionSupported,
 
   /// Number of pages allocated for the primary screen.
-  final int primaryPages;
+  required final int primaryPages,
 
   /// Address space reserved for primary screen pages.
-  final int primaryVirtualBytes;
+  required final int primaryVirtualBytes,
 
   /// Resident primary screen bytes, including compressed page data.
-  final int primaryResidentBytes;
+  required final int primaryResidentBytes,
 
   /// Number of compressed primary screen pages.
-  final int primaryCompressedPages;
+  required final int primaryCompressedPages,
 
   /// Compressed primary data bytes, already included in resident bytes.
-  final int primaryCompressedBytes;
+  required final int primaryCompressedBytes,
 
   /// Kitty image bytes stored for the primary screen.
-  final int primaryImageBytes;
+  required final int primaryImageBytes,
 
   /// Number of pages allocated for the alternate screen.
-  final int alternatePages;
+  required final int alternatePages,
 
   /// Address space reserved for alternate screen pages.
-  final int alternateVirtualBytes;
+  required final int alternateVirtualBytes,
 
   /// Resident alternate screen bytes, including compressed page data.
-  final int alternateResidentBytes;
+  required final int alternateResidentBytes,
 
   /// Number of compressed alternate screen pages.
-  final int alternateCompressedPages;
+  required final int alternateCompressedPages,
 
   /// Compressed alternate data bytes, already included in resident bytes.
-  final int alternateCompressedBytes;
+  required final int alternateCompressedBytes,
 
   /// Kitty image bytes stored for the alternate screen.
-  final int alternateImageBytes;
-
-  const TerminalMemoryUsage({
-    required this.compressionSupported,
-    required this.primaryPages,
-    required this.primaryVirtualBytes,
-    required this.primaryResidentBytes,
-    required this.primaryCompressedPages,
-    required this.primaryCompressedBytes,
-    required this.primaryImageBytes,
-    required this.alternatePages,
-    required this.alternateVirtualBytes,
-    required this.alternateResidentBytes,
-    required this.alternateCompressedPages,
-    required this.alternateCompressedBytes,
-    required this.alternateImageBytes,
-  });
-
+  required final int alternateImageBytes,
+}) {
   @override
   int get hashCode => Object.hashAll([
     compressionSupported,
@@ -364,38 +293,28 @@ final class TerminalMemoryUsage {
 
 /// A valid OSC 7501 program status report received by a terminal.
 @immutable
-final class TerminalProgramStatus {
+final class const TerminalProgramStatus({
   /// The program's reported state.
-  final ProgramStatusState state;
+  required final ProgramStatusState state,
 
   /// What the program needs when [state] is blocked.
-  final ProgramStatusKind kind;
+  required final ProgramStatusKind kind,
 
   /// Progress from 0 through 100, or null when the report omits it.
-  final int? progress;
+  required final int? progress,
 
   /// Record identifier. An empty value denotes the root program record.
-  final String id;
+  required final String id,
 
   /// Stable machine-readable program name.
-  final String app;
+  required final String app,
 
   /// Short human-readable record label.
-  final String title;
+  required final String title,
 
   /// Human-readable status message.
-  final String message;
-
-  const TerminalProgramStatus({
-    required this.state,
-    required this.kind,
-    required this.progress,
-    required this.id,
-    required this.app,
-    required this.title,
-    required this.message,
-  });
-
+  required final String message,
+}) {
   @override
   int get hashCode =>
       Object.hash(state, kind, progress, id, app, title, message);
@@ -414,30 +333,22 @@ final class TerminalProgramStatus {
 
 /// A shell integration event reported through OSC 133.
 @immutable
-final class TerminalSemanticPrompt {
+final class const TerminalSemanticPrompt({
   /// The command lifecycle step reported by the shell.
-  final SemanticPromptKind kind;
+  required final SemanticPromptKind kind,
 
   /// Which prompt started, meaningful when [kind] is prompt start.
-  final SemanticPromptPromptKind promptKind;
+  required final SemanticPromptPromptKind promptKind,
 
   /// The command's exit code, or null when the shell omitted it.
-  final int? exitCode;
+  required final int? exitCode,
 
   /// The command line about to run, or an empty string when unavailable.
-  final String command;
+  required final String command,
 
   /// Error detail for command completion, or an empty string when omitted.
-  final String error;
-
-  const TerminalSemanticPrompt({
-    required this.kind,
-    required this.promptKind,
-    required this.exitCode,
-    required this.command,
-    required this.error,
-  });
-
+  required final String error,
+}) {
   @override
   int get hashCode => Object.hash(kind, promptKind, exitCode, command, error);
 
@@ -456,23 +367,16 @@ final class TerminalSemanticPrompt {
 /// [content] is copied into Dart-owned memory and may contain arbitrary binary
 /// data. [truncated] is true when the configured capture limit shortened it.
 @immutable
-final class TerminalUnknownSequence {
+final class const TerminalUnknownSequence({
   /// The protocol sequence family.
-  final TerminalUnknownSequenceTag tag;
+  required final TerminalUnknownSequenceTag tag,
 
   /// The captured sequence content, excluding its protocol delimiters.
-  final Uint8List content;
+  required final Uint8List content,
 
   /// Whether the byte limit or an allocation failure shortened the content.
-  final bool truncated;
+  required final bool truncated,
 
   /// How an OSC sequence ended, or null for other sequence families.
-  final OscTerminator? terminator;
-
-  const TerminalUnknownSequence({
-    required this.tag,
-    required this.content,
-    required this.truncated,
-    this.terminator,
-  });
-}
+  final OscTerminator? terminator,
+});

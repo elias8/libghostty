@@ -10,15 +10,13 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'selection.dart';
 
-final class FfiSelectionBindings implements SelectionBindings {
+final class FfiSelectionBindings() implements SelectionBindings {
   final _outSize = calloc<Size>();
   final _multiKeys = calloc<UnsignedInt>(5);
   final _multiValues = calloc<Pointer<Void>>(5);
   final _multiOut = calloc<Uint64>(5);
   final _multiGridRef = calloc<GridRef>();
   late final _formatter = FfiFormatterBindings();
-
-  FfiSelectionBindings();
 
   @override
   RawSelection? selectionGestureEvent(

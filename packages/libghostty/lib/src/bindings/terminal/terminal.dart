@@ -20,7 +20,7 @@ void terminalKittySet(void Function() operation) {
   }
 }
 
-abstract interface class TerminalBindings {
+abstract interface class TerminalBindings() {
   TerminalCompressionResult terminalCompress(
     LibGhosttyHandle terminal,
     TerminalCompressionMode mode,

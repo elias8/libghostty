@@ -8,42 +8,31 @@ import 'package:meta/meta.dart';
 ///
 /// [cellWidth] and [cellHeight] must be non-zero.
 @immutable
-final class MouseEncoderSize {
+final class const MouseEncoderSize({
   /// Full screen width in pixels.
-  final int screenWidth;
+  required final int screenWidth,
 
   /// Full screen height in pixels.
-  final int screenHeight;
+  required final int screenHeight,
 
   /// Cell width in pixels. Must be non-zero.
-  final int cellWidth;
+  required final int cellWidth,
 
   /// Cell height in pixels. Must be non-zero.
-  final int cellHeight;
+  required final int cellHeight,
 
   /// Top padding in pixels.
-  final int paddingTop;
+  final int paddingTop = 0,
 
   /// Bottom padding in pixels.
-  final int paddingBottom;
+  final int paddingBottom = 0,
 
   /// Left padding in pixels.
-  final int paddingLeft;
+  final int paddingLeft = 0,
 
   /// Right padding in pixels.
-  final int paddingRight;
-
-  const MouseEncoderSize({
-    required this.screenWidth,
-    required this.screenHeight,
-    required this.cellWidth,
-    required this.cellHeight,
-    this.paddingTop = 0,
-    this.paddingBottom = 0,
-    this.paddingLeft = 0,
-    this.paddingRight = 0,
-  });
-
+  final int paddingRight = 0,
+}) {
   @override
   int get hashCode => Object.hash(
     screenWidth,
@@ -78,15 +67,13 @@ final class MouseEncoderSize {
 /// const position = Position(row: 0, col: 0);
 /// ```
 @immutable
-final class Position {
+final class const Position({
   /// Row index in the selected coordinate space.
-  final int row;
+  required final int row,
 
   /// Column index in the selected coordinate space.
-  final int col;
-
-  const Position({required this.row, required this.col});
-
+  required final int col,
+}) {
   @override
   int get hashCode => Object.hash(row, col);
 
@@ -107,22 +94,16 @@ final class Position {
 ///
 /// Provides the information needed to render a scrollbar widget.
 @immutable
-final class Scrollbar {
+final class const Scrollbar({
   /// Total scrollable area in rows (active grid + scrollback).
-  final int total;
+  required final int total,
 
   /// Current viewport offset from the top in rows.
-  final int offset;
+  required final int offset,
 
   /// Number of visible rows in the viewport.
-  final int visible;
-
-  const Scrollbar({
-    required this.total,
-    required this.offset,
-    required this.visible,
-  });
-
+  required final int visible,
+}) {
   @override
   int get hashCode => Object.hash(total, offset, visible);
 
@@ -138,26 +119,19 @@ final class Scrollbar {
 ///
 /// Pixel dimensions are zero when no cell pixel size has been configured.
 @immutable
-final class TerminalGeometry {
+final class const TerminalGeometry({
   /// Number of columns in the active grid.
-  final int cols;
+  required final int cols,
 
   /// Number of rows in the active grid.
-  final int rows;
+  required final int rows,
 
   /// Total terminal width in pixels.
-  final int widthPx;
+  required final int widthPx,
 
   /// Total terminal height in pixels.
-  final int heightPx;
-
-  const TerminalGeometry({
-    required this.cols,
-    required this.rows,
-    required this.widthPx,
-    required this.heightPx,
-  });
-
+  required final int heightPx,
+}) {
   @override
   int get hashCode => Object.hash(cols, rows, widthPx, heightPx);
 
@@ -175,26 +149,19 @@ final class TerminalGeometry {
 /// Return this from a terminal size callback to respond to CSI 14/16/18 t
 /// queries.
 @immutable
-final class TerminalSizeInfo {
+final class const TerminalSizeInfo({
   /// Terminal height in cells.
-  final int rows;
+  required final int rows,
 
   /// Terminal width in cells.
-  final int columns;
+  required final int columns,
 
   /// Width of a single cell in pixels.
-  final int cellWidth;
+  required final int cellWidth,
 
   /// Height of a single cell in pixels.
-  final int cellHeight;
-
-  const TerminalSizeInfo({
-    required this.rows,
-    required this.columns,
-    required this.cellWidth,
-    required this.cellHeight,
-  });
-
+  required final int cellHeight,
+}) {
   @override
   int get hashCode => Object.hash(rows, columns, cellWidth, cellHeight);
 

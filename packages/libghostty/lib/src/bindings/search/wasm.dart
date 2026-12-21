@@ -10,12 +10,11 @@ import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import 'search.dart';
 
-final class WasmSearchBindings implements SearchBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-
-  WasmSearchBindings(this._exports, this._layout) : _memory = Memory(_exports);
+final class WasmSearchBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements SearchBindings {
+  final _memory = Memory(_exports);
 
   @override
   void searchFeed(LibGhosttyHandle search) {

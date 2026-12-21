@@ -26,7 +26,7 @@ typedef RowSelectionRange = ({int startCol, int endCol});
 ///   renderRow(rows.index);
 /// }
 /// ```
-final class RowIterator {
+final class RowIterator() {
   static final _finalizer = Finalizer(bindings.render.rowIteratorFree);
 
   final LibGhosttyHandle _handle;
@@ -44,7 +44,7 @@ final class RowIterator {
   ///
   /// Must be populated with [reset] before [next] is called.
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  RowIterator() : _handle = bindings.render.rowIteratorNew() {
+  this : _handle = bindings.render.rowIteratorNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

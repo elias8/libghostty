@@ -26,7 +26,7 @@ part of '../terminal/terminal.dart';
 /// encoder.dispose();
 /// terminal.dispose();
 /// ```
-final class KeyEncoder {
+final class KeyEncoder() {
   static final _finalizer = Finalizer(bindings.key.keyEncoderFree);
 
   final LibGhosttyHandle _handle;
@@ -38,7 +38,7 @@ final class KeyEncoder {
   /// methods or [sync] before calling [encode].
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  KeyEncoder() : _handle = bindings.key.keyEncoderNew() {
+  this : _handle = bindings.key.keyEncoderNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

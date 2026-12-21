@@ -10,9 +10,7 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'mouse.dart';
 
-final class FfiMouseBindings implements MouseBindings {
-  const FfiMouseBindings();
-
+final class const FfiMouseBindings() implements MouseBindings {
   @override
   String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {
     final lengthBytes = sizeOf<Size>();

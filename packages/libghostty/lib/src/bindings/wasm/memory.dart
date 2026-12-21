@@ -15,15 +15,12 @@ extension _ByteCopy on JSUint8Array {
   external void set(JSUint8Array source);
 }
 
-final class Memory {
-  final GhosttyExports _exports;
+final class Memory(final GhosttyExports _exports) {
   JSArrayBuffer? _bufferObject;
   late ByteBuffer _buffer;
   late ByteData _byteData;
   late Uint8List _bytes;
-  late int _refreshCount;
-
-  Memory(this._exports) : _refreshCount = 0;
+  var _refreshCount = 0;
 
   @visibleForTesting
   int get refreshCount => _refreshCount;

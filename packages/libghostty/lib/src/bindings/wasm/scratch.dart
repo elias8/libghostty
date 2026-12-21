@@ -10,19 +10,14 @@ const wasm32PointerSize = 4;
 /// The allocator owns the storage until [ScratchAllocator.free] is called.
 /// The pool never stores a typed memory view for this allocation. Callers must
 /// reacquire a current memory view after an export that may grow memory.
-final class ScratchAllocation {
-  final int address;
-  final int capacity;
-  final int releaseAddress;
-  final int releaseCapacity;
-
-  const ScratchAllocation({
-    required this.address,
-    required this.capacity,
-    int? releaseAddress,
-    int? releaseCapacity,
-  }) : releaseAddress = releaseAddress ?? address,
-       releaseCapacity = releaseCapacity ?? capacity;
+final class const ScratchAllocation({
+  required final int address,
+  required final int capacity,
+  int? releaseAddress,
+  int? releaseCapacity,
+}) {
+  final int releaseAddress = releaseAddress ?? address;
+  final int releaseCapacity = releaseCapacity ?? capacity;
 }
 
 /// Allocates and releases regions in the WebAssembly module's linear memory.
@@ -31,7 +26,7 @@ final class ScratchAllocation {
 /// requested length and whose address satisfies the requested alignment. A
 /// returned allocation remains owned by the caller until it is passed to
 /// [free] exactly once.
-abstract interface class ScratchAllocator {
+abstract interface class ScratchAllocator() {
   ScratchAllocation allocate({required int length, required int alignment});
 
   void free(ScratchAllocation allocation);
@@ -42,34 +37,22 @@ abstract interface class ScratchAllocator {
 /// [length] is the number of bytes currently required by the operation, while
 /// [capacity] is the retained allocation size. The address is valid only
 /// while its frame is active.
-final class ScratchRegion {
-  final int address;
-  final int length;
-  final int capacity;
-  final int alignment;
-
-  const ScratchRegion({
-    required this.address,
-    required this.length,
-    required this.capacity,
-    required this.alignment,
-  });
-}
+final class const ScratchRegion({
+  required final int address,
+  required final int length,
+  required final int capacity,
+  required final int alignment,
+});
 
 /// Runtime size and alignment for one fixed scratch slot.
-final class ScratchSlotSpec {
-  final int size;
-  final int alignment;
-
-  const ScratchSlotSpec({required this.size, required this.alignment});
-}
+final class const ScratchSlotSpec({
+  required final int size,
+  required final int alignment,
+});
 
 /// Uses the artifact's generic byte allocator for scratch storage.
-final class WasmExportScratchAllocator implements ScratchAllocator {
-  final GhosttyExports _exports;
-
-  const WasmExportScratchAllocator(this._exports);
-
+final class const WasmExportScratchAllocator(final GhosttyExports _exports)
+    implements ScratchAllocator {
   @override
   ScratchAllocation allocate({required int length, required int alignment}) {
     if (length == 0) return const ScratchAllocation(address: 0, capacity: 0);
@@ -96,14 +79,11 @@ final class WasmExportScratchAllocator implements ScratchAllocator {
 ///
 /// A frame is valid from [WasmScratchPool.acquire] until [release]. It must
 /// not be retained across ABI operations or used after release.
-final class WasmScratchFrame {
-  final WasmScratchPool _pool;
+final class WasmScratchFrame._(final WasmScratchPool _pool) {
   final List<_FixedScratchSlot> _fixedSlots = [];
   final List<_VariableScratchSlot> _variableSlots = [];
-  late bool _active;
+  var _active = false;
   var _needsTrim = false;
-
-  WasmScratchFrame._(this._pool) : _active = false;
 
   /// Returns the runtime-sized fixed slot at [index].
   ScratchRegion fixed(int index) => _fixedSlot(index).region;
@@ -360,23 +340,19 @@ final class WasmScratchFrame {
 ///   frame.release();
 /// }
 /// ```
-final class WasmScratchPool {
+final class WasmScratchPool(
+  final ScratchAllocator _allocator, {
+  required final int maxVariableLength,
+  final int maxRetainedVariableLength = 64 * 1024,
+  final int maxRetainedVariableSlots = 16,
+}) {
   static const defaultMaxVariableLength = 1 << 30;
 
-  final ScratchAllocator _allocator;
-  final int maxVariableLength;
-  final int maxRetainedVariableLength;
-  final int maxRetainedVariableSlots;
   final _frames = <WasmScratchFrame>[];
   late int _activeDepth;
   late bool _disposed;
 
-  WasmScratchPool(
-    this._allocator, {
-    required this.maxVariableLength,
-    this.maxRetainedVariableLength = 64 * 1024,
-    this.maxRetainedVariableSlots = 16,
-  }) {
+  this {
     _activeDepth = 0;
     _disposed = false;
     if (maxVariableLength < 0) {
@@ -440,17 +416,12 @@ final class WasmScratchPool {
   }
 }
 
-final class _FixedScratchSlot {
-  final int size;
-  final int alignment;
-  final ScratchAllocation? allocation;
-
-  const _FixedScratchSlot._(this.size, this.alignment, this.allocation);
-
-  factory _FixedScratchSlot._allocate(
-    ScratchAllocator allocator,
-    ScratchSlotSpec spec,
-  ) {
+final class const _FixedScratchSlot._(
+  final int size,
+  final int alignment,
+  final ScratchAllocation? allocation,
+) {
+  factory _allocate(ScratchAllocator allocator, ScratchSlotSpec spec) {
     if (spec.size == 0) return _FixedScratchSlot._(0, spec.alignment, null);
     final allocation = allocator.allocate(
       length: spec.size,
@@ -473,12 +444,12 @@ final class _FixedScratchSlot {
   );
 }
 
-final class _VariableScratchSlot {
+final class _VariableScratchSlot() {
   ScratchAllocation? allocation;
   late int alignment;
   late int length;
 
-  _VariableScratchSlot() {
+  this {
     alignment = 1;
     length = 0;
   }

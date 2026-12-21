@@ -2,7 +2,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class FormatterBindings {
+abstract interface class FormatterBindings() {
   String formatterFormat(LibGhosttyHandle formatter);
 
   void formatterFree(LibGhosttyHandle formatter);

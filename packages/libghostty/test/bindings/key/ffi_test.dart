@@ -144,7 +144,7 @@ void main() {
   });
 }
 
-final class _FailingTextAllocator implements Allocator {
+final class _FailingTextAllocator() implements Allocator {
   final failure = StateError('forced text allocation failure');
   final live = <int, Pointer<NativeType>>{};
   var failNext = false;

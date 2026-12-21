@@ -1,6 +1,6 @@
 import 'package:libghostty/libghostty.dart';
 
-class TerminalDump {
+class TerminalDump() {
   static List<String> screenContent(Terminal terminal) {
     final rs = RenderState();
     final rows = RowIterator();
@@ -26,9 +26,10 @@ class TerminalDump {
   }
 
   static List<String> nonEmptyContent(Terminal terminal) {
-    return screenContent(
-      terminal,
-    ).map((line) => line.trimRight()).where((line) => line.isNotEmpty).toList();
+    return screenContent(terminal)
+        .map((line) => line.trimRight())
+        .where((line) => line.isNotEmpty)
+        .toList();
   }
 
   static bool hasContentOverlap(Terminal terminal) {

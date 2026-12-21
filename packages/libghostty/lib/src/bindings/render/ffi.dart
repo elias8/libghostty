@@ -84,10 +84,8 @@ const _rowSummaryKeys = <RowData>[
 ];
 const _renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
 
-final class FfiRenderBindings implements RenderBindings {
-  final _FfiRenderRaw _raw;
-
-  FfiRenderBindings() : _raw = _FfiRenderRaw();
+final class FfiRenderBindings() implements RenderBindings {
+  final _raw = _FfiRenderRaw();
 
   @override
   int cellGetCodepoint(RawCell h) =>
@@ -539,7 +537,7 @@ final class FfiRenderBindings implements RenderBindings {
   }
 }
 
-final class _FfiRenderRaw {
+final class _FfiRenderRaw() {
   final _outU8 = calloc<Uint8>();
   final _outU16 = calloc<Uint16>();
   final _outU32 = calloc<Uint32>();
@@ -576,7 +574,7 @@ final class _FfiRenderRaw {
   final _cellMultiValues = calloc<Pointer<Void>>(_cellSummaryKeys.length);
   final _cellMultiOut = calloc<Uint64>(_cellSummaryKeys.length);
 
-  _FfiRenderRaw() {
+  this {
     _outColors.ref.size = sizeOf<RenderStateColors>();
     _outCursor.ref.size = sizeOf<native.RenderStateCursor>();
     for (var i = 0; i < _renderStateSummaryKeys.length; i++) {

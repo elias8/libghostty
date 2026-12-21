@@ -30,7 +30,7 @@ typedef LogCallback = SysLogCallback;
 ///   runApp(const MyApp());
 /// }
 /// ```
-abstract final class LibGhostty {
+abstract final class LibGhostty() {
   /// Full version of the loaded library, including any pre-release or build
   /// suffix.
   static String get version => bindings.utility.version();

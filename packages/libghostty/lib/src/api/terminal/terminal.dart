@@ -100,14 +100,15 @@ part 'tracked_grid_ref.dart';
 ///
 /// terminal.dispose();
 /// ```
-final class Terminal with ChangeNotifier implements NativeFinalizable {
+final class Terminal._fromHandle(final LibGhosttyHandle _handle)
+    with ChangeNotifier
+    implements NativeFinalizable {
   static final _finalizer = Finalizer(bindings.terminal.terminalFree);
 
-  final LibGhosttyHandle _handle;
   _TerminalCallbacks? _callbackOwner;
 
   _TerminalCallbacks get _callbacks => _callbackOwner ??= _TerminalCallbacks();
-  bool _disposed;
+  var _disposed = false;
 
   /// Creates a terminal with the given grid dimensions.
   ///
@@ -118,13 +119,10 @@ final class Terminal with ChangeNotifier implements NativeFinalizable {
   /// ```dart
   /// final terminal = Terminal(cols: 80, rows: 24);
   /// ```
-  Terminal({required int cols, required int rows})
-    : _handle = bindings.terminal.terminalNew(cols, rows),
-      _disposed = false {
-    _finalizer.attach(this, _handle, detach: this);
-  }
+  new({required int cols, required int rows})
+    : this._fromHandle(bindings.terminal.terminalNew(cols, rows));
 
-  Terminal._fromHandle(this._handle) : _disposed = false {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 

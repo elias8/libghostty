@@ -2,7 +2,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class ParserBindings {
+abstract interface class ParserBindings() {
   OscCommandType oscCommandType(LibGhosttyHandle command);
   String? oscCommandWindowTitle(LibGhosttyHandle command);
   RawOscUnknownCommandData? oscCommandUnknownData(LibGhosttyHandle command);

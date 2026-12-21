@@ -19,44 +19,44 @@ import 'package:meta/meta.dart';
 /// ```
 extension type const Mods._(int value) {
   /// Alt/Option key is pressed.
-  const Mods.alt() : value = 1 << 2;
+  const new alt() : value = 1 << 2;
 
   /// Right Alt is pressed (0 = left, 1 = right). Only meaningful when
   /// `Mods.alt` is also set.
-  const Mods.altSide() : value = 1 << 8;
+  const new altSide() : value = 1 << 8;
 
   /// Caps Lock is active.
-  const Mods.capsLock() : value = 1 << 4;
+  const new capsLock() : value = 1 << 4;
 
   /// Control key is pressed.
-  const Mods.ctrl() : value = 1 << 1;
+  const new ctrl() : value = 1 << 1;
 
   /// Right Ctrl is pressed (0 = left, 1 = right). Only meaningful when
   /// `Mods.ctrl` is also set.
-  const Mods.ctrlSide() : value = 1 << 7;
+  const new ctrlSide() : value = 1 << 7;
 
   @internal
-  const Mods.fromValue(this.value);
+  const new fromValue(this.value);
 
   /// No modifiers pressed.
-  const Mods.none() : value = 0;
+  const new none() : value = 0;
 
   /// Num Lock is active.
-  const Mods.numLock() : value = 1 << 5;
+  const new numLock() : value = 1 << 5;
 
   /// Shift key is pressed.
-  const Mods.shift() : value = 1 << 0;
+  const new shift() : value = 1 << 0;
 
   /// Right Shift is pressed (0 = left, 1 = right). Only meaningful when
   /// `Mods.shift` is also set.
-  const Mods.shiftSide() : value = 1 << 6;
+  const new shiftSide() : value = 1 << 6;
 
   /// Super/Command/Windows key is pressed.
-  const Mods.superKey() : value = 1 << 3;
+  const new superKey() : value = 1 << 3;
 
   /// Right Super is pressed (0 = left, 1 = right). Only meaningful when
   /// `Mods.superKey` is also set.
-  const Mods.superSide() : value = 1 << 9;
+  const new superSide() : value = 1 << 9;
 
   /// Whether Alt/Option is pressed.
   bool get hasAlt => value & (1 << 2) != 0;

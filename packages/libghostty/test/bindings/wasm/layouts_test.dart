@@ -202,18 +202,16 @@ void main() {
       final tag = bits['content_tag'] as Map<String, dynamic>;
       tag['lsb'] = 62;
       final data = RawCellData();
-      PackedCellLayout.fromTypes(
-        types,
-      ).decodeWordsInto(0x0007d908, 0x40000000, data);
+      PackedCellLayout.fromTypes(types)
+          .decodeWordsInto(0x0007d908, 0x40000000, data);
       expect(
         (data.contentTag, data.codepoint, data.hasGrapheme),
         (CellContentTag.codepointGrapheme, 128578, true),
       );
       tag['lsb'] = 61;
       tag['width'] = 3;
-      PackedCellLayout.fromTypes(
-        types,
-      ).decodeWordsInto(0x0007d908, 0x20000000, data);
+      PackedCellLayout.fromTypes(types)
+          .decodeWordsInto(0x0007d908, 0x20000000, data);
       expect(
         (data.contentTag, data.codepoint, data.hasGrapheme),
         (CellContentTag.codepointGrapheme, 128578, true),
@@ -237,9 +235,8 @@ void main() {
         (bits[name] as Map<String, dynamic>)['lsb'] = lsb;
       }
       final data = RawCellData();
-      PackedCellLayout.fromTypes(
-        types,
-      ).decodeWordsInto(0xc02fabcd, 0xc002468a, data);
+      PackedCellLayout.fromTypes(types)
+          .decodeWordsInto(0xc02fabcd, 0xc002468a, data);
       expect(
         (
           data.contentTag,

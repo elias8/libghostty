@@ -10,9 +10,7 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'parser.dart';
 
-final class FfiParserBindings implements ParserBindings {
-  const FfiParserBindings();
-
+final class const FfiParserBindings() implements ParserBindings {
   @override
   OscCommandType oscCommandType(LibGhosttyHandle command) {
     return native.ghostty_osc_command_type(

@@ -26,7 +26,7 @@ part of 'terminal.dart';
 ///   }
 /// }
 /// ```
-final class CellIterator {
+final class CellIterator() {
   static final _finalizer = Finalizer(bindings.render.rowCellsFree);
 
   final LibGhosttyHandle _handle;
@@ -51,7 +51,7 @@ final class CellIterator {
   ///
   /// Must be populated with [reset] before [next] or [select] is called.
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  CellIterator() : _handle = bindings.render.rowCellsNew() {
+  this : _handle = bindings.render.rowCellsNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

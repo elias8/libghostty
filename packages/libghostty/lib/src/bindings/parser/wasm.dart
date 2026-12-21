@@ -11,18 +11,15 @@ import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
 import 'parser.dart';
 
-final class WasmParserBindings implements ParserBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
-
-  WasmParserBindings(this._exports, this._layout)
-    : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      );
+final class WasmParserBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements ParserBindings {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
 
   @override
   OscCommandType oscCommandType(LibGhosttyHandle command) {

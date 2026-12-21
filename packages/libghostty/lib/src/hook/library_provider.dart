@@ -19,7 +19,7 @@ String libraryExtension(OS os) => switch (os) {
 const ghosttySrcEnvKey = 'GHOSTTY_SRC';
 
 /// Download method for Ghostty source.
-enum SourceLocation {
+enum SourceLocation() {
   /// Download tarball from GitHub, extract, apply patches.
   tarball,
 
@@ -27,9 +27,7 @@ enum SourceLocation {
   git,
 }
 
-sealed class LibraryProvider {
-  const LibraryProvider();
-
+sealed class const LibraryProvider() {
   /// Acquires the native library and writes it to [target] file.
   Future<void> provide(File target);
 
@@ -75,17 +73,11 @@ sealed class LibraryProvider {
   }
 }
 
-final class CompileFromSource extends LibraryProvider {
-  final BuildInput input;
-  final String? sourcePath;
-  final SourceLocation downloadMethod;
-
-  const CompileFromSource(
-    this.input, {
-    this.sourcePath,
-    this.downloadMethod = SourceLocation.tarball,
-  });
-
+final class const CompileFromSource(
+  final BuildInput input, {
+  final String? sourcePath,
+  final SourceLocation downloadMethod = SourceLocation.tarball,
+}) extends LibraryProvider {
   @override
   Future<void> provide(File target) async {
     final sourceDir = await _resolveSource();
@@ -212,19 +204,15 @@ final class CompileFromSource extends LibraryProvider {
   }
 }
 
-final class DownloadPrebuilt extends LibraryProvider {
+final class const DownloadPrebuilt(
+  final BuildInput input, {
+  final String baseUrl = _defaultBaseUrl,
+  Map<String, String>? hashes,
+}) extends LibraryProvider {
   static const _repoUrl = 'https://github.com/elias8/libghostty';
   static const _defaultBaseUrl = '$_repoUrl/releases/download';
 
-  final String baseUrl;
-  final BuildInput input;
-  final Map<String, String> hashes;
-
-  const DownloadPrebuilt(
-    this.input, {
-    this.baseUrl = _defaultBaseUrl,
-    Map<String, String>? hashes,
-  }) : hashes = hashes ?? assetHashes;
+  final Map<String, String> hashes = hashes ?? assetHashes;
 
   @override
   Future<void> provide(File target) async {

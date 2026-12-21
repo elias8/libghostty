@@ -5,16 +5,16 @@ part of 'terminal.dart';
 /// A search borrows its [Terminal], which must remain alive until this object
 /// is disposed. Search work is incremental: call [feed] after terminal
 /// mutations and [tick] until [status] is no longer [SearchStatus.running].
-final class Search {
+final class Search(Terminal terminal) {
   static final _finalizer = Finalizer(bindings.search.searchFree);
 
-  Terminal? _terminal;
-  final LibGhosttyHandle _handle;
+  Terminal? _terminal = terminal;
+  final LibGhosttyHandle _handle = bindings.search.searchNew(
+    terminal._requireHandle(),
+  );
 
   /// Creates a search bound to [terminal].
-  Search(Terminal terminal)
-    : _terminal = terminal,
-      _handle = bindings.search.searchNew(terminal._requireHandle()) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 

@@ -171,6 +171,6 @@ Object _readRequiredOutput(int code, _PoisonedOutput output) {
 Object? _readOptionalOutput(int code, _PoisonedOutput output) =>
     checkOptionalCode(code) ? output.value : null;
 
-final class _PoisonedOutput {
+final class _PoisonedOutput() {
   Object get value => throw StateError('poisoned output was read');
 }

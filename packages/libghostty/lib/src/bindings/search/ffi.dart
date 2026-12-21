@@ -9,9 +9,7 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'search.dart';
 
-final class FfiSearchBindings implements SearchBindings {
-  const FfiSearchBindings();
-
+final class const FfiSearchBindings() implements SearchBindings {
   @override
   void searchFeed(LibGhosttyHandle search) {
     checkResultCode(

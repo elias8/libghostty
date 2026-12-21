@@ -13,9 +13,8 @@ void main() {
     test('is a 40-character hex string', () {
       final tmpDir = Directory.systemTemp.createTempSync('pinnedCommit_test_');
       addTearDown(() => tmpDir.deleteSync(recursive: true));
-      File(
-        '${tmpDir.path}/ghostty.version',
-      ).writeAsStringSync('861a9cf537a58a380bc6a0784573b3de3a70415e\n');
+      File('${tmpDir.path}/ghostty.version')
+          .writeAsStringSync('861a9cf537a58a380bc6a0784573b3de3a70415e\n');
 
       final commit = pinnedCommit(tmpDir.uri);
       expect(commit, hasLength(40));
@@ -99,9 +98,8 @@ void main() {
       tmpDir = Directory.systemTemp.createTempSync('download_source_test_');
       packageRoot = Uri.directory('${tmpDir.path}/pkg/');
       Directory.fromUri(packageRoot).createSync(recursive: true);
-      File.fromUri(
-        packageRoot.resolve('ghostty.version'),
-      ).writeAsStringSync('861a9cf537a58a380bc6a0784573b3de3a70415e\n');
+      File.fromUri(packageRoot.resolve('ghostty.version'))
+          .writeAsStringSync('861a9cf537a58a380bc6a0784573b3de3a70415e\n');
     });
 
     tearDown(() {

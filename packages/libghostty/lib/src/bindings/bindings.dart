@@ -23,55 +23,40 @@ Bindings get bindings => platform.bindings;
 ///
 /// This class only composes module adapters. It does not forward behavior or
 /// expose generated declarations.
-final class Bindings {
+final class const Bindings({
   /// Terminal and terminal-owned operations.
-  final TerminalBindings terminal;
+  required final TerminalBindings terminal,
 
   /// Keyboard event and encoder operations.
-  final KeyBindings key;
+  required final KeyBindings key,
 
   /// Mouse event and encoder operations.
-  final MouseBindings mouse;
+  required final MouseBindings mouse,
 
   /// OSC and SGR parser operations.
-  final ParserBindings parser;
+  required final ParserBindings parser,
 
   /// Formatter operations.
-  final FormatterBindings formatter;
+  required final FormatterBindings formatter,
 
   /// Stateless utility operations.
-  final UtilityBindings utility;
+  required final UtilityBindings utility,
 
   /// Render-state, row, cell, and grid-reference operations.
-  final RenderBindings render;
+  required final RenderBindings render,
 
   /// Terminal snapshot encoding and restoration operations.
-  final SnapshotBindings snapshot;
+  required final SnapshotBindings snapshot,
 
   /// Selection and gesture operations.
-  final SelectionBindings selection;
+  required final SelectionBindings selection,
 
   /// Kitty graphics operations.
-  final KittyGraphicsBindings kittyGraphics;
+  required final KittyGraphicsBindings kittyGraphics,
 
   /// Process-global system operations.
-  final SystemBindings system;
+  required final SystemBindings system,
 
   /// Terminal search operations.
-  final SearchBindings search;
-
-  const Bindings({
-    required this.terminal,
-    required this.key,
-    required this.mouse,
-    required this.parser,
-    required this.formatter,
-    required this.utility,
-    required this.render,
-    required this.snapshot,
-    required this.selection,
-    required this.kittyGraphics,
-    required this.system,
-    required this.search,
-  });
-}
+  required final SearchBindings search,
+});

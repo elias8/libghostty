@@ -1,26 +1,15 @@
 import 'package:libghostty/libghostty.dart';
 
-class CellSnapshot {
-  final String content;
-  final bool hasText;
-  final CellWide wide;
-  final Style style;
-  final CellColor foreground;
-  final CellColor background;
-  final SgrUnderline underlineStyle;
-  final bool hasHyperlink;
-
-  const CellSnapshot({
-    this.content = '',
-    this.hasText = false,
-    this.wide = CellWide.narrow,
-    this.style = const Style(),
-    this.foreground = const DefaultColor(),
-    this.background = const DefaultColor(),
-    this.underlineStyle = SgrUnderline.none,
-    this.hasHyperlink = false,
-  });
-
+class const CellSnapshot({
+  final String content = '',
+  final bool hasText = false,
+  final CellWide wide = CellWide.narrow,
+  final Style style = const Style(),
+  final CellColor foreground = const DefaultColor(),
+  final CellColor background = const DefaultColor(),
+  final SgrUnderline underlineStyle = SgrUnderline.none,
+  final bool hasHyperlink = false,
+}) {
   bool get isEmpty => !hasText;
 }
 

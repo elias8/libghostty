@@ -13,7 +13,7 @@ enum DirtyState {
   /// renderer should redraw everything.
   full;
 
-  factory DirtyState._fromRaw(RenderStateDirty value) => switch (value) {
+  factory _fromRaw(RenderStateDirty value) => switch (value) {
     RenderStateDirty.false$ => DirtyState.clean,
     RenderStateDirty.partial => DirtyState.partial,
     RenderStateDirty.full => DirtyState.full,
@@ -71,7 +71,7 @@ enum DirtyState {
 ///   renderState.clean();
 /// }
 /// ```
-final class RenderState {
+final class RenderState() {
   static final _finalizer = Finalizer(bindings.render.renderStateFree);
 
   final LibGhosttyHandle _handle;
@@ -113,7 +113,7 @@ final class RenderState {
   ///
   /// Call [update] before reading any viewport data. Throws
   /// [OutOfMemoryException] if the native allocation fails.
-  RenderState() : _handle = bindings.render.renderStateNew() {
+  this : _handle = bindings.render.renderStateNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

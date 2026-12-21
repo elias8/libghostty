@@ -47,9 +47,8 @@ void main() {
 
     void seedBinary(List<int> content) {
       Directory('${serverDir.path}/$releaseTag').createSync(recursive: true);
-      File(
-        '${serverDir.path}/$releaseTag/$binaryName',
-      ).writeAsBytesSync(content);
+      File('${serverDir.path}/$releaseTag/$binaryName')
+          .writeAsBytesSync(content);
     }
 
     Map<String, String> hashFor(List<int> content) {
@@ -63,9 +62,8 @@ void main() {
           final input = createTestBuildInput(
             outputDirectoryShared: Uri.directory('${tmpDir.path}/cache/'),
           );
-          File.fromUri(
-            input.packageRoot.resolve('ghostty.version'),
-          ).writeAsStringSync('different-commit');
+          File.fromUri(input.packageRoot.resolve('ghostty.version'))
+              .writeAsStringSync('different-commit');
           final cacheDir = Directory(
             '${tmpDir.path}/cache/prebuilt-$releaseTag',
           )..createSync(recursive: true);

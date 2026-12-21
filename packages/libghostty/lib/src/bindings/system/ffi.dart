@@ -22,7 +22,7 @@ external void _nativeStderr(
   int messageLen,
 );
 
-final class FfiSystemBindings implements SystemBindings {
+final class FfiSystemBindings() implements SystemBindings {
   // sys.h does not expose a quiescence operation for process-global callbacks.
   // Keep the transport trampolines alive for the binding lifetime so a native
   // thread already inside a callback can never call a closed function pointer.
@@ -33,8 +33,6 @@ final class FfiSystemBindings implements SystemBindings {
   PngDecoder? _pngDecoder;
   SysRandomSecureCallback? _sysRandomSecure;
   Zone? _sysLogZone;
-
-  FfiSystemBindings();
 
   @override
   void sysClearLogCallback() {
