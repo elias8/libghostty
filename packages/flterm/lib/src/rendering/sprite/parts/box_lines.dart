@@ -1,13 +1,11 @@
 part of '../sprite_face.dart';
 
-final class BoxLines extends SpriteGlyph {
-  final int up;
-  final int right;
-  final int down;
-  final int left;
-
-  const BoxLines({this.up = 0, this.right = 0, this.down = 0, this.left = 0});
-
+final class const BoxLines({
+  final int up = 0,
+  final int right = 0,
+  final int down = 0,
+  final int left = 0,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final lt = ctx.thickness(cell);

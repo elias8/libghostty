@@ -336,6 +336,6 @@ void main() {
   });
 }
 
-final class _InspectableFocusNode extends FocusNode {
+final class _InspectableFocusNode() extends FocusNode {
   bool get hasFocusListeners => hasListeners;
 }

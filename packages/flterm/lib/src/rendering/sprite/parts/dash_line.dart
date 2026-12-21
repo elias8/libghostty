@@ -1,16 +1,10 @@
 part of '../sprite_face.dart';
 
-final class DashLine extends SpriteGlyph {
-  final int count;
-  final bool heavy;
-  final bool horizontal;
-
-  const DashLine({
-    required this.horizontal,
-    required this.count,
-    this.heavy = false,
-  });
-
+final class const DashLine({
+  required final bool horizontal,
+  required final int count,
+  final bool heavy = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = heavy ? ctx.heavyThickness(cell) : ctx.thickness(cell);

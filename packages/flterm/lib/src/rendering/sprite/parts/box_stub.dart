@@ -1,12 +1,10 @@
 part of '../sprite_face.dart';
 
-final class BoxStub extends SpriteGlyph {
-  final bool top;
-  final bool right;
-  final bool heavy;
-
-  const BoxStub({required this.top, required this.right, this.heavy = false});
-
+final class const BoxStub({
+  required final bool top,
+  required final bool right,
+  final bool heavy = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = heavy ? ctx.heavyThickness(cell) : ctx.thickness(cell);

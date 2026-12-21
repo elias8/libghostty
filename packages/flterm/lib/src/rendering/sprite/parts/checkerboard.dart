@@ -1,10 +1,7 @@
 part of '../sprite_face.dart';
 
-final class Checkerboard extends SpriteGlyph {
-  final bool inverted;
-
-  const Checkerboard({this.inverted = false});
-
+final class const Checkerboard({final bool inverted = false})
+    extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final w = cell.width;

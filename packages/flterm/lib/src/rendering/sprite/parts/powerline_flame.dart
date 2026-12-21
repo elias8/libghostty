@@ -1,10 +1,7 @@
 part of '../sprite_face.dart';
 
-final class PowerlineFlame extends SpriteGlyph {
-  final bool right;
-
-  const PowerlineFlame({required this.right});
-
+final class const PowerlineFlame({required final bool right})
+    extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);

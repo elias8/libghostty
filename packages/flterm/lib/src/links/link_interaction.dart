@@ -12,19 +12,12 @@ import 'link_snapshot.dart';
 /// Immutable inputs needed to resolve links for one terminal viewport.
 @internal
 @immutable
-final class LinkContext {
-  final int cols;
-  final int rows;
-  final String? cwd;
-  final Terminal terminal;
-
-  const LinkContext({
-    required this.cols,
-    required this.cwd,
-    required this.rows,
-    required this.terminal,
-  });
-
+final class const LinkContext({
+  required final int cols,
+  required final String? cwd,
+  required final int rows,
+  required final Terminal terminal,
+}) {
   @override
   int get hashCode => Object.hash(cols, cwd, rows, identityHashCode(terminal));
 
@@ -48,8 +41,8 @@ final class LinkContext {
 /// renderer snapshots without rebuilding link matches; content or matching
 /// changes invalidate both caches and any in-flight activation candidate.
 @internal
-final class LinkInteraction extends ChangeNotifier {
-  final LinkResolver _resolver;
+final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
+  final LinkResolver _resolver = resolver ?? LinkResolver();
 
   LinkContext? _context;
   CellRange? _highlighted;
@@ -63,9 +56,6 @@ final class LinkInteraction extends ChangeNotifier {
   _LinkPressCandidate? _pressCandidate;
   var _settings = const LinkSettings();
   LinkSnapshot? _snapshot;
-
-  LinkInteraction({LinkResolver? resolver})
-    : _resolver = resolver ?? LinkResolver();
 
   CellRange? get highlighted {
     _refreshHoverIfNeeded();
@@ -348,9 +338,7 @@ final class LinkInteraction extends ChangeNotifier {
   }
 }
 
-final class _LinkPressCandidate {
-  final Position cell;
-  final ActivatedLink link;
-
-  const _LinkPressCandidate(this.cell, this.link);
-}
+final class const _LinkPressCandidate(
+  final Position cell,
+  final ActivatedLink link,
+);

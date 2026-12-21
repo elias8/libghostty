@@ -15,7 +15,7 @@ import '../generated/libghostty_enums.g.dart';
 typedef PasteReader = bool Function(String mime, PasteSink sink);
 
 /// A borrowed destination valid only during one [PasteReader] callback.
-abstract interface class PasteSink {
+abstract interface class PasteSink() {
   /// Consumes [bytes] synchronously. Returns whether all bytes were accepted.
   ///
   /// Stop writing after false. Writing after the reader returns throws
@@ -25,10 +25,10 @@ abstract interface class PasteSink {
 
 /// A paste request interpreted according to the terminal's current modes.
 @immutable
-sealed class PasteRequest {
+sealed class const PasteRequest._({
   /// Whether text that can inject commands has been approved by the caller.
-  final bool allowUnsafe;
-
+  required final bool allowUnsafe,
+}) {
   /// Advertises ordered MIME representations without reading their payloads.
   ///
   /// [source] preserves whether the input came from a clipboard or direct
@@ -39,55 +39,55 @@ sealed class PasteRequest {
   /// Kitty paste events can advertise non-text representations without calling
   /// [read]. Subsequent protocol reads use Terminal.onClipboardRead. The
   /// request and its reader do not become persistent clipboard storage.
-  factory PasteRequest.mime({
+  factory mime({
     required PasteSource source,
-    ClipboardLocation location,
+    ClipboardLocation location = .standard,
     required List<String> mimes,
     required PasteReader read,
-    bool allowUnsafe,
-  }) = MimePaste._;
+    bool allowUnsafe = false,
+  }) => MimePaste._(
+    source: source,
+    location: location,
+    mimes: List.unmodifiable(mimes),
+    read: read,
+    allowUnsafe: allowUnsafe,
+  );
 
   /// Encodes direct text once into an owned, read-only UTF-8 representation.
   ///
   /// This represents IME, drop, or scripted input. For clipboard-origin text,
   /// use [PasteRequest.mime] with [PasteSource.clipboard].
-  factory PasteRequest.text(String text, {bool allowUnsafe}) = TextPaste._;
-
-  const PasteRequest._({required this.allowUnsafe});
+  factory text(String text, {bool allowUnsafe = false}) => TextPaste._(
+    utf8.encode(text).asUnmodifiableView(),
+    allowUnsafe: allowUnsafe,
+  );
 }
 
 /// Lazy MIME representations with their actual input provenance.
 @immutable
-final class MimePaste extends PasteRequest {
+final class const MimePaste._({
   /// Why the input was supplied.
-  final PasteSource source;
+  required final PasteSource source,
 
   /// Clipboard location. Ignored for direct text input.
-  final ClipboardLocation location;
+  final ClipboardLocation location = .standard,
 
   /// Ordered, immutable advertised MIME names.
-  final List<String> mimes;
+  required final List<String> mimes,
 
   /// Supplies only the representation requested by the terminal.
-  final PasteReader read;
-
-  MimePaste._({
-    required this.source,
-    this.location = .standard,
-    required List<String> mimes,
-    required this.read,
-    super.allowUnsafe = false,
-  }) : mimes = List.unmodifiable(mimes),
-       super._();
+  required final PasteReader read,
+  super.allowUnsafe = false,
+}) extends PasteRequest {
+  this : super._();
 }
 
 /// An owned UTF-8 text representation supplied directly to the terminal.
 @immutable
-final class TextPaste extends PasteRequest {
+final class const TextPaste._(
   /// Read-only UTF-8 bytes owned by this request.
-  final Uint8List data;
-
-  TextPaste._(String text, {super.allowUnsafe = false})
-    : data = utf8.encode(text).asUnmodifiableView(),
-      super._();
+  final Uint8List data, {
+  super.allowUnsafe = false,
+}) extends PasteRequest {
+  this : super._();
 }

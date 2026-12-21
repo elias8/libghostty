@@ -22,7 +22,7 @@ part of '../terminal/terminal.dart';
 ///
 /// event.dispose();
 /// ```
-final class MouseEvent {
+final class MouseEvent() {
   static final _finalizer = Finalizer(bindings.mouse.mouseEventFree);
 
   final LibGhosttyHandle _handle;
@@ -34,7 +34,7 @@ final class MouseEvent {
   /// [setPosition]) before passing to [MouseEncoder.encode].
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  MouseEvent() : _handle = bindings.mouse.mouseEventNew() {
+  this : _handle = bindings.mouse.mouseEventNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

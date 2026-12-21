@@ -201,7 +201,7 @@ void main() {
   });
 }
 
-final class _TestViewportOffset extends ViewportOffset {
+final class _TestViewportOffset() extends ViewportOffset {
   double _pixels = 0;
 
   @override

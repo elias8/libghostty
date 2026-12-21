@@ -361,13 +361,12 @@ void main() {
           const opaque = 0xFF57A4D8;
           final glyphs = <DirectGlyph>[
             text.rasterizeText(
-                  '\u4e2d',
-                  bold: false,
-                  italic: false,
-                  span: 2,
-                  admit: false,
-                )
-                as DirectGlyph,
+              '\u4e2d',
+              bold: false,
+              italic: false,
+              span: 2,
+              admit: false,
+            ) as DirectGlyph,
             sprite.rasterizeSprite(SpriteFace().glyphFor(0x253C)!, admit: false)
                 as DirectGlyph,
           ];

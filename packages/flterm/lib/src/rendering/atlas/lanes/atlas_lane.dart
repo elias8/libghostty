@@ -6,21 +6,18 @@ import '../atlas_entry.dart';
 import '../atlas_texture.dart';
 import 'glyph_raster.dart';
 
-abstract class AtlasLane {
-  final AtlasTexture _texture;
-  final AtlasEntryLane entryLane;
+abstract class AtlasLane({
+  required final AtlasEntryLane entryLane,
+  int initialSize = AtlasTexture.defaultInitialSize,
+  int maxSize = AtlasTexture.defaultMaxSize,
+  AtlasBudget? budget,
+}) {
+  final _texture = AtlasTexture(
+    initialSize: initialSize,
+    maxSize: maxSize,
+    budget: budget,
+  );
   final List<(GlyphRaster, AtlasEntry)> _pending = [];
-
-  AtlasLane({
-    required this.entryLane,
-    int initialSize = AtlasTexture.defaultInitialSize,
-    int maxSize = AtlasTexture.defaultMaxSize,
-    AtlasBudget? budget,
-  }) : _texture = AtlasTexture(
-         initialSize: initialSize,
-         maxSize: maxSize,
-         budget: budget,
-       );
 
   bool get hasPending => _pending.isNotEmpty;
 

@@ -2007,14 +2007,16 @@ void main() {
         );
 
         t.resize(cols: 10, rows: 3);
-        final afterShrink = TerminalDump.screenContent(
-          t,
-        ).map((l) => l.trimRight()).where((l) => l.isNotEmpty).toList();
+        final afterShrink = TerminalDump.screenContent(t)
+            .map((l) => l.trimRight())
+            .where((l) => l.isNotEmpty)
+            .toList();
 
         t.resize(cols: 10, rows: 6);
-        final afterGrow = TerminalDump.screenContent(
-          t,
-        ).map((l) => l.trimRight()).where((l) => l.isNotEmpty).toList();
+        final afterGrow = TerminalDump.screenContent(t)
+            .map((l) => l.trimRight())
+            .where((l) => l.isNotEmpty)
+            .toList();
 
         expect(afterGrow, containsAllInOrder(afterShrink));
       });

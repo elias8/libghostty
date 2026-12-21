@@ -20,8 +20,7 @@ export 'atlas_entry.dart';
 ///
 /// Call [ensureImage] before painting admitted entries and [dispose] when the
 /// atlas owner releases its resources.
-class Atlas {
-  final AtlasConfig _config;
+class Atlas(final AtlasConfig _config) {
   final paragraphs = ShapedParagraphCache();
   final _budget = AtlasBudget();
   late final _textLane = TextLane(budget: _budget);
@@ -36,7 +35,7 @@ class Atlas {
     decorationLane: _decorationLane,
   );
 
-  Atlas(this._config) {
+  this {
     _configureLanes();
   }
 

@@ -2,7 +2,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class RenderBindings {
+abstract interface class RenderBindings() {
   int cellGetCodepoint(RawCell cell);
   int cellGetColorPalette(RawCell cell);
   RgbColor cellGetColorRgb(RawCell cell);

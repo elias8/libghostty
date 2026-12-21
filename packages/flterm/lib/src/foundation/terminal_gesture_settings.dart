@@ -6,14 +6,19 @@ import 'package:libghostty/libghostty.dart' show SelectionGestureBehaviors;
 ///
 /// Used by [TerminalGestureSettings.blockSelectionModifier] to choose
 /// which held key switches from normal to block selection during drag.
-enum GestureModifier { alt, control, meta, shift }
+enum GestureModifier() {
+  alt,
+  control,
+  meta,
+  shift,
+}
 
 /// How Shift affects mouse-button reporting while terminal tracking is active.
 ///
 /// The running terminal application can request local selection or reporting
 /// with XTSHIFTESCAPE. Only the two preference policies honor that request.
 /// Wheel and trackpad scroll reports do not use this policy.
-enum MouseShiftCapture {
+enum MouseShiftCapture() {
   /// Keep shifted button gestures local unless the application requests them.
   preferLocal,
 
@@ -30,7 +35,7 @@ enum MouseShiftCapture {
 /// Whether a line-wise selection includes its surrounding whitespace.
 ///
 /// Used by [TerminalGestureSettings.lineSelectMode].
-enum LineSelectMode {
+enum LineSelectMode() {
   /// Trim leading and trailing whitespace.
   content,
 
@@ -59,25 +64,31 @@ enum LineSelectMode {
 /// )
 /// ```
 @immutable
-final class TerminalGestureSettings {
+final class const TerminalGestureSettings({
   /// Whether mouse drag can extend terminal selection.
   ///
   /// Defaults to true. When false, drag gestures still request focus and mouse
   /// tracking still works, but they do not apply text selection.
-  final bool dragSelection;
+  final bool dragSelection = true,
+
+  /// Whether the select-all keyboard shortcut can select terminal contents.
+  ///
+  /// Defaults to true. This only controls the shortcut; calling
+  /// [TerminalController.selectAll] still selects programmatically.
+  final bool selectAllShortcut = true,
 
   /// Whether touch long press can start terminal selection.
   ///
   /// Defaults to true. When false, long press gestures still request focus, but
   /// they do not apply text selection.
-  final bool longPressSelection;
+  final bool longPressSelection = true,
 
   /// Whether touch selections show draggable endpoint handles.
   ///
   /// Defaults to true. Android and iOS handles follow their platform selection
   /// styles. Desktop mouse and trackpad selections never show handles. This
   /// setting does not disable long-press selection itself.
-  final bool touchSelectionHandles;
+  final bool touchSelectionHandles = true,
 
   /// Magnifier shown while a touch selection handle is dragged.
   ///
@@ -85,13 +96,7 @@ final class TerminalGestureSettings {
   /// terminal-themed, borderless lens on iOS. Both platforms include the local
   /// selection handle in the magnified content. Pass
   /// [TextMagnifierConfiguration.disabled] to disable only the magnifier.
-  final TextMagnifierConfiguration? magnifierConfiguration;
-
-  /// Whether the select-all keyboard shortcut can select terminal contents.
-  ///
-  /// Defaults to true. This only controls the shortcut; calling
-  /// [TerminalController.selectAll] still selects programmatically.
-  final bool selectAllShortcut;
+  final TextMagnifierConfiguration? magnifierConfiguration,
 
   /// How a mouse gesture configured for line selection treats whitespace.
   ///
@@ -99,7 +104,7 @@ final class TerminalGestureSettings {
   /// [LineSelectMode.content] trims leading and trailing whitespace from
   /// endpoint lines while keeping blank lines spanned by a drag.
   /// Both respect Ghostty's semantic prompt boundaries.
-  final LineSelectMode lineSelectMode;
+  final LineSelectMode lineSelectMode = .full,
 
   /// Modifier key that switches drag selection to block (rectangular) mode.
   ///
@@ -109,23 +114,23 @@ final class TerminalGestureSettings {
   ///
   /// In a tracked terminal, Shift may be captured by the application
   /// before it can switch local selection shape.
-  final GestureModifier? blockSelectionModifier;
+  final GestureModifier? blockSelectionModifier = .alt,
 
   /// Host policy for Shift-modified mouse-button gestures.
-  final MouseShiftCapture mouseShiftCapture;
+  final MouseShiftCapture mouseShiftCapture = .preferLocal,
+
+  /// Selection behavior table for press gestures.
+  ///
+  /// Defaults to standard terminal behavior: single-click cell selection,
+  /// double-click word selection, and triple-click line selection.
+  final SelectionGestureBehaviors selectionBehaviors = .standard,
 
   /// Selection shape used for long-press gestures on touch devices.
   ///
   /// Defaults to [TerminalSelectionShape.normal] for linear text selection.
   /// Set to [TerminalSelectionShape.rectangle] to start a rectangular
   /// selection on long press.
-  final TerminalSelectionShape longPressSelectionShape;
-
-  /// Selection behavior table for press gestures.
-  ///
-  /// Defaults to standard terminal behavior: single-click cell selection,
-  /// double-click word selection, and triple-click line selection.
-  final SelectionGestureBehaviors selectionBehaviors;
+  final TerminalSelectionShape longPressSelectionShape = .normal,
 
   /// Characters that split words during word selection.
   ///
@@ -134,22 +139,8 @@ final class TerminalGestureSettings {
   /// codepoint. When null, the terminal's default word boundaries are used.
   /// Passing an empty string explicitly makes every non-empty run selectable
   /// as one word.
-  final String? wordBoundaries;
-
-  const TerminalGestureSettings({
-    this.dragSelection = true,
-    this.selectAllShortcut = true,
-    this.longPressSelection = true,
-    this.touchSelectionHandles = true,
-    this.magnifierConfiguration,
-    this.lineSelectMode = .full,
-    this.blockSelectionModifier = .alt,
-    this.mouseShiftCapture = .preferLocal,
-    this.selectionBehaviors = .standard,
-    this.longPressSelectionShape = .normal,
-    this.wordBoundaries,
-  });
-
+  final String? wordBoundaries,
+}) {
   @override
   int get hashCode => Object.hash(
     selectionBehaviors.singleClick,
@@ -190,7 +181,7 @@ final class TerminalGestureSettings {
 }
 
 /// Selection shape used for gestures that start without a keyboard modifier.
-enum TerminalSelectionShape {
+enum TerminalSelectionShape() {
   /// Selects contiguous terminal text.
   normal,
 

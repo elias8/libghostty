@@ -44,68 +44,58 @@ part 'terminal_view_geometry.dart';
 ///   autofocus: true,
 /// );
 /// ```
-class TerminalView extends StatefulWidget {
+class const TerminalView({
+  super.key,
+
   /// The controller that owns the terminal instance.
   ///
   /// Can be swapped at runtime; the view releases the old controller and binds
   /// its local focus, input, scroll, and rendering adapters to the new one. The
   /// new controller must not already be attached to another [TerminalView].
-  final TerminalController controller;
+  required final TerminalController controller,
 
   /// Visual style. Defaults to [TerminalTheme.dark()].
   ///
   /// Changing the font family or size recalculates cell metrics and
   /// may resize the grid.
-  final TerminalTheme? theme;
+  final TerminalTheme? theme,
+
+  /// Raw TTF/OTF font file bytes for exact metric extraction.
+  ///
+  /// When provided, takes priority over automatic font resolution. The
+  /// font's `post` and `OS/2` tables are parsed to get exact underline
+  /// and strikethrough thickness and position values.
+  ///
+  /// When null (the default), the widget automatically resolves font
+  /// data by searching asset bundles and system font directories via
+  /// [FontDataResolver]. If auto-resolution also fails, heuristic
+  /// fallbacks are used.
+  final Uint8List? fontData,
 
   /// Focus node for this terminal. Created internally when null.
   ///
   /// Supply your own to manage focus externally (e.g. for tab switching
   /// or split pane navigation).
-  final FocusNode? focusNode;
+  final FocusNode? focusNode,
 
-  /// Whether to request focus when first inserted into the tree.
-  final bool autofocus;
-
-  /// Whether to show the soft keyboard when focus is gained.
+  /// Shortcut bindings merged over platform defaults.
   ///
-  /// When false, focus does not request that the soft keyboard be shown.
-  /// The view still attaches a platform text-input connection for text editing
-  /// and IME composition while focused.
-  final bool showKeyboard;
-
-  /// When to auto-hide the mouse cursor.
-  ///
-  /// The view follows OSC 22 pointer shapes when visible. It keeps the text
-  /// cursor when mouse tracking is disabled and the basic cursor while tracking
-  /// is enabled if the reported shape is text. Auto-hide takes precedence over
-  /// the requested shape, and a hovered link keeps its click cursor.
-  final MouseAutoHide mouseAutoHide;
-
-  /// Controls which selection gestures are enabled and how they behave.
-  final TerminalGestureSettings gestureSettings;
-
-  /// Controls terminal link detection, styling, and activation callbacks.
-  final LinkSettings linkSettings;
-
-  /// Padding around the terminal grid.
-  ///
-  /// Filled with the theme background color. The grid is sized from
-  /// the remaining space after padding. Mouse coordinates are translated
-  /// through this inset when reported to terminal applications. Defaults to
-  /// 8px on all sides.
-  final EdgeInsets padding;
+  /// Defaults: Command+C/V/A/K on macOS and iOS,
+  /// Control+Shift+C/V/A/K on Linux and Fuchsia, and Control+C/V/A/K on
+  /// Windows and Android. Custom entries with the same activator replace the
+  /// corresponding default.
+  final Map<ShortcutActivator, Intent>? shortcuts,
 
   /// Scroll physics for scrollback and terminal scroll gestures.
   ///
   /// The platform default is used when null. The same physics controls touch
   /// and trackpad momentum when gestures are forwarded to a terminal program.
-  final ScrollPhysics? scrollPhysics;
+  final ScrollPhysics? scrollPhysics,
 
   /// Scroll controller for programmatic scrollback access.
   ///
   /// Created internally when null.
-  final TerminalScrollController? scrollController;
+  final TerminalScrollController? scrollController,
 
   /// Builds application-defined content over the complete terminal surface.
   ///
@@ -127,51 +117,47 @@ class TerminalView extends StatefulWidget {
   ///   ],
   /// ),
   /// ```
-  final TerminalOverlayBuilder? overlayBuilder;
+  final TerminalOverlayBuilder? overlayBuilder,
 
-  /// Shortcut bindings merged over platform defaults.
+  /// Whether to request focus when first inserted into the tree.
+  final bool autofocus = false,
+
+  /// Whether to show the soft keyboard when focus is gained.
   ///
-  /// Defaults: Command+C/V/A/K on macOS and iOS,
-  /// Control+Shift+C/V/A/K on Linux and Fuchsia, and Control+C/V/A/K on
-  /// Windows and Android. Custom entries with the same activator replace the
-  /// corresponding default.
-  final Map<ShortcutActivator, Intent>? shortcuts;
+  /// When false, focus does not request that the soft keyboard be shown.
+  /// The view still attaches a platform text-input connection for text editing
+  /// and IME composition while focused.
+  final bool showKeyboard = true,
 
-  /// Raw TTF/OTF font file bytes for exact metric extraction.
+  /// Padding around the terminal grid.
   ///
-  /// When provided, takes priority over automatic font resolution. The
-  /// font's `post` and `OS/2` tables are parsed to get exact underline
-  /// and strikethrough thickness and position values.
+  /// Filled with the theme background color. The grid is sized from
+  /// the remaining space after padding. Mouse coordinates are translated
+  /// through this inset when reported to terminal applications. Defaults to
+  /// 8px on all sides.
+  final EdgeInsets padding = const .all(8),
+
+  /// When to auto-hide the mouse cursor.
   ///
-  /// When null (the default), the widget automatically resolves font
-  /// data by searching asset bundles and system font directories via
-  /// [FontDataResolver]. If auto-resolution also fails, heuristic
-  /// fallbacks are used.
-  final Uint8List? fontData;
+  /// The view follows OSC 22 pointer shapes when visible. It keeps the text
+  /// cursor when mouse tracking is disabled and the basic cursor while tracking
+  /// is enabled if the reported shape is text. Auto-hide takes precedence over
+  /// the requested shape, and a hovered link keeps its click cursor.
+  final MouseAutoHide mouseAutoHide = .onInput,
 
-  const TerminalView({
-    super.key,
-    required this.controller,
-    this.theme,
-    this.fontData,
-    this.focusNode,
-    this.shortcuts,
-    this.scrollPhysics,
-    this.scrollController,
-    this.overlayBuilder,
-    this.autofocus = false,
-    this.showKeyboard = true,
-    this.padding = const .all(8),
-    this.mouseAutoHide = .onInput,
-    this.linkSettings = const LinkSettings(),
-    this.gestureSettings = const TerminalGestureSettings(),
-  });
+  /// Controls terminal link detection, styling, and activation callbacks.
+  final LinkSettings linkSettings = const LinkSettings(),
 
+  /// Controls which selection gestures are enabled and how they behave.
+  final TerminalGestureSettings gestureSettings =
+      const TerminalGestureSettings(),
+}) extends StatefulWidget {
   @override
   State<TerminalView> createState() => _TerminalViewState();
 }
 
-final class _TerminalViewState extends State<TerminalView>
+final class _TerminalViewState()
+    extends State<TerminalView>
     with WidgetsBindingObserver {
   late ViewAttachment _attachment;
   late Listenable _overlayChanges;

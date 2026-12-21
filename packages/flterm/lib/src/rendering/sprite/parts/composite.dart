@@ -1,10 +1,6 @@
 part of '../sprite_face.dart';
 
-final class Composite extends SpriteGlyph {
-  final List<SpriteGlyph> parts;
-
-  const Composite(this.parts);
-
+final class const Composite(final List<SpriteGlyph> parts) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final fillColor = ctx.fill.color;

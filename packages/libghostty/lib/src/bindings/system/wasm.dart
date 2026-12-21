@@ -13,23 +13,20 @@ import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import 'sys.dart';
 
-final class WasmSystemBindings implements SystemBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final web.Table _table;
-  final GhosttyExports _exports;
+final class WasmSystemBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements SystemBindings {
+  final _memory = Memory(_exports);
+  final web.Table _table =
+      (_exports['__indirect_function_table'] as web.Table?) ??
+      (throw StateError(
+        'WASM module does not export __indirect_function_table',
+      ));
   final _freeTableIndices = <int>[];
   int? _sysLogIndex;
   int? _sysDecodePngIndex;
   int? _sysRandomSecureIndex;
-
-  WasmSystemBindings(this._exports, this._layout)
-    : _memory = Memory(_exports),
-      _table =
-          (_exports['__indirect_function_table'] as web.Table?) ??
-          (throw StateError(
-            'WASM module does not export __indirect_function_table',
-          ));
 
   @override
   void sysClearLogCallback() {

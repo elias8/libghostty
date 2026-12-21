@@ -20,7 +20,11 @@ import 'package:meta/meta.dart' show internal;
 /// activity read therefore guard every queued step against newer terminal
 /// work, cancellation, unsupported targets, and disposal.
 @internal
-final class CompressionScheduler {
+final class CompressionScheduler({
+  required final ValueGetter<TerminalCompressionResult> _compress,
+  required final ValueGetter<int> _readActivity,
+  ValueSetter<VoidCallback>? scheduleIdle,
+}) {
   /// Gives terminal parsing and frame production a quiet window before
   /// compression starts.
   static const _idleDelay = Duration(milliseconds: 250);
@@ -29,33 +33,20 @@ final class CompressionScheduler {
   /// steps.
   static const _continuationDelay = Duration(milliseconds: 1);
 
-  final ValueGetter<int> _readActivity;
-  final ValueSetter<VoidCallback> _scheduleIdle;
-  final ValueGetter<TerminalCompressionResult> _compress;
-
+  final ValueSetter<VoidCallback> _scheduleIdle =
+      scheduleIdle ?? _scheduleAtIdle;
   Timer? _timer;
-  int _activity;
-  int _generation;
-  bool _disposed;
-  bool _unsupported;
-  bool _compressionPending;
+  int _activity = _readActivity();
+  var _generation = 0;
+  var _disposed = false;
+  var _unsupported = false;
+  var _compressionPending = false;
 
   /// Uses `readActivity` to invalidate stale work and invokes `compress` only
   /// from scheduled idle tasks.
   ///
   /// When [scheduleIdle] is omitted, bounded steps run through Flutter's task
   /// scheduler at idle priority.
-  CompressionScheduler({
-    required this._compress,
-    required ValueGetter<int> readActivity,
-    ValueSetter<VoidCallback>? scheduleIdle,
-  }) : _readActivity = readActivity,
-       _scheduleIdle = scheduleIdle ?? _scheduleAtIdle,
-       _activity = readActivity(),
-       _generation = 0,
-       _compressionPending = false,
-       _unsupported = false,
-       _disposed = false;
 
   bool get _canSchedule => !_unsupported && !_disposed;
 

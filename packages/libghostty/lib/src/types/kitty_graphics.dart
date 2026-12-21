@@ -7,71 +7,59 @@ import 'package:meta/meta.dart';
 /// [viewportVisible] is false, the placement is fully off-screen or virtual,
 /// and [viewportCol] and [viewportRow] are not meaningful.
 @immutable
-final class KittyPlacementRenderInfo {
+final class const KittyPlacementRenderInfo({
   /// Rendered width in pixels.
-  final int pixelWidth;
+  required final int pixelWidth,
 
   /// Rendered height in pixels.
-  final int pixelHeight;
+  required final int pixelHeight,
 
   /// Number of grid columns occupied by the placement.
-  final int gridCols;
+  required final int gridCols,
 
   /// Number of grid rows occupied by the placement.
-  final int gridRows;
+  required final int gridRows,
 
   /// Viewport-relative column of the placement's top-left corner.
   ///
   /// This may be negative for a partially visible placement.
-  final int viewportCol;
+  required final int viewportCol,
 
   /// Viewport-relative row of the placement's top-left corner.
   ///
   /// This may be negative for a partially visible placement.
-  final int viewportRow;
+  required final int viewportRow,
 
   /// Whether the placement is at least partially visible in the viewport.
-  final bool viewportVisible;
+  required final bool viewportVisible,
 
   /// Resolved source rectangle x origin in pixels, clamped to image bounds.
-  final int sourceX;
+  required final int sourceX,
 
   /// Resolved source rectangle y origin in pixels, clamped to image bounds.
-  final int sourceY;
+  required final int sourceY,
 
   /// Resolved source rectangle width in pixels.
-  final int sourceWidth;
+  required final int sourceWidth,
 
   /// Resolved source rectangle height in pixels.
-  final int sourceHeight;
-
-  const KittyPlacementRenderInfo({
-    required this.pixelWidth,
-    required this.pixelHeight,
-    required this.gridCols,
-    required this.gridRows,
-    required this.viewportCol,
-    required this.viewportRow,
-    required this.viewportVisible,
-    required this.sourceX,
-    required this.sourceY,
-    required this.sourceWidth,
-    required this.sourceHeight,
-  });
-
+  required final int sourceHeight,
+}) {
   /// Creates the value used when a placement has no visible render geometry.
-  const KittyPlacementRenderInfo.offscreen()
-    : pixelWidth = 0,
-      pixelHeight = 0,
-      gridCols = 0,
-      gridRows = 0,
-      viewportCol = 0,
-      viewportRow = 0,
-      viewportVisible = false,
-      sourceX = 0,
-      sourceY = 0,
-      sourceWidth = 0,
-      sourceHeight = 0;
+  const new offscreen()
+    : this(
+        pixelWidth: 0,
+        pixelHeight: 0,
+        gridCols: 0,
+        gridRows: 0,
+        viewportCol: 0,
+        viewportRow: 0,
+        viewportVisible: false,
+        sourceX: 0,
+        sourceY: 0,
+        sourceWidth: 0,
+        sourceHeight: 0,
+      );
 
   @override
   int get hashCode => Object.hash(
@@ -111,66 +99,50 @@ final class KittyPlacementRenderInfo {
 /// pixel data is separate and must be resolved through the Kitty graphics
 /// storage while its borrowed handle remains valid.
 @immutable
-final class KittyPlacement {
+final class const KittyPlacement({
   /// Image id this placement references.
-  final int imageId;
+  required final int imageId,
 
   /// Placement id assigned by the protocol, or zero when none was supplied.
-  final int placementId;
+  required final int placementId,
 
   /// Whether this is a virtual Unicode placeholder placement.
   ///
   /// Virtual placements do not participate in normal placement rendering.
-  final bool isVirtual;
+  required final bool isVirtual,
 
   /// Pixel offset from the left edge of the anchor cell.
-  final int xOffset;
+  required final int xOffset,
 
   /// Pixel offset from the top edge of the anchor cell.
-  final int yOffset;
+  required final int yOffset,
 
   /// Requested source rectangle x origin in pixels.
-  final int sourceX;
+  required final int sourceX,
 
   /// Requested source rectangle y origin in pixels.
-  final int sourceY;
+  required final int sourceY,
 
   /// Requested source rectangle width in pixels, or zero for the full image.
-  final int sourceWidth;
+  required final int sourceWidth,
 
   /// Requested source rectangle height in pixels, or zero for the full image.
-  final int sourceHeight;
+  required final int sourceHeight,
 
   /// Requested number of grid columns, or zero to derive it from image size.
-  final int columns;
+  required final int columns,
 
   /// Requested number of grid rows, or zero to derive it from image size.
-  final int rows;
+  required final int rows,
 
   /// Z-index controlling compositing order.
   ///
   /// Negative values draw below text and non-negative values draw above text.
-  final int z;
+  required final int z,
 
   /// Resolved rendering geometry at the time of capture.
-  final KittyPlacementRenderInfo renderInfo;
-
-  const KittyPlacement({
-    required this.imageId,
-    required this.placementId,
-    required this.isVirtual,
-    required this.xOffset,
-    required this.yOffset,
-    required this.sourceX,
-    required this.sourceY,
-    required this.sourceWidth,
-    required this.sourceHeight,
-    required this.columns,
-    required this.rows,
-    required this.z,
-    required this.renderInfo,
-  });
-
+  required final KittyPlacementRenderInfo renderInfo,
+}) {
   @override
   int get hashCode => Object.hash(
     imageId,

@@ -29,12 +29,10 @@ part of 'terminal.dart';
 /// }
 /// ```
 @immutable
-final class KittyGraphics {
-  final Terminal _terminal;
-  final LibGhosttyHandle _handle;
-
-  const KittyGraphics._(this._handle, this._terminal);
-
+final class const KittyGraphics._(
+  final LibGhosttyHandle _handle,
+  final Terminal _terminal,
+) {
   /// Storage-wide generation stamp for image content and placement changes.
   ///
   /// A changed value means the placement set or image data may be stale. If
@@ -141,13 +139,10 @@ final class KittyGraphics {
 /// [copyPixelDataInto] is the exception. It copies the bytes into Dart-owned
 /// storage that remains valid after mutations.
 @immutable
-final class KittyImage {
-  final Terminal _owner;
-
-  final LibGhosttyHandle _handle;
-
-  const KittyImage._(this._handle, this._owner);
-
+final class const KittyImage._(
+  final LibGhosttyHandle _handle,
+  final Terminal _owner,
+) {
   /// Compression of the stored pixel data.
   KittyImageCompression get compression {
     return bindings.kittyGraphics.kittyGraphicsImageGetCompression(

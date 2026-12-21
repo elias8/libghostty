@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 
-abstract interface class UtilityBindings {
+abstract interface class UtilityBindings() {
   String version();
   int buildInfo(BuildInfo data);
   bool buildInfoBool(BuildInfo data);

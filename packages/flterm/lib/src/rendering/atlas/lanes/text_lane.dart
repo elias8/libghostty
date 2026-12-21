@@ -6,9 +6,9 @@ import 'glyph_raster.dart';
 import 'paragraph_lane.dart';
 
 /// Rasterizes font-backed text glyphs into the text atlas.
-class TextLane extends ParagraphLane {
-  TextLane({super.initialSize, super.maxSize, super.budget})
-    : super(entryLane: .text);
+class TextLane({super.initialSize, super.maxSize, super.budget})
+    extends ParagraphLane {
+  this : super(entryLane: .text);
 
   /// Returns borrowed atlas pixels or caller-owned [DirectGlyph] ink.
   /// [span] gives the glyph's cell width (2 for wide/CJK text).

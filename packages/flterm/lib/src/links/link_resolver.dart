@@ -14,7 +14,7 @@ import 'text_link_detector.dart';
 /// Hit testing scans only the logical line under the pointer. Snapshot building
 /// scans every visible logical line so the renderer can style idle links.
 @internal
-final class LinkResolver {
+final class LinkResolver() {
   final _osc8Detector = Osc8LinkDetector();
   final _textDetector = TextLinkDetector();
 

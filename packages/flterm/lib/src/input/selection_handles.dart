@@ -13,37 +13,24 @@ import 'selection_modifier.dart';
 import 'selection_session.dart';
 
 @internal
-final class TerminalSelectionHandles extends StatefulWidget {
-  final bool visible;
-  final CellMetrics metrics;
-  final Color terminalBackground;
-  final SelectionInteraction selection;
-  final ValueGetter<Mods> readVirtualMods;
-  final ValueChanged<int> onViewportRowChanged;
-  final ValueChanged<bool>? onDragStateChanged;
-  final ValueGetter<bool>? onContentInteraction;
-  final GestureModifier? blockSelectionModifier;
-  final TextMagnifierConfiguration? magnifierConfiguration;
-
-  const TerminalSelectionHandles({
-    super.key,
-    required this.visible,
-    required this.metrics,
-    required this.selection,
-    this.onDragStateChanged,
-    this.onContentInteraction,
-    this.magnifierConfiguration,
-    required this.readVirtualMods,
-    required this.terminalBackground,
-    required this.onViewportRowChanged,
-    this.blockSelectionModifier = .alt,
-  });
-
+final class const TerminalSelectionHandles({
+  super.key,
+  required final bool visible,
+  required final CellMetrics metrics,
+  required final SelectionInteraction selection,
+  final ValueChanged<bool>? onDragStateChanged,
+  final ValueGetter<bool>? onContentInteraction,
+  final TextMagnifierConfiguration? magnifierConfiguration,
+  required final ValueGetter<Mods> readVirtualMods,
+  required final Color terminalBackground,
+  required final ValueChanged<int> onViewportRowChanged,
+  final GestureModifier? blockSelectionModifier = .alt,
+}) extends StatefulWidget {
   @override
   State<TerminalSelectionHandles> createState() => _SelectionHandlesState();
 }
 
-final class _SelectionHandlesState extends State<TerminalSelectionHandles> {
+final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   final _magnifierContext = GlobalKey();
   late final _magnifierHost = OverlayEntry(
     builder: (_) => SizedBox.expand(key: _magnifierContext),

@@ -3,12 +3,8 @@ import 'dart:io';
 import 'package:shelf/shelf_io.dart' as io;
 import 'package:shelf_static/shelf_static.dart';
 
-class TestServer {
-  final Uri baseUrl;
-  final HttpServer _server;
+class TestServer._(final HttpServer _server, final Uri baseUrl) {
   Future<void>? _closeFuture;
-
-  TestServer._(this._server, this.baseUrl);
 
   Future<void> close() => _closeFuture ??= _server.close();
 

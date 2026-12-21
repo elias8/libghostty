@@ -10,12 +10,11 @@ import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import 'mouse.dart';
 
-final class WasmMouseBindings implements MouseBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-
-  WasmMouseBindings(this._exports, this._layout) : _memory = Memory(_exports);
+final class WasmMouseBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements MouseBindings {
+  final _memory = Memory(_exports);
 
   @override
   String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {

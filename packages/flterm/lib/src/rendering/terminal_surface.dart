@@ -24,55 +24,54 @@ import 'painters/sprite_painter.dart';
 import 'painters/terminal_text_painter.dart';
 import 'painters/underline_painter.dart';
 
-typedef SurfaceGeometryCallback =
-    SurfaceGeometry? Function(SurfaceMeasurement measurement);
+typedef SurfaceGeometryCallback = SurfaceGeometry? Function(
+  SurfaceMeasurement measurement,
+);
 
-sealed class _PresentationState {}
+sealed class _PresentationState();
 
-enum _PresentationPhase implements _PresentationState {
+enum _PresentationPhase() implements _PresentationState {
   ready,
   awaitingFreshPaint,
   disposed,
 }
 
-final class _PendingHold implements _PresentationState {
-  final CapturedFrame frame;
-  final List<Selection> searchMatches;
-  final Selection? selectedSearchMatch;
-  final String preeditText;
-  final LinkSnapshot links;
+final class _PendingHold({
+  required final CapturedFrame frame,
+  required final List<Selection> searchMatches,
+  required final Selection? selectedSearchMatch,
+  required final String preeditText,
+  required final LinkSnapshot links,
+}) implements _PresentationState;
 
-  _PendingHold({
-    required this.frame,
-    required this.searchMatches,
-    required this.selectedSearchMatch,
-    required this.preeditText,
-    required this.links,
-  });
-}
+final class _MaterializingHold(final _PendingHold pending)
+    implements _PresentationState;
 
-final class _MaterializingHold implements _PresentationState {
-  final _PendingHold pending;
-  _MaterializingHold(this.pending);
-}
-
-final class _HeldPicture implements _PresentationState {
-  final Picture picture;
-
-  _HeldPicture(this.picture);
-}
+final class _HeldPicture(final Picture picture) implements _PresentationState;
 
 /// Owns the mutable render state and resources for one terminal surface.
 ///
 /// The render box supplies Flutter lifecycle signals and terminal frame
 /// notifications. This class keeps all paint-state mutations, invalidation,
 /// atlas rebinding, frame preparation, and painter resources together.
-final class TerminalSurface {
-  late AtlasPool _atlasPool;
+final class TerminalSurface({
+  required var AtlasPool _atlasPool,
+  required TerminalTheme theme,
+  required CellMetrics metrics,
+  required double devicePixelRatio,
+  List<Selection> searchMatches = const [],
+  var Selection? _selectedSearchMatch,
+  var String _preeditText = '',
+  LinkSnapshot linkSnapshot = .empty,
+  bool focused = true,
+  bool blinkVisible = true,
+  var bool _resizeDeferred = false,
+  required VoidCallback onImageReady,
+}) {
   late AtlasLease _atlasLease;
-  final PaintState _state;
+  final _state = PaintState(theme, metrics);
   final SpriteBuffer _sprites;
-  final KittyImageCache _kittyImageCache;
+  final _kittyImageCache = KittyImageCache(onImageReady: onImageReady);
   final List<KittyPlacementSnapshot> _kittyBelowBackground = [];
   final List<KittyPlacementSnapshot> _kittyBelowText = [];
   final List<KittyPlacementSnapshot> _kittyAboveText = [];
@@ -90,47 +89,25 @@ final class TerminalSurface {
   late UnderlinePainter _underlinePainter;
   late FrameBuilder _frameBuilder;
   late List<Selection> _searchMatches;
-  Selection? _selectedSearchMatch;
   late LinkSnapshot _linkSnapshot;
-  late String _preeditText;
   var _lastCellHeight = 0.0;
   var _lastCellWidth = 0.0;
   var _lastDevicePixelRatio = 0.0;
   var _lastMeasuredCols = 0;
   var _lastMeasuredRows = 0;
   var _lastSurfacePadding = EdgeInsets.zero;
-  var _resizeDeferred = false;
   var _submitGeometry = false;
   var _needsTerminalSync = true;
   var _searchDirty = true;
   var _graphicsParticipated = false;
   _PresentationState _presentation = _PresentationPhase.ready;
 
-  TerminalSurface({
-    required AtlasPool atlasPool,
-    required TerminalTheme theme,
-    required CellMetrics metrics,
-    required double devicePixelRatio,
-    List<Selection> searchMatches = const [],
-    Selection? selectedSearchMatch,
-    String preeditText = '',
-    LinkSnapshot linkSnapshot = .empty,
-    bool focused = true,
-    bool blinkVisible = true,
-    bool resizeDeferred = false,
-    required VoidCallback onImageReady,
-  }) : _state = PaintState(theme, metrics),
-       _kittyImageCache = KittyImageCache(onImageReady: onImageReady),
-       _sprites = SpriteBuffer() {
+  this : _sprites = SpriteBuffer() {
     _state
       ..devicePixelRatio = devicePixelRatio
       ..cursorFocused = focused
       ..blinkVisible = blinkVisible;
-    _resizeDeferred = resizeDeferred;
-    _atlasPool = atlasPool;
     _searchMatches = List.unmodifiable(searchMatches);
-    _selectedSearchMatch = selectedSearchMatch;
-    _preeditText = preeditText;
     _linkSnapshot = LinkSnapshot(
       List.unmodifiable(linkSnapshot.matches),
       highlighted: linkSnapshot.highlighted,

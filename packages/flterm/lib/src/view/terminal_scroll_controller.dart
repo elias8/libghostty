@@ -33,10 +33,8 @@ void stopTerminalScrollController(TerminalScrollController controller) =>
 /// // Jump to the top of scrollback.
 /// scrollController.jumpTo(0);
 /// ```
-class TerminalScrollController extends ScrollController {
+class TerminalScrollController() extends ScrollController {
   TerminalScreen _activeScreen = .primary;
-
-  TerminalScrollController();
 
   /// The active terminal screen.
   TerminalScreen get activeScreen => _activeScreen;

@@ -5,45 +5,35 @@ import 'activation_modifier.dart';
 
 /// Data reported when a terminal link is activated.
 @immutable
-final class ActivatedLink {
+final class const ActivatedLink({
   /// Source category that produced the link.
-  final LinkType type;
+  required final LinkType type,
+
+  /// Text covered by the activated link.
+  required final String text,
+
+  /// Terminal cells covered by the link.
+  required final CellRange range,
 
   /// Stable identifier for custom links.
   ///
   /// Built-in link types leave this null. Custom regex rules use
   /// [LinkRule.id] so activation callbacks can route matches without
   /// inspecting the matched text.
-  final String? id;
-
-  /// Text covered by the activated link.
-  final String text;
+  final String? id,
 
   /// Parsed URI for OSC 8 and URI-like text links.
-  final Uri? uri;
+  final Uri? uri,
 
   /// Parsed file data for path-like text links.
-  final LinkedFile? file;
-
-  /// Terminal cells covered by the link.
-  final CellRange range;
+  final LinkedFile? file,
 
   /// Capture groups for a custom regex rule.
   ///
   /// Entries are nullable because Dart reports an unmatched optional capture
   /// group as `null`.
-  final List<String?> captureGroups;
-
-  const ActivatedLink({
-    required this.type,
-    required this.text,
-    required this.range,
-    this.id,
-    this.uri,
-    this.file,
-    this.captureGroups = const [],
-  });
-
+  final List<String?> captureGroups = const [],
+}) {
   @override
   int get hashCode => Object.hash(
     type,
@@ -70,30 +60,22 @@ final class ActivatedLink {
 
 /// Parsed file path data from a detected link.
 @immutable
-final class LinkedFile {
+final class const LinkedFile({
   /// Path text without a trailing line or column suffix.
-  final String path;
+  required final String path,
 
   /// Optional 1-based line number parsed from the match.
-  final int? line;
+  final int? line,
 
   /// Optional 1-based column number parsed from the match.
-  final int? column;
+  final int? column,
 
   /// Current working directory used to resolve [path], when one was reported.
-  final String? cwd;
+  final String? cwd,
 
   /// Absolute path resolved from [cwd] for relative paths.
-  final String? resolvedPath;
-
-  const LinkedFile({
-    required this.path,
-    this.line,
-    this.column,
-    this.cwd,
-    this.resolvedPath,
-  });
-
+  final String? resolvedPath,
+}) {
   @override
   int get hashCode => Object.hash(path, line, column, cwd, resolvedPath);
 
@@ -109,7 +91,7 @@ final class LinkedFile {
 }
 
 /// Determines when a link rule contributes visible link styling.
-enum LinkHighlightMode {
+enum LinkHighlightMode() {
   /// Highlights matching text whenever it is visible.
   ///
   /// This participates in idle link snapshots. Avoid it for high-throughput
@@ -124,38 +106,31 @@ enum LinkHighlightMode {
 
 /// A custom regex rule that turns matching terminal text into a link.
 @immutable
-final class LinkRule {
+final class const LinkRule._regex({
   /// Stable identifier reported through [ActivatedLink.id].
-  final String id;
+  required final String id,
 
   /// Pattern matched against visible logical terminal lines.
   ///
   /// Capture groups are reported through
   /// [ActivatedLink.captureGroups].
-  final RegExp pattern;
+  required final RegExp pattern,
 
   /// Higher values win when this rule overlaps another detected link.
-  final int priority;
+  final int priority = 0,
 
   /// When matching ranges should be visibly styled.
   ///
   /// See [LinkHighlightMode.always] for the performance tradeoff of visible
   /// idle styling.
-  final LinkHighlightMode highlightMode;
-
-  const factory LinkRule.regex({
+  final LinkHighlightMode highlightMode = .hover,
+}) {
+  const factory regex({
     required String id,
     required RegExp pattern,
     int priority,
     LinkHighlightMode highlightMode,
   }) = LinkRule._regex;
-
-  const LinkRule._regex({
-    required this.id,
-    required this.pattern,
-    this.priority = 0,
-    this.highlightMode = .hover,
-  });
 
   @override
   int get hashCode => Object.hash(
@@ -185,7 +160,7 @@ final class LinkRule {
 
 /// Link detection, styling, and pointer handling configuration.
 @immutable
-final class LinkSettings {
+final class const LinkSettings({
   /// Link categories that can be detected, styled, and activated.
   ///
   /// All link categories are enabled by default. Use an empty set to disable
@@ -196,10 +171,10 @@ final class LinkSettings {
   /// ```dart
   /// const links = LinkSettings(types: {.osc8, .text});
   /// ```
-  final Set<LinkType> types;
+  final Set<LinkType> types = const {.osc8, .text, .custom},
 
   /// Modifier required for pointer activation.
-  final ActivationModifier modifier;
+  final ActivationModifier modifier = .primary,
 
   /// Custom regex rules applied to visible terminal text.
   ///
@@ -208,18 +183,11 @@ final class LinkSettings {
   /// content changes.
   ///
   /// Treat the supplied list as immutable; replace the settings to change it.
-  final List<LinkRule> rules;
+  final List<LinkRule> rules = const [],
 
   /// Called when the user activates a detected link.
-  final ValueChanged<ActivatedLink>? onActivate;
-
-  const LinkSettings({
-    this.types = const {.osc8, .text, .custom},
-    this.modifier = .primary,
-    this.rules = const [],
-    this.onActivate,
-  });
-
+  final ValueChanged<ActivatedLink>? onActivate,
+}) {
   @override
   int get hashCode => Object.hash(
     Object.hashAllUnordered(types),
@@ -239,7 +207,7 @@ final class LinkSettings {
 }
 
 /// Source category for detected links.
-enum LinkType {
+enum LinkType() {
   /// Explicit OSC 8 hyperlink metadata attached to terminal cells.
   osc8,
 

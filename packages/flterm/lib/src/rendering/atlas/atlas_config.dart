@@ -6,24 +6,31 @@ import 'package:meta/meta.dart';
 import '../../foundation.dart';
 
 @immutable
-class AtlasConfig {
-  final double fontSize;
-  final String fontFamily;
-  final FontWeight fontWeight;
-  final List<String> fontFamilyFallback;
-  final CellMetrics metrics;
-  final double devicePixelRatio;
-
-  AtlasConfig({
-    required this.fontSize,
-    required this.fontFamily,
-    required this.fontWeight,
+class const AtlasConfig._({
+  required final double fontSize,
+  required final String fontFamily,
+  required final FontWeight fontWeight,
+  required final List<String> fontFamilyFallback,
+  required final CellMetrics metrics,
+  required final double devicePixelRatio,
+}) {
+  new({
+    required double fontSize,
+    required String fontFamily,
+    required FontWeight fontWeight,
     required List<String> fontFamilyFallback,
-    required this.metrics,
-    required this.devicePixelRatio,
-  }) : fontFamilyFallback = .unmodifiable(fontFamilyFallback);
+    required CellMetrics metrics,
+    required double devicePixelRatio,
+  }) : this._(
+         fontSize: fontSize,
+         fontFamily: fontFamily,
+         fontWeight: fontWeight,
+         fontFamilyFallback: List.unmodifiable(fontFamilyFallback),
+         metrics: metrics,
+         devicePixelRatio: devicePixelRatio,
+       );
 
-  factory AtlasConfig.fromTheme({
+  factory fromTheme({
     required TerminalTheme theme,
     required CellMetrics metrics,
     required double devicePixelRatio,

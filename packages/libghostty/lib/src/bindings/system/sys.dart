@@ -1,6 +1,6 @@
 import '../../types/types.dart';
 
-abstract interface class SystemBindings {
+abstract interface class SystemBindings() {
   void sysClearLogCallback();
   void sysClearPngDecoder();
   void sysClearRandomSecure();

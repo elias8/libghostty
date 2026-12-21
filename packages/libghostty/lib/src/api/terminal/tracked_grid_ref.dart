@@ -24,32 +24,31 @@ part of 'terminal.dart';
 /// print(ref?.content);
 /// tracked.dispose();
 /// ```
-final class TrackedGridRef {
+final class TrackedGridRef._(
+  Terminal terminal,
+  Position position, {
+  PointTag pointTag = .active,
+}) {
   static final _finalizer = Finalizer(bindings.render.trackedGridRefFree);
 
-  final LibGhosttyHandle _handle;
-  Terminal? _terminal;
+  final LibGhosttyHandle _handle = bindings.render.terminalGridRefTrack(
+    terminal._requireHandle(),
+    pointTag,
+    position,
+  );
+  Terminal? _terminal = terminal;
 
   /// Resolves and tracks the grid cell at [position] in the coordinate
   /// space identified by [pointTag].
   ///
   /// Throws [InvalidValueException] if the coordinates are out of range.
-  factory TrackedGridRef.at(
+  factory at(
     Terminal terminal,
     Position position, {
     PointTag pointTag = .active,
   }) => TrackedGridRef._(terminal, position, pointTag: pointTag);
 
-  TrackedGridRef._(
-    Terminal terminal,
-    Position position, {
-    PointTag pointTag = .active,
-  }) : _terminal = terminal,
-       _handle = bindings.render.terminalGridRefTrack(
-         terminal._requireHandle(),
-         pointTag,
-         position,
-       ) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 

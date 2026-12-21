@@ -1,5 +1,5 @@
 /// Modifier key policy for pointer activation gestures.
-enum ActivationModifier {
+enum ActivationModifier() {
   /// Uses the primary modifier for the current platform.
   ///
   /// This is Cmd on Apple platforms and Ctrl elsewhere.

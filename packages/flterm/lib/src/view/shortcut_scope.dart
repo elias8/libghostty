@@ -8,31 +8,23 @@ import '../controller/terminal_controller.dart';
 
 /// Clear terminal screen and scrollback.
 @internal
-final class ClearIntent extends Intent {
-  const ClearIntent();
-}
+final class const ClearIntent() extends Intent;
 
 /// Copy the current terminal selection.
 @internal
-final class CopyIntent extends Intent {
-  const CopyIntent();
-}
+final class const CopyIntent() extends Intent;
 
 /// Paste clipboard content into the terminal.
 @internal
-final class PasteIntent extends Intent {
-  const PasteIntent();
-}
+final class const PasteIntent() extends Intent;
 
 /// Select all terminal content.
 @internal
-final class SelectAllIntent extends Intent {
-  const SelectAllIntent();
-}
+final class const SelectAllIntent() extends Intent;
 
 /// Platform-adaptive default shortcut bindings for terminal actions.
 @internal
-abstract final class DefaultShortcuts {
+abstract final class DefaultShortcuts() {
   static Map<ShortcutActivator, Intent> defaultsFor([
     TargetPlatform? platform,
   ]) {
@@ -78,28 +70,19 @@ abstract final class DefaultShortcuts {
 /// )
 /// ```
 @internal
-final class ShortcutScope extends StatelessWidget {
-  final Widget child;
-  final VoidCallback? onPaste;
-  final TerminalController controller;
+final class const ShortcutScope({
+  super.key,
+  required final Widget child,
+  required final TerminalController controller,
+  final VoidCallback? onPaste,
 
   /// Whether the select-all shortcut is active.
-  final bool enableSelectAll;
-  final ValueGetter<bool>? onContentInteraction;
+  final bool enableSelectAll = true,
+  final ValueGetter<bool>? onContentInteraction,
 
   /// Additional shortcut bindings merged over platform defaults.
-  final Map<ShortcutActivator, Intent>? shortcuts;
-
-  const ShortcutScope({
-    super.key,
-    required this.child,
-    required this.controller,
-    this.onPaste,
-    this.enableSelectAll = true,
-    this.onContentInteraction,
-    this.shortcuts,
-  });
-
+  final Map<ShortcutActivator, Intent>? shortcuts,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Shortcuts(
@@ -140,12 +123,10 @@ final class ShortcutScope extends StatelessWidget {
   }
 }
 
-final class _ConditionalAction<T extends Intent> extends Action<T> {
-  final VoidCallback? onInvokeFn;
-  final ValueGetter<bool> isEnabledFn;
-
-  _ConditionalAction({required this.isEnabledFn, this.onInvokeFn});
-
+final class _ConditionalAction<T extends Intent>({
+  required final ValueGetter<bool> isEnabledFn,
+  final VoidCallback? onInvokeFn,
+}) extends Action<T> {
   @override
   Object? invoke(T intent) {
     onInvokeFn?.call();

@@ -1,14 +1,12 @@
 part of '../sprite_face.dart';
 
-final class CirclePiece extends SpriteGlyph {
-  final int corner;
-  final double x;
-  final double y;
-  final double w;
-  final double h;
-
-  const CirclePiece(this.x, this.y, this.w, this.h, this.corner);
-
+final class const CirclePiece(
+  final double x,
+  final double y,
+  final double w,
+  final double h,
+  final int corner,
+) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final width = cell.width * w;

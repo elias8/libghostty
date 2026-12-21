@@ -1,13 +1,11 @@
 part of '../sprite_face.dart';
 
-final class Circle extends SpriteGlyph {
-  final bool filled;
-  final double cx;
-  final double cy;
-  final double radiusFraction;
-
-  const Circle(this.cx, this.cy, this.radiusFraction, {required this.filled});
-
+final class const Circle(
+  final double cx,
+  final double cy,
+  final double radiusFraction, {
+  required final bool filled,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final px = cell.left + cx * cell.width;

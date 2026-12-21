@@ -12,16 +12,21 @@ import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
 import 'formatter.dart';
 
-final class WasmFormatterBindings implements FormatterBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
+final class WasmFormatterBindings._(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+  WasmAllocationOwner owner,
+) implements FormatterBindings {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
   late int _formatBuffer;
   late int _formatBufferCapacity;
   late int _written;
 
-  factory WasmFormatterBindings(GhosttyExports exports, Layouts layout) {
+  factory(GhosttyExports exports, Layouts layout) {
     final owner = WasmAllocationOwner(exports);
     try {
       final bindings = WasmFormatterBindings._(exports, layout, owner);
@@ -33,15 +38,7 @@ final class WasmFormatterBindings implements FormatterBindings {
     }
   }
 
-  WasmFormatterBindings._(
-    this._exports,
-    this._layout,
-    WasmAllocationOwner owner,
-  ) : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      ) {
+  this {
     _formatBufferCapacity = 4096;
     _formatBuffer = owner.allocate(_formatBufferCapacity);
     _written = owner.allocate(4);

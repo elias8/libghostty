@@ -4,13 +4,12 @@ import 'package:flutter/services.dart';
 import 'package:meta/meta.dart';
 
 /// Publishes editable-box geometry and its root transform for text input.
-typedef TextInputGeometryChanged =
-    void Function({
-      required Size editableSize,
-      required Matrix4 transform,
-      required Rect caretRect,
-      required Rect composingRect,
-    });
+typedef TextInputGeometryChanged = void Function({
+  required Size editableSize,
+  required Matrix4 transform,
+  required Rect caretRect,
+  required Rect composingRect,
+});
 
 /// Flutter text input connection for terminal editing.
 ///
@@ -25,7 +24,7 @@ typedef TextInputGeometryChanged =
 /// dedupe counters ensure one terminal newline while leaving later input
 /// untouched.
 @internal
-final class TextInputSession with DeltaTextInputClient {
+final class TextInputSession() with DeltaTextInputClient {
   static const _newlineActionDedupeWindow = Duration(milliseconds: 100);
   static const _sentinel = TextEditingValue(
     selection: .collapsed(offset: 1),
@@ -422,7 +421,11 @@ final class TextInputSession with DeltaTextInputClient {
   }
 }
 
-enum _CommittedCompositionEdit { none, pending, suppressNextDeletionDelta }
+enum _CommittedCompositionEdit() {
+  none,
+  pending,
+  suppressNextDeletionDelta,
+}
 
 /// Extracts terminal-owned text from Flutter's sentinel editing value.
 extension _EditingValue on TextEditingValue {

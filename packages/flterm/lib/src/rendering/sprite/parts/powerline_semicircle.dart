@@ -1,11 +1,9 @@
 part of '../sprite_face.dart';
 
-final class PowerlineSemicircle extends SpriteGlyph {
-  final bool right;
-  final bool filled;
-
-  const PowerlineSemicircle({required this.right, required this.filled});
-
+final class const PowerlineSemicircle({
+  required final bool right,
+  required final bool filled,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     const c = (math.sqrt2 - 1.0) * 4.0 / 3.0;

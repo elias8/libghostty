@@ -1,10 +1,6 @@
 part of '../sprite_face.dart';
 
-final class FadingLine extends SpriteGlyph {
-  final int direction;
-
-  const FadingLine(this.direction);
-
+final class const FadingLine(final int direction) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);

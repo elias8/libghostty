@@ -10,13 +10,9 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'key.dart';
 
-final class FfiKeyBindings implements KeyBindings {
+final class FfiKeyBindings({final Allocator _textAllocator = calloc})
+    implements KeyBindings {
   final _utf8Pointers = <int, Pointer<Char>>{};
-
-  final Allocator _textAllocator;
-
-  FfiKeyBindings({Allocator textAllocator = calloc})
-    : _textAllocator = textAllocator;
 
   @override
   String keyEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {

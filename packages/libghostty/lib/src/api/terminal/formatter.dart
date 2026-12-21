@@ -15,12 +15,12 @@ part of 'terminal.dart';
 /// final text = formatter.format();
 /// formatter.dispose();
 /// ```
-final class Formatter {
+final class Formatter._(
+  var Terminal? _terminal,
+  final LibGhosttyHandle _handle,
+  final _FormatterSelection? _selection,
+) {
   static final _finalizer = Finalizer(bindings.formatter.formatterFree);
-
-  final LibGhosttyHandle _handle;
-  Terminal? _terminal;
-  final _FormatterSelection? _selection;
 
   /// Creates a formatter for [terminal].
   ///
@@ -35,7 +35,7 @@ final class Formatter {
   /// either tracked endpoint has been discarded.
   ///
   /// Throws [OutOfMemoryException] when the allocation fails.
-  factory Formatter({
+  factory({
     required Terminal terminal,
     required FormatterFormat format,
     bool unwrap = false,
@@ -61,7 +61,7 @@ final class Formatter {
     }
   }
 
-  Formatter._(this._terminal, this._handle, this._selection) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 
@@ -110,15 +110,13 @@ final class Formatter {
   }
 }
 
-final class _FormatterSelection {
-  final TrackedGridRef start;
-  final TrackedGridRef end;
-  final TerminalScreen screen;
-  final bool rectangle;
-
-  _FormatterSelection(this.start, this.end, this.screen, this.rectangle);
-
-  factory _FormatterSelection.create(Terminal terminal, Selection selection) {
+final class _FormatterSelection(
+  final TrackedGridRef start,
+  final TrackedGridRef end,
+  final TerminalScreen screen,
+  final bool rectangle,
+) {
+  factory create(Terminal terminal, Selection selection) {
     if (!identical(selection.start._terminal, terminal)) {
       throw ArgumentError.value(
         selection,

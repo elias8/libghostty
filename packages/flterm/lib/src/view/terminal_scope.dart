@@ -19,16 +19,13 @@ Widget terminalFallbackScope(Widget child) =>
 /// Wrapping multiple terminals in the same scope lets compatible renderers
 /// reuse compatible glyph atlases. Terminals outside a scope share the
 /// fallback pool automatically.
-class TerminalScope extends StatefulWidget {
-  final Widget child;
-
-  const TerminalScope({super.key, required this.child});
-
+class const TerminalScope({super.key, required final Widget child})
+    extends StatefulWidget {
   @override
   State<TerminalScope> createState() => _TerminalScopeState();
 }
 
-final class _TerminalScopeState extends State<TerminalScope> {
+final class _TerminalScopeState() extends State<TerminalScope> {
   final _atlasPool = AtlasPool();
 
   @override
@@ -43,14 +40,10 @@ final class _TerminalScopeState extends State<TerminalScope> {
   }
 }
 
-final class _TerminalScopeInherited extends InheritedWidget {
-  final AtlasPool atlasPool;
-
-  const _TerminalScopeInherited({
-    required this.atlasPool,
-    required super.child,
-  });
-
+final class const _TerminalScopeInherited({
+  required final AtlasPool atlasPool,
+  required super.child,
+}) extends InheritedWidget {
   @override
   bool updateShouldNotify(_TerminalScopeInherited oldWidget) {
     return !identical(atlasPool, oldWidget.atlasPool);

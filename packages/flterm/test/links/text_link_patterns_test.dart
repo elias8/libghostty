@@ -110,8 +110,7 @@ void main() {
       test('matches URL query strings', () {
         expectDetected([
           (
-            input:
-                'match with query url https://example.com?query=1&other=2 and more',
+            input: 'match with query url https://example.com?query=1&other=2 and more',
             expected: 'https://example.com?query=1&other=2',
           ),
         ]);

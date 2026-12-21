@@ -22,12 +22,21 @@ const _wasmOutputSlotSize = 8;
 const _wasmPointerSize = 4;
 const _wasmSizeSize = 4;
 
-final class WasmTerminalBindings implements TerminalBindings {
-  final Memory _memory;
-  final Layouts _layout;
-  final web.Table _table;
-  final GhosttyExports _exports;
-  final WasmScratchPool _scratch;
+final class WasmTerminalBindings(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+) implements TerminalBindings {
+  final _memory = Memory(_exports);
+  final web.Table _table =
+      (_exports as JSObject)['__indirect_function_table'] as web.Table? ??
+      (throw StateError(
+        'WASM module does not export __indirect_function_table',
+      ));
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+    maxRetainedVariableLength: 1024 * 1024,
+  );
   final _freeTableIndices = <int>[];
   final _callbacks = <int, Map<TerminalOption, (int index, Function fn)>>{};
   final _stringBuffers = <int, Map<TerminalOption, _StringBuffer>>{};
@@ -35,18 +44,6 @@ final class WasmTerminalBindings implements TerminalBindings {
   var _replyWriteDepth = 0;
   ({Object error, StackTrace stackTrace})? _callbackError;
 
-  WasmTerminalBindings(this._exports, this._layout)
-    : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-        maxRetainedVariableLength: 1024 * 1024,
-      ),
-      _table =
-          (_exports as JSObject)['__indirect_function_table'] as web.Table? ??
-          (throw StateError(
-            'WASM module does not export __indirect_function_table',
-          ));
   @override
   TerminalCompressionResult terminalCompress(
     LibGhosttyHandle terminal,
@@ -2449,14 +2446,15 @@ final class WasmTerminalBindings implements TerminalBindings {
   }
 }
 
-final class _WasmTransferBlock {
-  final GhosttyExports _exports;
-  final int _length;
+final class _WasmTransferBlock(
+  final GhosttyExports _exports,
+  List<int> lengths,
+) {
+  final int _length = _allocationLength(lengths);
   late final int _address;
   var _offset = 0;
 
-  _WasmTransferBlock(this._exports, List<int> lengths)
-    : _length = _allocationLength(lengths) {
+  this {
     _address = _exports.allocateBytes(_length);
     if (_address == 0) throw const OutOfMemoryException();
   }
@@ -2500,17 +2498,16 @@ final class _WasmTransferBlock {
   void dispose() => _exports.freeBytes(_address, _length);
 }
 
-final class _WasmPasteSink implements PasteSink {
-  final WasmTerminalBindings _bindings;
-  final int _writer;
-  final int _userdata;
+final class _WasmPasteSink(
+  final WasmTerminalBindings _bindings,
+  final int _writer,
+  final int _userdata,
+) implements PasteSink {
   var _active = true;
   var _failed = false;
   var _writing = false;
   var _pointer = 0;
   var _capacity = 0;
-
-  _WasmPasteSink(this._bindings, this._writer, this._userdata);
 
   @override
   bool write(Uint8List bytes) {
@@ -2566,7 +2563,7 @@ final class _WasmPasteSink implements PasteSink {
   }
 }
 
-final class _StringBuffer {
+final class _StringBuffer() {
   var pointer = 0;
   var allocationLength = 0;
   var length = 0;

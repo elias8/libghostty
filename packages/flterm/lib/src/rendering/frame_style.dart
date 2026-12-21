@@ -53,21 +53,14 @@ RgbColor? _rgbColor(Color? color) {
 }
 
 /// Resolves and caches style-derived colors for the current row.
-final class _StyleCache {
+final class _StyleCache(final PaintState _state) {
   static const _maxEntries = 1024;
 
-  final PaintState _state;
-  final Int32List _gen;
-  final Int32List _foreground;
-  final Int32List _background;
-  final Uint8List _explicitBg;
+  final _gen = Int32List(_maxEntries);
+  final _foreground = Int32List(_maxEntries);
+  final _background = Int32List(_maxEntries);
+  final _explicitBg = Uint8List(_maxEntries);
   var _generation = 0;
-
-  _StyleCache(this._state)
-    : _gen = Int32List(_maxEntries),
-      _foreground = Int32List(_maxEntries),
-      _background = Int32List(_maxEntries),
-      _explicitBg = Uint8List(_maxEntries);
 
   void beginRow() => _generation++;
 

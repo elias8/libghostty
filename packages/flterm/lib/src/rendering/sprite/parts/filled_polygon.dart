@@ -1,12 +1,10 @@
 part of '../sprite_face.dart';
 
-final class FilledPolygon extends SpriteGlyph {
-  final double alpha;
-  final bool inverted;
-  final List<(double, double)> vertices;
-
-  const FilledPolygon(this.vertices, {this.alpha = 1.0, this.inverted = false});
-
+final class const FilledPolygon(
+  final List<(double, double)> vertices, {
+  final double alpha = 1.0,
+  final bool inverted = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final originalColor = ctx.fill.color;

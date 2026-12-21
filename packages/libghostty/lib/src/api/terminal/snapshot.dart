@@ -10,10 +10,20 @@ part of 'terminal.dart';
 ///
 /// Dispose the decoder after restoration. A terminal returned by [ready] must
 /// remain alive until [next] reaches the end or the decoder is disposed.
-final class SnapshotDecoder {
+final class SnapshotDecoder(
+  Uint8List bytes, {
+  int? maxContinuationBytes,
+  bool retainContinuation = false,
+  bool compressHistory = false,
+}) {
   static final _finalizer = Finalizer(bindings.snapshot.snapshotDecoderFree);
 
-  final LibGhosttyHandle _handle;
+  final LibGhosttyHandle _handle = bindings.snapshot.snapshotDecoderNew(
+    bytes,
+    maxContinuationBytes: _checkedContinuationLimit(maxContinuationBytes),
+    retainContinuation: retainContinuation,
+    compressHistory: compressHistory,
+  );
   var _state = _SnapshotDecoderState.initial;
   Terminal? _terminal;
 
@@ -25,17 +35,7 @@ final class SnapshotDecoder {
   /// Set [retainContinuation] to keep continuation tracking enabled on the
   /// restored terminal. Set [compressHistory] to compress each scrollback
   /// page as it is restored during incremental decoding.
-  SnapshotDecoder(
-    Uint8List bytes, {
-    int? maxContinuationBytes,
-    bool retainContinuation = false,
-    bool compressHistory = false,
-  }) : _handle = bindings.snapshot.snapshotDecoderNew(
-         bytes,
-         maxContinuationBytes: _checkedContinuationLimit(maxContinuationBytes),
-         retainContinuation: retainContinuation,
-         compressHistory: compressHistory,
-       ) {
+  this {
     _finalizer.attach(this, _handle, detach: this);
   }
 
@@ -181,4 +181,10 @@ final class SnapshotDecoder {
   }
 }
 
-enum _SnapshotDecoderState { initial, ready, complete, failed, disposed }
+enum _SnapshotDecoderState() {
+  initial,
+  ready,
+  complete,
+  failed,
+  disposed,
+}

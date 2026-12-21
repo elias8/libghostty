@@ -7,35 +7,35 @@ import '../foundation/surface_geometry.dart';
 
 /// A normalized terminal selection pointer update.
 @immutable
-final class SelectionPointerInput {
+final class const SelectionPointerInput({
   /// The horizontal logical pixel offset from the terminal grid origin.
-  final double pixelX;
+  required final double pixelX,
 
   /// The vertical logical pixel offset from the terminal grid origin.
-  final double pixelY;
+  required final double pixelY,
 
   /// Whether the selection is rectangular.
-  final bool rectangle;
-
-  const SelectionPointerInput({
-    required this.pixelX,
-    required this.pixelY,
-    required this.rectangle,
-  });
-}
+  required final bool rectangle,
+});
 
 /// Identifies the owner policy for the shared selection autoscroll timer.
-enum SelectionAutoscrollPolicy { pointer, handle }
+enum SelectionAutoscrollPolicy() {
+  pointer,
+  handle,
+}
 
 /// Identifies the stored endpoint changed by a touch selection handle.
 @internal
-enum SelectionEndpoint { start, end }
+enum SelectionEndpoint() {
+  start,
+  end,
+}
 
 /// Owns selection gesture continuation for one attached terminal view.
 @internal
-final class SelectionInteraction extends ChangeNotifier {
-  final SelectionSession _selection;
-  final SelectionGesture _gesture;
+final class SelectionInteraction._(final SelectionSession _selection)
+    extends ChangeNotifier {
+  final _gesture = SelectionGesture(_selection._terminal);
   final SelectionGestureEvent _drag = .drag();
   final SelectionGestureEvent _press = .press();
   final SelectionGestureEvent _release = .release();
@@ -50,9 +50,6 @@ final class SelectionInteraction extends ChangeNotifier {
   var _trimLineSelection = false;
   var _rows = 0;
   SurfaceGeometry? _geometry;
-
-  SelectionInteraction._(this._selection)
-    : _gesture = SelectionGesture(_selection._terminal);
 
   int get columns =>
       _columns > 0 ? _columns : _selection._terminal.geometry.cols;
@@ -302,45 +299,34 @@ final class SelectionInteraction extends ChangeNotifier {
 
 /// A normalized terminal selection press.
 @immutable
-final class SelectionPressInput {
+final class const SelectionPressInput({
   /// The horizontal logical pixel offset from the terminal grid origin.
-  final double pixelX;
+  required final double pixelX,
 
   /// The vertical logical pixel offset from the terminal grid origin.
-  final double pixelY;
+  required final double pixelY,
 
   /// Selection behavior for single, double, and triple presses.
-  final SelectionGestureBehaviors behaviors;
+  required final SelectionGestureBehaviors behaviors,
 
   /// Characters that split words during word selection.
   ///
   /// `null` uses the terminal defaults; an empty string supplies an explicit
   /// empty boundary set.
-  final String? wordBoundaries;
+  required final String? wordBoundaries,
 
   /// Maximum logical-pixel distance between repeated presses.
-  final double repeatDistance;
+  required final double repeatDistance,
 
   /// Maximum interval between repeated presses.
-  final Duration repeatInterval;
+  required final Duration repeatInterval,
 
   /// Monotonic source-event time used to classify repeated presses.
-  final Duration timeStamp;
+  required final Duration timeStamp,
 
   /// Whether line selection extends across the complete terminal row.
-  final bool fullWidthLine;
-
-  const SelectionPressInput({
-    required this.pixelX,
-    required this.pixelY,
-    required this.behaviors,
-    required this.wordBoundaries,
-    required this.repeatDistance,
-    required this.repeatInterval,
-    required this.timeStamp,
-    required this.fullWidthLine,
-  });
-
+  required final bool fullWidthLine,
+}) {
   @override
   int get hashCode => Object.hash(
     pixelX,
@@ -368,19 +354,13 @@ final class SelectionPressInput {
 }
 
 /// Owns the canonical selection state for one terminal session.
-final class SelectionSession {
-  final Terminal _terminal;
-  final VoidCallback? _beginMutation;
-  final VoidCallback? _endMutation;
-  final VoidCallback _notifyChanged;
+final class SelectionSession(
+  final Terminal _terminal,
+  final VoidCallback _notifyChanged, [
+  final VoidCallback? _beginMutation,
+  final VoidCallback? _endMutation,
+]) {
   SelectionInteraction? _interaction;
-
-  SelectionSession(
-    this._terminal,
-    this._notifyChanged, [
-    this._beginMutation,
-    this._endMutation,
-  ]);
 
   bool get hasSelection => _terminal.selection != null;
 

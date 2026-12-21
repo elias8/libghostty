@@ -107,17 +107,11 @@ void main() {
   });
 }
 
-final class _FontDirectoryOverrides extends IOOverrides {
-  final String fontsPath;
-
-  final String? unreadableCandidate;
-  final bool unreadableDirectory;
-  _FontDirectoryOverrides(
-    this.fontsPath, {
-    this.unreadableCandidate,
-    this.unreadableDirectory = false,
-  });
-
+final class _FontDirectoryOverrides(
+  final String fontsPath, {
+  final String? unreadableCandidate,
+  final bool unreadableDirectory = false,
+}) extends IOOverrides {
   @override
   Directory createDirectory(String path) {
     if (unreadableDirectory) return _UnreadableDirectory(fontsPath);
@@ -133,12 +127,8 @@ final class _FontDirectoryOverrides extends IOOverrides {
   }
 }
 
-final class _UnreadableDirectory implements Directory {
-  @override
-  final String path;
-
-  _UnreadableDirectory(this.path);
-
+final class _UnreadableDirectory(@override final String path)
+    implements Directory {
   @override
   bool existsSync() => true;
 
@@ -153,12 +143,7 @@ final class _UnreadableDirectory implements Directory {
       throw UnsupportedError('unused directory operation');
 }
 
-final class _UnreadableFile implements File {
-  @override
-  final String path;
-
-  _UnreadableFile(this.path);
-
+final class _UnreadableFile(@override final String path) implements File {
   @override
   bool existsSync() => true;
 

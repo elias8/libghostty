@@ -4,7 +4,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class KittyGraphicsBindings {
+abstract interface class KittyGraphicsBindings() {
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal);
   int kittyGraphicsGetGeneration(LibGhosttyHandle graphics);
   void kittyGraphicsGetPlacements(

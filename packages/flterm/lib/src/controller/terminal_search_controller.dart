@@ -23,7 +23,7 @@ import 'package:libghostty/libghostty.dart' hide Listenable, ValueGetter;
 /// search.search('error');
 /// search.next();
 /// ```
-abstract interface class TerminalSearchController implements Listenable {
+abstract interface class TerminalSearchController() implements Listenable {
   /// Whether flterm is still discovering matches for [query].
   ///
   /// False when [query] is null and after the search catches up with the
@@ -112,11 +112,11 @@ abstract interface class TerminalSearchController implements Listenable {
 }
 
 @internal
-final class TerminalSearchControllerImpl extends ChangeNotifier
-    implements TerminalSearchController {
-  final Terminal _terminal;
-  final Listenable _viewportChanges;
-  final ValueGetter<bool> _shouldRefreshTerminalChange;
+final class TerminalSearchControllerImpl(
+  final Terminal _terminal,
+  final Listenable _viewportChanges,
+  final ValueGetter<bool> _shouldRefreshTerminalChange,
+) extends ChangeNotifier implements TerminalSearchController {
   late final Search _search;
 
   Timer? _work;
@@ -125,11 +125,7 @@ final class TerminalSearchControllerImpl extends ChangeNotifier
   var _needsFeed = false;
   var _selecting = false;
 
-  TerminalSearchControllerImpl(
-    this._terminal,
-    this._viewportChanges,
-    this._shouldRefreshTerminalChange,
-  ) {
+  this {
     _search = Search(_terminal);
     _terminal.addListener(_handleTerminalChanged);
     _viewportChanges.addListener(_handleViewportChanged);

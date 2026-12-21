@@ -106,24 +106,33 @@ void main() {
 
       test('sprite codepoints reuse geometry across styles', () {
         for (final codepoint in spriteSamples) {
-          final plain =
-              atlas.addCodepoint(codepoint, bold: false, italic: false)
-                  as AtlasEntry;
-          final boldItalic =
-              atlas.addCodepoint(codepoint, bold: true, italic: true)
-                  as AtlasEntry;
+          final plain = atlas.addCodepoint(
+            codepoint,
+            bold: false,
+            italic: false,
+          ) as AtlasEntry;
+          final boldItalic = atlas.addCodepoint(
+            codepoint,
+            bold: true,
+            italic: true,
+          ) as AtlasEntry;
 
           expect(identical(plain, boldItalic), isTrue, reason: '$codepoint');
         }
       });
 
       test('span participates in sprite cache key', () {
-        final single =
-            atlas.addCodepoint(0xE0B0, bold: false, italic: false)
-                as AtlasEntry;
-        final doubleWidth =
-            atlas.addCodepoint(0xE0B0, bold: false, italic: false, span: 2)
-                as AtlasEntry;
+        final single = atlas.addCodepoint(
+          0xE0B0,
+          bold: false,
+          italic: false,
+        ) as AtlasEntry;
+        final doubleWidth = atlas.addCodepoint(
+          0xE0B0,
+          bold: false,
+          italic: false,
+          span: 2,
+        ) as AtlasEntry;
 
         expect(identical(single, doubleWidth), isFalse);
         expect(
@@ -136,9 +145,11 @@ void main() {
         final sizeBefore = atlas.cacheSize;
         expect(atlas.spriteImage, isNull);
 
-        final entry =
-            atlas.addCodepoint(0x2500, bold: false, italic: false)
-                as AtlasEntry;
+        final entry = atlas.addCodepoint(
+          0x2500,
+          bold: false,
+          italic: false,
+        ) as AtlasEntry;
         expect(entry.srcRight, greaterThan(entry.srcLeft));
         expect(atlas.cacheSize, sizeBefore + 1);
         expect(atlas.spriteImage, isNull);
@@ -176,9 +187,11 @@ void main() {
       });
 
       test('sprite and decoration entries expose their owning lane', () {
-        final sprite =
-            atlas.addCodepoint(0x2500, bold: false, italic: false)
-                as AtlasEntry;
+        final sprite = atlas.addCodepoint(
+          0x2500,
+          bold: false,
+          italic: false,
+        ) as AtlasEntry;
         final decoration =
             atlas.addDecoration(SgrUnderline.single) as AtlasEntry;
 
@@ -191,11 +204,10 @@ void main() {
         for (var code = 0x300; code < 0x310; code++) {
           entries.add(
             atlas.add((
-                  text: String.fromCharCode(code),
-                  bold: false,
-                  italic: false,
-                ))
-                as AtlasEntry,
+              text: String.fromCharCode(code),
+              bold: false,
+              italic: false,
+            )) as AtlasEntry,
           );
         }
 
@@ -218,11 +230,10 @@ void main() {
         for (var code = 0x400; code < 0x410; code++) {
           earlyEntries.add(
             atlas.add((
-                  text: String.fromCharCode(code),
-                  bold: false,
-                  italic: false,
-                ))
-                as AtlasEntry,
+              text: String.fromCharCode(code),
+              bold: false,
+              italic: false,
+            )) as AtlasEntry,
           );
         }
 

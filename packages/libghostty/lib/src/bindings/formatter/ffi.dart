@@ -10,12 +10,10 @@ import '../result_helpers.dart';
 import '../types.dart';
 import 'formatter.dart';
 
-final class FfiFormatterBindings implements FormatterBindings {
+final class FfiFormatterBindings() implements FormatterBindings {
   var _formatBuffer = calloc<Uint8>(4096);
   var _formatBufferCapacity = 4096;
   final _written = calloc<Size>();
-
-  FfiFormatterBindings();
 
   @override
   String formatterFormat(LibGhosttyHandle formatter) {

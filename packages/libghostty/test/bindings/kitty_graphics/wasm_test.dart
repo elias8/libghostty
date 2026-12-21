@@ -151,9 +151,10 @@ void main() {
     group('kittyGraphicsImage', () {
       test('Kitty image lookup returns nullable handles for absent images', () {
         final harness = FaultExports();
-        harness.object['ghostty_kitty_graphics_image'] =
-            ((JSNumber _, JSNumber id) => (id.toDartInt == 42 ? 128 : 0).toJS)
-                .toJS;
+        harness.object['ghostty_kitty_graphics_image'] = ((
+          JSNumber _,
+          JSNumber id,
+        ) => (id.toDartInt == 42 ? 128 : 0).toJS).toJS;
         final bindings = WasmKittyGraphicsBindings(harness.exports, layout);
 
         expect(bindings.kittyGraphicsImage(const .fromAddress(64), 99), isNull);

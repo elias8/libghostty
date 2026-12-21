@@ -210,11 +210,12 @@ void main() {
     }
 
     List<int> sgrCodes(List<Uint8List> events) {
-      return RegExp('\x1b\\[<(\\d+);').allMatches(decodeEvents(events)).map((
-        match,
-      ) {
-        return int.parse(match.group(1)!);
-      }).toList();
+      return RegExp('\x1b\\[<(\\d+);')
+          .allMatches(decodeEvents(events))
+          .map((match) {
+            return int.parse(match.group(1)!);
+          })
+          .toList();
     }
 
     List<({int x, int y})> sgrPositions(List<Uint8List> events) {

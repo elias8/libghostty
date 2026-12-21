@@ -10,7 +10,7 @@ import 'logical_line.dart';
 /// A URI change splits the range, matching how terminal cells carry OSC 8
 /// state independently from visible text.
 @internal
-final class Osc8LinkDetector {
+final class Osc8LinkDetector() {
   /// Returns OSC 8 runs from retained visible cells.
   ///
   /// Each logical line carries one URI entry per retained cell. Adjacent cells

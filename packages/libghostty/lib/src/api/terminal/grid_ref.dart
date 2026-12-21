@@ -29,13 +29,13 @@ final class GridRef {
   /// list.
   ///
   /// Throws [InvalidValueException] if the coordinates are out of range.
-  factory GridRef.at(
+  factory at(
     Terminal terminal,
     Position position, {
     PointTag pointTag = .active,
   }) => GridRef._(terminal, position, pointTag: pointTag);
 
-  GridRef._(Terminal terminal, Position position, {PointTag pointTag = .active})
+  new _(Terminal terminal, Position position, {PointTag pointTag = .active})
     : _terminal = terminal,
       _value = bindings.render.terminalGridRef(
         terminal._requireHandle(),
@@ -43,7 +43,7 @@ final class GridRef {
         position,
       );
 
-  const GridRef._fromValue(this._terminal, this._value);
+  const new _fromValue(this._terminal, this._value);
 
   /// The cell's full grapheme cluster as a string, or empty if the cell
   /// has no text.

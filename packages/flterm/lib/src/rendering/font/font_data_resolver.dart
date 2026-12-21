@@ -26,7 +26,7 @@ import 'font_data_resolver_io.dart'
 ///   final metrics = parseFontTableMetrics(bytes);
 /// }
 /// ```
-class FontDataResolver {
+class FontDataResolver._() {
   static final _cache = <String, Future<Uint8List?>>{};
 
   /// Weight-style suffixes excluded during filesystem font scanning.
@@ -45,8 +45,6 @@ class FontDataResolver {
     'black',
   };
 
-  FontDataResolver._();
-
   /// Clears the resolution cache.
   @visibleForTesting
   static void clearCache() => _cache.clear();
@@ -58,15 +56,13 @@ class FontDataResolver {
   static Future<Uint8List?> resolve(String fontFamily) {
     return _cache.putIfAbsent(fontFamily, () {
       late final Future<Uint8List?> resolution;
-      return resolution = _resolve(fontFamily).catchError((
-        Object error,
-        StackTrace stack,
-      ) {
-        if (identical(_cache[fontFamily], resolution)) {
-          unawaited(_cache.remove(fontFamily));
-        }
-        Error.throwWithStackTrace(error, stack);
-      });
+      return resolution = _resolve(fontFamily)
+          .catchError((Object error, StackTrace stack) {
+            if (identical(_cache[fontFamily], resolution)) {
+              unawaited(_cache.remove(fontFamily));
+            }
+            Error.throwWithStackTrace(error, stack);
+          });
     });
   }
 

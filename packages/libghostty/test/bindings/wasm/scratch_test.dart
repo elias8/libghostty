@@ -427,7 +427,7 @@ void main() {
   });
 }
 
-final class _TestScratchAllocator implements ScratchAllocator {
+final class _TestScratchAllocator() implements ScratchAllocator {
   final List<({int length, int alignment})> requests = [];
   final List<int> freedAddresses = [];
   final Set<int> activeAllocations = {};
@@ -438,7 +438,7 @@ final class _TestScratchAllocator implements ScratchAllocator {
   late int freeCalls;
   late int memoryGeneration;
 
-  _TestScratchAllocator() {
+  this {
     _nextAddress = 1000;
     allocations = 0;
     freeCalls = 0;
@@ -470,10 +470,8 @@ final class _TestScratchAllocator implements ScratchAllocator {
   }
 }
 
-final class _InvalidScratchAllocator implements ScratchAllocator {
-  late int freeCalls;
-
-  _InvalidScratchAllocator() : freeCalls = 0;
+final class _InvalidScratchAllocator() implements ScratchAllocator {
+  var freeCalls = 0;
 
   @override
   ScratchAllocation allocate({required int length, required int alignment}) =>
@@ -483,7 +481,7 @@ final class _InvalidScratchAllocator implements ScratchAllocator {
   void free(ScratchAllocation allocation) => freeCalls++;
 }
 
-final class _ReleaseMetadataScratchAllocator implements ScratchAllocator {
+final class _ReleaseMetadataScratchAllocator() implements ScratchAllocator {
   ({int address, int capacity})? freed;
 
   @override

@@ -20,7 +20,7 @@ import '../types/types.dart';
 /// // attrs: [SgrAttribute(tag: .bold), SgrAttribute(tag: .directColorFg, ...)]
 /// parser.dispose();
 /// ```
-final class SgrParser {
+final class SgrParser() {
   static final _finalizer = Finalizer(bindings.parser.sgrFree);
 
   final LibGhosttyHandle _handle;
@@ -30,7 +30,7 @@ final class SgrParser {
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails during
   /// construction.
-  SgrParser() : _handle = bindings.parser.sgrNew() {
+  this : _handle = bindings.parser.sgrNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

@@ -86,9 +86,8 @@ void main() {
     }
 
     ({int height, int width}) physicalSizeReport(List<Uint8List> output) {
-      final match = RegExp(
-        '\x1b\\[4;(\\d+);(\\d+)t',
-      ).firstMatch(decodeOutput(output))!;
+      final match = RegExp('\x1b\\[4;(\\d+);(\\d+)t')
+          .firstMatch(decodeOutput(output))!;
       return (
         height: int.parse(match.group(1)!),
         width: int.parse(match.group(2)!),
@@ -419,9 +418,8 @@ void main() {
         config: const TerminalConfig(cursorBlink: false),
       );
       addTearDown(kittyController.dispose);
-      final fontData = File(
-        'test/fixtures/fonts/JetBrainsMono-Regular.ttf',
-      ).readAsBytesSync();
+      final fontData = File('test/fixtures/fonts/JetBrainsMono-Regular.ttf')
+          .readAsBytesSync();
       const payload = '/wAA';
       kittyController.write(
         Uint8List.fromList(
@@ -462,9 +460,8 @@ void main() {
         MaterialApp(
           home: Builder(
             builder: (context) {
-              final overriddenMediaQuery = MediaQuery.of(
-                context,
-              ).copyWith(devicePixelRatio: 7);
+              final overriddenMediaQuery = MediaQuery.of(context)
+                  .copyWith(devicePixelRatio: 7);
               return Scaffold(
                 body: MediaQuery(
                   data: overriddenMediaQuery,
@@ -580,9 +577,8 @@ void main() {
     testWidgets('mode 1049 clears with the primary pen on each entry', (
       tester,
     ) async {
-      final font = File(
-        'test/fixtures/fonts/JetBrainsMono-Regular.ttf',
-      ).readAsBytesSync();
+      final font = File('test/fixtures/fonts/JetBrainsMono-Regular.ttf')
+          .readAsBytesSync();
       final boundaryKey = GlobalKey();
       TerminalViewGeometry? geometry;
       const untouched = [Position(row: 3, col: 7), Position(row: 2, col: 6)];
@@ -1826,9 +1822,8 @@ void main() {
         fontFamily: 'Missing Font',
         fontSize: 24,
       );
-      final fontData = File(
-        'test/fixtures/fonts/JetBrainsMono-Regular.ttf',
-      ).readAsBytesSync();
+      final fontData = File('test/fixtures/fonts/JetBrainsMono-Regular.ttf')
+          .readAsBytesSync();
       await tester.pumpWidget(wrapInApp(controller: controller, theme: theme));
       final initialMetrics = renderer(tester).metrics;
 

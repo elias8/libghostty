@@ -11,14 +11,13 @@ import 'paint_state.dart';
 /// Libghostty generations invalidate protocol content, while terminal geometry
 /// invalidates resolved placement rectangles. Unchanged inputs avoid placement
 /// iteration, image lookup, sorting, and image eviction.
-final class KittyPlacementCache {
-  final PaintState _state;
-  final KittyImageCache _images;
+final class KittyPlacementCache({
+  required final PaintState _state,
+  required final KittyImageCache _images,
+}) {
   final Set<int> _liveImageIds = {};
   final List<KittyPlacementSnapshot> _snapshots = [];
   _SnapshotKey? _key;
-
-  KittyPlacementCache({required this._state, required this._images});
 
   /// Placement snapshots ordered by signed z-index, then image ID.
   Iterable<KittyPlacementSnapshot> get snapshots => _snapshots;
@@ -165,53 +164,35 @@ final class KittyPlacementCache {
 ///
 /// The snapshot remains valid when subsequent terminal mutations invalidate
 /// libghostty's borrowed placement handles.
-final class KittyPlacementSnapshot {
-  final int imageId;
+final class const KittyPlacementSnapshot({
+  required final int imageId,
 
   /// Image generation this geometry was resolved against.
   ///
   /// The painter only draws a decoded image with the same generation, keeping
   /// replacement geometry from being paired with stale pixels.
-  final int imageGeneration;
+  final int imageGeneration = 0,
 
   /// Destination rectangle in the same logical-pixel space as cells.
-  final Rect dst;
+  required final Rect dst,
 
   /// Source rectangle in the image's own pixel space.
-  final Rect src;
+  required final Rect src,
 
   /// Signed z-index from the Kitty graphics protocol.
-  final int z;
-
-  const KittyPlacementSnapshot({
-    required this.imageId,
-    this.imageGeneration = 0,
-    required this.dst,
-    required this.src,
-    required this.z,
-  });
-}
+  required final int z,
+});
 
 @immutable
-final class _SnapshotKey {
-  final int generation;
-  final double cellWidth;
-  final double cellHeight;
-  final double devicePixelRatio;
-  final int viewportOffset;
-  final int rows;
-  final int cols;
-
-  const _SnapshotKey({
-    required this.generation,
-    required this.cellWidth,
-    required this.cellHeight,
-    required this.devicePixelRatio,
-    required this.viewportOffset,
-    required this.rows,
-    required this.cols,
-  });
-
+final class const _SnapshotKey({
+  required final int generation,
+  required final double cellWidth,
+  required final double cellHeight,
+  required final double devicePixelRatio,
+  required final int viewportOffset,
+  required final int rows,
+  required final int cols,
+}) {
   @override
   int get hashCode => Object.hash(
     generation,

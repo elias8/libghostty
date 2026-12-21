@@ -8,7 +8,7 @@ import 'package:flutter/foundation.dart' show internal;
 /// We keep these patterns close to Ghostty's URL and path matching behavior
 /// where that behavior maps cleanly to Dart regular expressions.
 @internal
-abstract final class TextLinkPatterns {
+abstract final class TextLinkPatterns() {
   /// Maximum logical-line length scanned by built-in and custom regex rules.
   static const maxLineLength = 8192;
 

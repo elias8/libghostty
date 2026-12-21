@@ -5,8 +5,10 @@ part of 'terminal_view.dart';
 /// The builder is laid out over [TerminalViewGeometry.surfaceBounds] and
 /// receives geometry in that local coordinate system. The application owns
 /// the returned widget's layout, hit testing, semantics, and visual design.
-typedef TerminalOverlayBuilder =
-    Widget Function(BuildContext context, TerminalViewGeometry geometry);
+typedef TerminalOverlayBuilder = Widget Function(
+  BuildContext context,
+  TerminalViewGeometry geometry,
+);
 
 /// Converts terminal cells and selections to [TerminalView] coordinates.
 ///
@@ -22,34 +24,21 @@ typedef TerminalOverlayBuilder =
 ///     : geometry.selectionRects(match);
 /// ```
 @immutable
-final class TerminalViewGeometry {
+final class const TerminalViewGeometry._({
   /// Bounds of the complete terminal view in overlay coordinates.
-  final Rect surfaceBounds;
+  required final Rect surfaceBounds,
 
   /// Bounds occupied by whole terminal cells in overlay coordinates.
   ///
   /// This excludes terminal padding and any remaining space smaller than a
   /// complete cell.
-  final Rect gridBounds;
-
-  final CellMetrics _metrics;
-  final int _cols;
-  final int _rows;
-  final int _viewportOffset;
-
-  TerminalViewGeometry._({
-    required Size surfaceSize,
-    required EdgeInsets padding,
-    required this._metrics,
-    required this._cols,
-    required this._rows,
-    required this._viewportOffset,
-  }) : surfaceBounds = Offset.zero & surfaceSize,
-       gridBounds =
-           padding.topLeft &
-           Size(_cols * _metrics.cellWidth, _rows * _metrics.cellHeight);
-
-  factory TerminalViewGeometry._fromConstraints({
+  required final Rect gridBounds,
+  required final CellMetrics _metrics,
+  required final int _cols,
+  required final int _rows,
+  required final int _viewportOffset,
+}) {
+  factory _fromConstraints({
     required EdgeInsets padding,
     required int viewportOffset,
     required CellMetrics metrics,
@@ -64,8 +53,10 @@ final class TerminalViewGeometry {
         ? metrics.gridSize(gridWidth, gridHeight)
         : (committed.cols, committed.rows);
     return TerminalViewGeometry._(
-      surfaceSize: Size(width, height),
-      padding: padding,
+      surfaceBounds: Offset.zero & Size(width, height),
+      gridBounds:
+          padding.topLeft &
+          Size(cols * metrics.cellWidth, rows * metrics.cellHeight),
       metrics: metrics,
       cols: cols,
       rows: rows,

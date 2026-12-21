@@ -6,7 +6,7 @@ import 'package:flutter/widgets.dart';
 
 final selectionCupertinoHandleControls = _SelectionCupertinoHandleControls();
 
-final class _SelectionCupertinoHandleControls
+final class _SelectionCupertinoHandleControls()
     extends CupertinoTextSelectionControls {
   static const _ballRadius = 8.0;
   static const _caretWidth = 2.0;
@@ -48,15 +48,10 @@ final class _SelectionCupertinoHandleControls
       Size(2 * _ballRadius, textLineHeight + 2 * _ballRadius - _overlap);
 }
 
-final class _SelectionCupertinoHandlePainter extends CustomPainter {
-  final Color color;
-  final TextSelectionHandleType type;
-
-  const _SelectionCupertinoHandlePainter({
-    required this.color,
-    required this.type,
-  });
-
+final class const _SelectionCupertinoHandlePainter({
+  required final Color color,
+  required final TextSelectionHandleType type,
+}) extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;

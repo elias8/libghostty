@@ -21,64 +21,56 @@ import 'package:meta/meta.dart';
 /// final rect = metrics.cellRect(const Position(row: 3, col: 10), .zero);
 /// ```
 @immutable
-final class CellMetrics {
+final class const CellMetrics({
   /// Width of one character cell in logical pixels.
-  final double cellWidth;
+  required final double cellWidth,
 
   /// Height of one character cell in logical pixels.
   ///
   /// Equal to the full typographic line height snapped to the device pixel
   /// grid. All backgrounds, cursors, selections, and decorations use this
   /// height.
-  final double cellHeight;
+  required final double cellHeight,
 
   /// Distance from the top of the cell to the alphabetic baseline.
   ///
   /// Used by text painters to vertically position glyphs within the cell.
-  final double baseline;
+  required final double baseline,
 
   /// Distance from the top of the cell to the top of the underline.
   ///
   /// Derived from the font's underline position metric (from the `post`
   /// table), converted to a top-of-cell coordinate. Falls back to one
   /// underline thickness below the baseline.
-  final double underlinePosition;
+  final double underlinePosition = 0,
 
   /// Thickness of underline and overline decorations in logical pixels.
   ///
   /// Derived from the font's underline thickness metric, with a minimum
   /// of 1 pixel. Also used for overline thickness.
-  final double underlineThickness;
+  final double underlineThickness = 1,
 
   /// Distance from the top of the cell to the top of the strikethrough.
   ///
   /// Derived from the font's strikethrough position metric (from the
   /// `OS/2` table), or estimated as centered on the ex-height.
-  final double strikethroughPosition;
+  final double strikethroughPosition = 0,
 
   /// Thickness of the strikethrough decoration in logical pixels.
   ///
   /// Derived from the font's strikethrough size metric, with a minimum
   /// of 1 pixel. Falls back to the underline thickness.
-  final double strikethroughThickness;
+  final double strikethroughThickness = 1,
 
   /// Distance from the top of the cell to the top of the overline.
   ///
   /// Always 0 (top of cell).
-  final double overlinePosition;
-
-  const CellMetrics({
-    required this.cellWidth,
-    required this.cellHeight,
-    required this.baseline,
-    this.underlinePosition = 0,
-    this.underlineThickness = 1,
-    this.strikethroughPosition = 0,
-    this.strikethroughThickness = 1,
-    this.overlinePosition = 0,
-  }) : assert(cellWidth >= 0, 'cellWidth must be non-negative'),
-       assert(cellHeight >= 0, 'cellHeight must be non-negative'),
-       assert(baseline >= 0, 'baseline must be non-negative');
+  final double overlinePosition = 0,
+}) {
+  this
+    : assert(cellWidth >= 0, 'cellWidth must be non-negative'),
+      assert(cellHeight >= 0, 'cellHeight must be non-negative'),
+      assert(baseline >= 0, 'baseline must be non-negative');
 
   @override
   int get hashCode => Object.hash(

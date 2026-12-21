@@ -5,7 +5,7 @@ import 'package:libghostty/libghostty.dart';
 ///
 /// Controls whether new output or user input causes the terminal to jump
 /// to the latest content. Set via [TerminalConfig.scrollToBottom].
-enum ScrollToBottom {
+enum ScrollToBottom() {
   /// Scroll to bottom when the user presses a key.
   onKeystroke,
 
@@ -44,7 +44,151 @@ enum ScrollToBottom {
 /// );
 /// ```
 @immutable
-class TerminalConfig {
+class const TerminalConfig({
+  /// Initial terminal width in cells.
+  ///
+  /// Must be positive. Replacing [TerminalController.config] does not resize an
+  /// existing terminal; [TerminalView] supplies its measured live dimensions.
+  final int cols = 80,
+
+  /// Initial terminal height in cells.
+  ///
+  /// Must be positive. Replacing [TerminalController.config] does not resize an
+  /// existing terminal; [TerminalView] supplies its measured live dimensions.
+  final int rows = 24,
+
+  /// Maximum number of unfinished VT or UTF-8 bytes retained for snapshots.
+  ///
+  /// Defaults to zero, which disables continuation tracking. Valid values range
+  /// from zero through `0xffffffff` for consistent native and WebAssembly
+  /// behavior. Set a positive limit before writing input that may be unfinished
+  /// when [TerminalController.snapshot] is called.
+  final int continuationMaxBytes = 0,
+
+  /// Cursor blink policy.
+  ///
+  /// Three-state to separate user preference from program control:
+  /// - `null`: blink by default, respect DEC mode 12 from programs.
+  /// - `true`: always blink, ignore DEC mode 12 (DECSCUSR still respected).
+  /// - `false`: never blink, ignore DEC mode 12 (DECSCUSR still respected).
+  final bool? cursorBlink,
+
+  /// Whether Glyph Protocol APC handling is enabled.
+  ///
+  /// Defaults to false. Enable to parse Glyph Protocol image payloads in
+  /// addition to Kitty graphics.
+  final bool glyphProtocol = false,
+
+  /// Whether the terminal answers DECRQCRA checksum requests.
+  ///
+  /// Defaults to false because checksum requests can reveal terminal screen
+  /// contents. While disabled, XTCHECKSUM requests cannot change the
+  /// calculation.
+  final bool xtChecksumReport = false,
+
+  /// DECRQCRA checksum calculation flags and the default restored by RIS.
+  ///
+  /// Defaults to 0, which uses the DEC calculation. Values range from 0 to
+  /// 31. Combine these bit flags to change the calculation:
+  ///
+  /// - `1`: do not negate the result.
+  /// - `2`: do not add each cell's video attributes.
+  /// - `4`: do not omit blank cells.
+  /// - `8`: count cells never written to as spaces.
+  /// - `16`: use full codepoints instead of DEC 8-bit values.
+  ///
+  /// A running program can change the current calculation with XTCHECKSUM
+  /// when [xtChecksumReport] is enabled. Applying a configuration or performing
+  /// a RIS reset restores the configured calculation. Set
+  /// `xtChecksumExtension: 0` in [copyWith] to restore the DEC calculation.
+  final int xtChecksumExtension = 0,
+
+  /// Maximum bytes buffered for APC payloads.
+  ///
+  /// Caps incoming APC control-string payloads before they are parsed.
+  /// Defaults to 65 MiB. Set to 0 to reject APC payload data.
+  final int apcBufferLimit = defaultApcBufferLimit,
+
+  /// Maximum bytes captured from an unsupported terminal string sequence.
+  ///
+  /// Defaults to zero, which disables capture. Positive values enable bounded
+  /// capture for [TerminalController.onUnknownSequence]. Values range from
+  /// zero through `0xffffffff` for consistent native and WebAssembly behavior.
+  final int unknownSequenceMaxBytes = 0,
+
+  /// Maximum decoded bytes accepted in one Kitty clipboard write.
+  ///
+  /// Defaults to libghostty's 64 MiB limit. Set to null to restore that
+  /// default.
+  final int? clipboardWriteMaxBytes,
+
+  /// Response string sent when the terminal receives an ENQ character (0x05).
+  ///
+  /// Most terminals respond with an empty string. Set to a non-empty value
+  /// for legacy systems that probe for terminal identity via ENQ.
+  final String enquiryResponse = '',
+
+  /// Terminal modes applied on init and primary screen restore.
+  ///
+  /// Every map entry is written; omitting a mode does not reset its live value.
+  /// Programs can change modes at runtime via escape sequences. Use
+  /// [TerminalController.modeGet] and [TerminalController.modeSet] to
+  /// query or override the live state.
+  ///
+  /// Treat the supplied map as immutable. To change configured modes, supply
+  /// a new map in a replacement configuration.
+  final Map<TerminalMode, bool> modes = defaultModes,
+
+  /// Initial cursor shape. Terminal programs can override via DECSCUSR.
+  final CursorStyle cursorStyle = .block,
+
+  /// Maximum scrollback buffer size in bytes.
+  ///
+  /// Defaults to 10,000 bytes. Set to null for no limit, or 0 to disable
+  /// scrollback and erase retained history. The limit is approximate because
+  /// libghostty allocates and prunes complete pages. When this and
+  /// [scrollbackMaxLines] are set, the oldest eligible pages are discarded
+  /// when either limit is reached. Lowering the value can prune immediately.
+  final int? scrollbackMaxBytes = 10_000,
+
+  /// Maximum number of physical scrollback rows.
+  ///
+  /// Defaults to no limit. The limit is approximate because libghostty
+  /// allocates and prunes complete pages, so the retained count is generally
+  /// somewhat higher. When this and [scrollbackMaxBytes] are set, the oldest
+  /// eligible pages are discarded when either limit is reached. Lowering the
+  /// value can prune immediately.
+  final int? scrollbackMaxLines,
+
+  /// Whether a resize can pull rows from scrollback into the active grid.
+  ///
+  /// Defaults to true, matching libghostty. Set false when the PTY backend
+  /// maintains its own screen buffer without scrollback.
+  final bool resizePullScrollback = true,
+
+  /// Maximum bytes of Kitty graphics image storage.
+  ///
+  /// Caps the in-memory footprint of images transmitted via the Kitty
+  /// graphics protocol. Defaults to 64 MiB. Set to 0 to reject every
+  /// image payload and delete stored Kitty images and placements.
+  final int kittyImageStorageLimit = 64 * 1024 * 1024,
+
+  /// Whether typing clears the current selection.
+  ///
+  /// When true, any keystroke that produces terminal input dismisses the
+  /// active selection. Modifier-only keypresses do not clear.
+  final bool selectionClearOnTyping = true,
+
+  /// When to auto-scroll the viewport to the bottom.
+  final ScrollToBottom scrollToBottom = .onKeystroke,
+
+  /// Device attributes response for DA1/DA2/DA3 queries.
+  ///
+  /// Controls what the terminal reports when a program sends a device
+  /// attributes request.
+  final DeviceAttributesResponse deviceAttributes =
+      const DeviceAttributesResponse(),
+}) {
   /// Default terminal modes.
   ///
   /// Includes grapheme cluster mode for proper multi-codepoint character
@@ -75,209 +219,46 @@ class TerminalConfig {
   /// Default APC payload buffer limit.
   static const defaultApcBufferLimit = 65 * 1024 * 1024;
 
-  /// Initial terminal width in cells.
-  ///
-  /// Must be positive. Replacing [TerminalController.config] does not resize an
-  /// existing terminal; [TerminalView] supplies its measured live dimensions.
-  final int cols;
-
-  /// Initial terminal height in cells.
-  ///
-  /// Must be positive. Replacing [TerminalController.config] does not resize an
-  /// existing terminal; [TerminalView] supplies its measured live dimensions.
-  final int rows;
-
-  /// Maximum number of unfinished VT or UTF-8 bytes retained for snapshots.
-  ///
-  /// Defaults to zero, which disables continuation tracking. Valid values range
-  /// from zero through `0xffffffff` for consistent native and WebAssembly
-  /// behavior. Set a positive limit before writing input that may be unfinished
-  /// when [TerminalController.snapshot] is called.
-  final int continuationMaxBytes;
-
-  /// Maximum scrollback buffer size in bytes.
-  ///
-  /// Defaults to 10,000 bytes. Set to null for no limit, or 0 to disable
-  /// scrollback and erase retained history. The limit is approximate because
-  /// libghostty allocates and prunes complete pages. When this and
-  /// [scrollbackMaxLines] are set, the oldest eligible pages are discarded
-  /// when either limit is reached. Lowering the value can prune immediately.
-  final int? scrollbackMaxBytes;
-
-  /// Maximum number of physical scrollback rows.
-  ///
-  /// Defaults to no limit. The limit is approximate because libghostty
-  /// allocates and prunes complete pages, so the retained count is generally
-  /// somewhat higher. When this and [scrollbackMaxBytes] are set, the oldest
-  /// eligible pages are discarded when either limit is reached. Lowering the
-  /// value can prune immediately.
-  final int? scrollbackMaxLines;
-
-  /// Whether a resize can pull rows from scrollback into the active grid.
-  ///
-  /// Defaults to true, matching libghostty. Set false when the PTY backend
-  /// maintains its own screen buffer without scrollback.
-  final bool resizePullScrollback;
-
-  /// Maximum bytes of Kitty graphics image storage.
-  ///
-  /// Caps the in-memory footprint of images transmitted via the Kitty
-  /// graphics protocol. Defaults to 64 MiB. Set to 0 to reject every
-  /// image payload and delete stored Kitty images and placements.
-  final int kittyImageStorageLimit;
-
-  /// Maximum bytes buffered for APC payloads.
-  ///
-  /// Caps incoming APC control-string payloads before they are parsed.
-  /// Defaults to 65 MiB. Set to 0 to reject APC payload data.
-  final int apcBufferLimit;
-
-  /// Maximum bytes captured from an unsupported terminal string sequence.
-  ///
-  /// Defaults to zero, which disables capture. Positive values enable bounded
-  /// capture for [TerminalController.onUnknownSequence]. Values range from
-  /// zero through `0xffffffff` for consistent native and WebAssembly behavior.
-  final int unknownSequenceMaxBytes;
-
-  /// Maximum decoded bytes accepted in one Kitty clipboard write.
-  ///
-  /// Defaults to libghostty's 64 MiB limit. Set to null to restore that
-  /// default.
-  final int? clipboardWriteMaxBytes;
-
-  /// Whether Glyph Protocol APC handling is enabled.
-  ///
-  /// Defaults to false. Enable to parse Glyph Protocol image payloads in
-  /// addition to Kitty graphics.
-  final bool glyphProtocol;
-
-  /// Whether the terminal answers DECRQCRA checksum requests.
-  ///
-  /// Defaults to false because checksum requests can reveal terminal screen
-  /// contents. While disabled, XTCHECKSUM requests cannot change the
-  /// calculation.
-  final bool xtChecksumReport;
-
-  /// DECRQCRA checksum calculation flags and the default restored by RIS.
-  ///
-  /// Defaults to 0, which uses the DEC calculation. Values range from 0 to
-  /// 31. Combine these bit flags to change the calculation:
-  ///
-  /// - `1`: do not negate the result.
-  /// - `2`: do not add each cell's video attributes.
-  /// - `4`: do not omit blank cells.
-  /// - `8`: count cells never written to as spaces.
-  /// - `16`: use full codepoints instead of DEC 8-bit values.
-  ///
-  /// A running program can change the current calculation with XTCHECKSUM
-  /// when [xtChecksumReport] is enabled. Applying a configuration or performing
-  /// a RIS reset restores the configured calculation. Set
-  /// `xtChecksumExtension: 0` in [copyWith] to restore the DEC calculation.
-  final int xtChecksumExtension;
-
-  /// Initial cursor shape. Terminal programs can override via DECSCUSR.
-  final CursorStyle cursorStyle;
-
-  /// Cursor blink policy.
-  ///
-  /// Three-state to separate user preference from program control:
-  /// - `null`: blink by default, respect DEC mode 12 from programs.
-  /// - `true`: always blink, ignore DEC mode 12 (DECSCUSR still respected).
-  /// - `false`: never blink, ignore DEC mode 12 (DECSCUSR still respected).
-  final bool? cursorBlink;
-
-  /// Terminal modes applied on init and primary screen restore.
-  ///
-  /// Every map entry is written; omitting a mode does not reset its live value.
-  /// Programs can change modes at runtime via escape sequences. Use
-  /// [TerminalController.modeGet] and [TerminalController.modeSet] to
-  /// query or override the live state.
-  ///
-  /// Treat the supplied map as immutable. To change configured modes, supply
-  /// a new map in a replacement configuration.
-  final Map<TerminalMode, bool> modes;
-
-  /// When to auto-scroll the viewport to the bottom.
-  final ScrollToBottom scrollToBottom;
-
-  /// Whether typing clears the current selection.
-  ///
-  /// When true, any keystroke that produces terminal input dismisses the
-  /// active selection. Modifier-only keypresses do not clear.
-  final bool selectionClearOnTyping;
-
-  /// Response string sent when the terminal receives an ENQ character (0x05).
-  ///
-  /// Most terminals respond with an empty string. Set to a non-empty value
-  /// for legacy systems that probe for terminal identity via ENQ.
-  final String enquiryResponse;
-
-  /// Device attributes response for DA1/DA2/DA3 queries.
-  ///
-  /// Controls what the terminal reports when a program sends a device
-  /// attributes request.
-  final DeviceAttributesResponse deviceAttributes;
-
-  const TerminalConfig({
-    this.cols = 80,
-    this.rows = 24,
-    this.continuationMaxBytes = 0,
-    this.cursorBlink,
-    this.glyphProtocol = false,
-    this.xtChecksumReport = false,
-    this.xtChecksumExtension = 0,
-    this.apcBufferLimit = defaultApcBufferLimit,
-    this.unknownSequenceMaxBytes = 0,
-    this.clipboardWriteMaxBytes,
-    this.enquiryResponse = '',
-    this.modes = defaultModes,
-    this.cursorStyle = .block,
-    this.scrollbackMaxBytes = 10_000,
-    this.scrollbackMaxLines,
-    this.resizePullScrollback = true,
-    this.kittyImageStorageLimit = 64 * 1024 * 1024,
-    this.selectionClearOnTyping = true,
-    this.scrollToBottom = .onKeystroke,
-    this.deviceAttributes = const DeviceAttributesResponse(),
-  }) : assert(cols > 0, 'cols must be positive'),
-       assert(rows > 0, 'rows must be positive'),
-       assert(
-         continuationMaxBytes >= 0,
-         'continuationMaxBytes must be non-negative',
-       ),
-       assert(
-         continuationMaxBytes <= 0xffffffff,
-         'continuationMaxBytes must fit an unsigned 32-bit integer',
-       ),
-       assert(
-         xtChecksumExtension >= 0 && xtChecksumExtension <= 31,
-         'xtChecksumExtension must be between 0 and 31',
-       ),
-       assert(
-         scrollbackMaxBytes == null || scrollbackMaxBytes >= 0,
-         'scrollbackMaxBytes must be non-negative',
-       ),
-       assert(
-         scrollbackMaxLines == null || scrollbackMaxLines >= 0,
-         'scrollbackMaxLines must be non-negative',
-       ),
-       assert(
-         kittyImageStorageLimit >= 0,
-         'kittyImageStorageLimit must be non-negative',
-       ),
-       assert(apcBufferLimit >= 0, 'apcBufferLimit must be non-negative'),
-       assert(
-         unknownSequenceMaxBytes >= 0,
-         'unknownSequenceMaxBytes must be non-negative',
-       ),
-       assert(
-         unknownSequenceMaxBytes <= 0xffffffff,
-         'unknownSequenceMaxBytes must fit an unsigned 32-bit integer',
-       ),
-       assert(
-         clipboardWriteMaxBytes == null || clipboardWriteMaxBytes >= 0,
-         'clipboardWriteMaxBytes must be non-negative',
-       );
+  this
+    : assert(cols > 0, 'cols must be positive'),
+      assert(rows > 0, 'rows must be positive'),
+      assert(
+        continuationMaxBytes >= 0,
+        'continuationMaxBytes must be non-negative',
+      ),
+      assert(
+        continuationMaxBytes <= 0xffffffff,
+        'continuationMaxBytes must fit an unsigned 32-bit integer',
+      ),
+      assert(
+        xtChecksumExtension >= 0 && xtChecksumExtension <= 31,
+        'xtChecksumExtension must be between 0 and 31',
+      ),
+      assert(
+        scrollbackMaxBytes == null || scrollbackMaxBytes >= 0,
+        'scrollbackMaxBytes must be non-negative',
+      ),
+      assert(
+        scrollbackMaxLines == null || scrollbackMaxLines >= 0,
+        'scrollbackMaxLines must be non-negative',
+      ),
+      assert(
+        kittyImageStorageLimit >= 0,
+        'kittyImageStorageLimit must be non-negative',
+      ),
+      assert(apcBufferLimit >= 0, 'apcBufferLimit must be non-negative'),
+      assert(
+        unknownSequenceMaxBytes >= 0,
+        'unknownSequenceMaxBytes must be non-negative',
+      ),
+      assert(
+        unknownSequenceMaxBytes <= 0xffffffff,
+        'unknownSequenceMaxBytes must fit an unsigned 32-bit integer',
+      ),
+      assert(
+        clipboardWriteMaxBytes == null || clipboardWriteMaxBytes >= 0,
+        'clipboardWriteMaxBytes must be non-negative',
+      );
 
   @override
   int get hashCode => Object.hash(

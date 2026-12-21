@@ -1,14 +1,15 @@
 /// Aggregate admission accounting for one compatible atlas configuration.
 ///
 /// Image bytes describe projected RGBA payload, not native heap residency.
-final class AtlasBudget {
+final class AtlasBudget({
+  final int maxImageBytes = defaultImageBytes,
+  final int maxIndexEntries = defaultIndexEntries,
+  final int maxKeyBytes = defaultKeyBytes,
+}) {
   static const defaultImageBytes = 4 * 1024 * 1024;
   static const defaultIndexEntries = 4096;
   static const defaultKeyBytes = 256 * 1024;
 
-  final int maxImageBytes;
-  final int maxIndexEntries;
-  final int maxKeyBytes;
   var _imageBytes = 0;
   var _indexEntries = 0;
   var _keyBytes = 0;
@@ -30,12 +31,6 @@ final class AtlasBudget {
     _indexEntries = 0;
     _keyBytes = 0;
   }
-
-  AtlasBudget({
-    this.maxImageBytes = defaultImageBytes,
-    this.maxIndexEntries = defaultIndexEntries,
-    this.maxKeyBytes = defaultKeyBytes,
-  });
 
   bool canIndex(int entries, int bytes) =>
       indexEntries + entries <= maxIndexEntries &&

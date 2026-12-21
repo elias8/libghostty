@@ -192,10 +192,11 @@ void _validateDisjoint(Iterable<_PackedBit> bits, String context) {
 /// Parsed once from [ghostty_type_json] at initialization. All fields
 /// are final ints resolved from the JSON, so method calls use direct
 /// field access with no map lookups.
-final class Layouts {
-  final int maxAlignment;
-  final PackedCellLayout cellLayout;
-
+final class Layouts._(
+  Map<String, dynamic> types,
+  final int maxAlignment,
+  final PackedCellLayout cellLayout,
+) {
   // GhosttyCellsView
   late final int cellsViewSize;
   late final int cellsViewPtr;
@@ -521,7 +522,7 @@ final class Layouts {
   late final int terminalSemanticPromptCommand;
   late final int terminalSemanticPromptError;
 
-  factory Layouts.fromJson(String source) {
+  factory fromJson(String source) {
     final root = _decodeLayoutJson(source);
     _checkKeys(root, const {
       'schema',
@@ -580,7 +581,7 @@ final class Layouts {
     return Layouts._(types, maxAlignment, cellLayout);
   }
 
-  Layouts._(Map<String, dynamic> types, this.maxAlignment, this.cellLayout) {
+  this {
     var struct = _Struct(types, 'GhosttyCellsView');
     cellsViewSize = struct.size;
     cellsViewPtr = struct['ptr'];
@@ -932,22 +933,22 @@ final class Layouts {
 /// Packed cell metadata decoded from the artifact's ABI manifest.
 ///
 /// Bit positions are read from [ghostty_type_json].
-final class PackedCellLayout {
-  final int size;
-  final String underlying;
-  final _PackedBit _contentTag;
-  final _PackedBit _contentRgbR;
-  final _PackedBit _contentRgbG;
-  final _PackedBit _contentRgbB;
-  final _PackedBit _styleId;
-  final _PackedBit _wide;
-  final _PackedBit _protected;
-  final _PackedBit _hyperlink;
-  final _PackedBit _semanticContent;
-  final _PackedBit _codepoint;
-  final _PackedBit _codepointGrapheme;
-
-  factory PackedCellLayout.fromTypes(Map<String, dynamic> types) {
+final class PackedCellLayout._({
+  required final int size,
+  required final String underlying,
+  required final _PackedBit _contentTag,
+  required final _PackedBit _contentRgbR,
+  required final _PackedBit _contentRgbG,
+  required final _PackedBit _contentRgbB,
+  required final _PackedBit _styleId,
+  required final _PackedBit _wide,
+  required final _PackedBit _protected,
+  required final _PackedBit _hyperlink,
+  required final _PackedBit _semanticContent,
+  required final _PackedBit _codepoint,
+  required final _PackedBit _codepointGrapheme,
+}) {
+  factory fromTypes(Map<String, dynamic> types) {
     final descriptor = _packedDescriptor(types, 'GhosttyCell');
     final cellSize = _positiveInt(descriptor, 'size');
     final underlying = _requiredString(descriptor, 'underlying');
@@ -1056,32 +1057,6 @@ final class PackedCellLayout {
     );
   }
 
-  PackedCellLayout._({
-    required this.size,
-    required this.underlying,
-    required _PackedBit contentTag,
-    required _PackedBit contentRgbR,
-    required _PackedBit contentRgbG,
-    required _PackedBit contentRgbB,
-    required _PackedBit styleId,
-    required _PackedBit wide,
-    required _PackedBit protected,
-    required _PackedBit hyperlink,
-    required _PackedBit semanticContent,
-    required _PackedBit codepoint,
-    required _PackedBit codepointGrapheme,
-  }) : _contentTag = contentTag,
-       _contentRgbR = contentRgbR,
-       _contentRgbG = contentRgbG,
-       _contentRgbB = contentRgbB,
-       _styleId = styleId,
-       _wide = wide,
-       _protected = protected,
-       _hyperlink = hyperlink,
-       _semanticContent = semanticContent,
-       _codepoint = codepoint,
-       _codepointGrapheme = codepointGrapheme;
-
   /// Decodes one manifest-described cell into reusable storage.
   ///
   /// [target] is overwritten and returned. The packed value is borrowed from
@@ -1151,26 +1126,23 @@ final class PackedCellLayout {
   }
 }
 
-final class _PackedArm {
-  final int width;
-  final Map<String, _PackedBit> bits;
-
-  const _PackedArm({required this.width, required this.bits});
-}
+final class const _PackedArm({
+  required final int width,
+  required final Map<String, _PackedBit> bits,
+});
 
 typedef _PackedBit = packed_bits.PackedBit;
 
 /// Typed accessor for a single struct's layout from the JSON.
-final class _Struct {
-  final int size;
-  final Map<String, dynamic> _fields;
+final class _Struct._fromDescriptor(
+  Map<String, dynamic> descriptor,
+  String name,
+) {
+  final int size = _requireStruct(descriptor, name);
+  final Map<String, dynamic> _fields = _requiredMap(descriptor, 'fields');
 
-  _Struct(Map<String, dynamic> types, String name)
+  new(Map<String, dynamic> types, String name)
     : this._fromDescriptor(_descriptor(types, name), name);
-
-  _Struct._fromDescriptor(Map<String, dynamic> descriptor, String name)
-    : size = _requireStruct(descriptor, name),
-      _fields = _requiredMap(descriptor, 'fields');
 
   int operator [](String field) =>
       _requiredNonNegativeInt(_requiredMap(_fields, field), 'offset', field);

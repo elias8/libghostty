@@ -17,15 +17,9 @@ import '../paint_state.dart';
 /// composite twice against that backdrop. Per-cell explicit background
 /// rects still render on top, with alpha scaled by the frame builder when
 /// [PaintState.backgroundOpacityCells] is true.
-class BackgroundPainter {
-  final Paint _fillPaint;
-  final Paint _vertexPaint;
-  final SpriteBuffer _sprites;
-  final PaintState _state;
-
-  BackgroundPainter(this._state, this._sprites)
-    : _fillPaint = Paint(),
-      _vertexPaint = Paint();
+class BackgroundPainter(final PaintState _state, final SpriteBuffer _sprites) {
+  final _fillPaint = Paint();
+  final _vertexPaint = Paint();
 
   void paint(Canvas canvas) {
     if (_state.theme.backgroundOpacity >= 1.0) {

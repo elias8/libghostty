@@ -1,35 +1,30 @@
 import 'dart:ui';
 
-enum AtlasEntryLane { text, emoji, sprite, decoration }
+enum AtlasEntryLane() {
+  text,
+  emoji,
+  sprite,
+  decoration,
+}
 
 /// Resolved ink: atlas entries are borrowed; direct glyphs transfer ownership.
-sealed class Glyph {
-  const Glyph();
+sealed class const Glyph() {
   AtlasEntryLane get lane;
   double get bearingX;
   double get bearingY;
 }
 
 /// Row- or cursor-owned ink for a glyph that was not admitted to an atlas.
-final class DirectGlyph extends Glyph {
-  final Picture _picture;
-  final Rect _source;
-  @override
-  final AtlasEntryLane lane;
-  @override
-  final double bearingX;
-  @override
-  final double bearingY;
+final class DirectGlyph(
+  final Picture _picture,
+  Size extent,
+  @override final AtlasEntryLane lane,
+  @override final double bearingX,
+  @override final double bearingY,
+) extends Glyph {
+  final Rect _source = Offset.zero & extent;
   final _tintPaint = Paint();
   var _tintArgb = 0xFFFFFFFF;
-
-  DirectGlyph(
-    this._picture,
-    Size extent,
-    this.lane,
-    this.bearingX,
-    this.bearingY,
-  ) : _source = Offset.zero & extent;
 
   void configureTint(int? argb) {
     _tintArgb = argb ?? 0xFFFFFFFF;
@@ -84,44 +79,31 @@ final class DirectGlyph extends Glyph {
 /// Coordinates are in physical pixels (logical pixels * device pixel ratio).
 /// The source rectangle ([srcLeft], [srcTop], [srcRight], [srcBottom]) maps
 /// directly to the [Canvas.drawRawAtlas] source rect parameter.
-final class AtlasEntry extends Glyph {
+final class const AtlasEntry({
   /// Left edge of the glyph region in the atlas, in physical pixels.
-  final double srcLeft;
+  required final double srcLeft,
 
   /// Top edge of the glyph region in the atlas, in physical pixels.
-  final double srcTop;
+  required final double srcTop,
 
   /// Right edge of the glyph region in the atlas, in physical pixels.
-  final double srcRight;
+  required final double srcRight,
 
   /// Bottom edge of the glyph region in the atlas, in physical pixels.
-  final double srcBottom;
+  required final double srcBottom,
 
   /// Vertical offset associated with the glyph's source pixels.
   ///
   /// Text and sprite glyphs use this as a draw offset when their source rect
   /// includes pixels outside the cell.
-  @override
-  final double bearingY;
+  @override required final double bearingY,
 
   /// Horizontal offset associated with the glyph's source pixels.
   ///
   /// Text and sprite glyphs use this as a draw offset when their source rect
   /// includes pixels outside the cell.
-  @override
-  final double bearingX;
+  @override final double bearingX = 0.0,
 
   /// Atlas lane that owns this entry's source pixels.
-  @override
-  final AtlasEntryLane lane;
-
-  const AtlasEntry({
-    required this.srcLeft,
-    required this.srcTop,
-    required this.srcRight,
-    required this.srcBottom,
-    required this.bearingY,
-    this.bearingX = 0.0,
-    required this.lane,
-  });
-}
+  @override required final AtlasEntryLane lane,
+}) extends Glyph;

@@ -9,14 +9,10 @@ import '../wasm/allocator.dart';
 import '../wasm/memory.dart';
 import 'key.dart';
 
-final class WasmKeyBindings implements KeyBindings {
-  final Memory _memory;
-  final GhosttyExports _exports;
+final class WasmKeyBindings(final GhosttyExports _exports)
+    implements KeyBindings {
+  final _memory = Memory(_exports);
   final _utf8Pointers = <int, (int pointer, int capacity)>{};
-
-  WasmKeyBindings(GhosttyExports exports)
-    : _exports = exports,
-      _memory = Memory(exports);
 
   @override
   String keyEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {

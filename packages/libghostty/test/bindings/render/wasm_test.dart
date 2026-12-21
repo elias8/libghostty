@@ -136,14 +136,20 @@ void main() {
             return 0.toJS;
           }
 
-          harness.object['ghostty_render_state_row_cells_get_multi'] =
-              ((JSNumber h, JSNumber n, JSNumber k, JSNumber v, JSNumber w) =>
-                      produceMany(h, n, k, v, w, row: false))
-                  .toJS;
-          harness.object['ghostty_render_state_row_get_multi'] =
-              ((JSNumber h, JSNumber n, JSNumber k, JSNumber v, JSNumber w) =>
-                      produceMany(h, n, k, v, w, row: true))
-                  .toJS;
+          harness.object['ghostty_render_state_row_cells_get_multi'] = ((
+            JSNumber h,
+            JSNumber n,
+            JSNumber k,
+            JSNumber v,
+            JSNumber w,
+          ) => produceMany(h, n, k, v, w, row: false)).toJS;
+          harness.object['ghostty_render_state_row_get_multi'] = ((
+            JSNumber h,
+            JSNumber n,
+            JSNumber k,
+            JSNumber v,
+            JSNumber w,
+          ) => produceMany(h, n, k, v, w, row: true)).toJS;
 
           JSNumber capture(JSBigInt value) {
             captures.add(_stringify(value).toDart);
@@ -151,19 +157,18 @@ void main() {
           }
 
           for (final domain in ['cell', 'row']) {
-            harness.object['ghostty_${domain}_get'] =
-                ((JSBigInt value, JSNumber _, JSNumber _) => capture(
-                  value,
-                )).toJS;
-            harness.object['ghostty_${domain}_get_multi'] =
-                ((
-                      JSBigInt value,
-                      JSNumber _,
-                      JSNumber _,
-                      JSNumber _,
-                      JSNumber _,
-                    ) => capture(value))
-                    .toJS;
+            harness.object['ghostty_${domain}_get'] = ((
+              JSBigInt value,
+              JSNumber _,
+              JSNumber _,
+            ) => capture(value)).toJS;
+            harness.object['ghostty_${domain}_get_multi'] = ((
+              JSBigInt value,
+              JSNumber _,
+              JSNumber _,
+              JSNumber _,
+              JSNumber _,
+            ) => capture(value)).toJS;
           }
 
           final bindings = WasmRenderBindings(harness.exports, layout);

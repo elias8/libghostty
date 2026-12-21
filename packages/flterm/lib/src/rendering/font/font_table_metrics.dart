@@ -149,51 +149,38 @@ typedef _FontTableSlice = ({int offset, int length});
 /// See also:
 /// - [parseFontTableMetrics], which creates this from raw font bytes.
 @immutable
-final class FontTableMetrics {
+final class const FontTableMetrics({
   /// Font design units per em square.
-  final int unitsPerEm;
+  required final int unitsPerEm,
 
   /// Typographic ascent in font units (positive, above baseline).
-  final int ascent;
+  required final int ascent,
 
   /// Typographic descent in font units (negative, below baseline).
-  final int descent;
+  required final int descent,
 
   /// Line gap in font units.
-  final int lineGap;
+  required final int lineGap,
 
   /// Underline position in font units (negative = below baseline).
   /// Null if the font's `post` table has a degenerate value.
-  final int? underlinePosition;
+  final int? underlinePosition,
 
   /// Underline thickness in font units.
   /// Null if the font's `post` table has a degenerate value.
-  final int? underlineThickness;
+  final int? underlineThickness,
 
   /// Strikethrough position in font units (positive = above baseline).
   /// Null if the font's `OS/2` table has a degenerate value.
-  final int? strikethroughPosition;
+  final int? strikethroughPosition,
 
   /// Strikethrough thickness in font units.
   /// Null if the font's `OS/2` table has a degenerate value.
-  final int? strikethroughThickness;
+  final int? strikethroughThickness,
 
   /// Cap height in font units. Null if not available (OS/2 version < 2).
-  final int? capHeight;
+  final int? capHeight,
 
   /// x-height in font units. Null if not available (OS/2 version < 2).
-  final int? exHeight;
-
-  const FontTableMetrics({
-    required this.unitsPerEm,
-    required this.ascent,
-    required this.descent,
-    required this.lineGap,
-    this.underlinePosition,
-    this.underlineThickness,
-    this.strikethroughPosition,
-    this.strikethroughThickness,
-    this.capHeight,
-    this.exHeight,
-  });
-}
+  final int? exHeight,
+});

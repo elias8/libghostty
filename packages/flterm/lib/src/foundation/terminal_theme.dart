@@ -66,32 +66,24 @@ const _lightAnsiColors = [
 /// const cursor = CursorTheme(shape: CursorStyle.bar);
 /// ```
 @immutable
-final class CursorTheme {
+final class const CursorTheme({
   /// Cursor shape: block, underline, bar, or block-hollow.
-  final CursorStyle shape;
+  final CursorStyle shape = CursorStyle.block,
 
   /// Cursor fill color. When null, defaults to the terminal foreground.
   /// See [DynamicColor] for per-cell variants.
-  final DynamicColor? color;
+  final DynamicColor? color,
 
   /// Character color under a block cursor. When null, defaults to the
   /// terminal background. See [DynamicColor] for per-cell variants.
-  final DynamicColor? text;
+  final DynamicColor? text,
 
   /// Time between blink state toggles.
-  final Duration blinkInterval;
+  final Duration blinkInterval = const Duration(milliseconds: 600),
 
   /// Cursor opacity from 0.0 (invisible) to 1.0 (fully opaque).
-  final double opacity;
-
-  const CursorTheme({
-    this.shape = CursorStyle.block,
-    this.color,
-    this.text,
-    this.blinkInterval = const Duration(milliseconds: 600),
-    this.opacity = 1.0,
-  });
-
+  final double opacity = 1.0,
+}) {
   @override
   int get hashCode => Object.hash(shape, color, text, blinkInterval, opacity);
 
@@ -137,25 +129,19 @@ final class CursorTheme {
 /// const style = HyperlinkStyle(underline: SgrUnderline.single);
 /// ```
 @immutable
-final class HyperlinkStyle {
+final class const HyperlinkStyle({
   /// Underline decoration for hyperlinked cells.
   ///
   /// Only applied when the cell has no explicit underline of its own.
-  final SgrUnderline underline;
+  final SgrUnderline underline = .none,
 
   /// Explicit underline color. When null, the text foreground color is used.
-  final Color? underlineColor;
+  final Color? underlineColor,
 
   /// Override text color for hyperlinked cells. When null, the cell's
   /// resolved foreground color is used.
-  final Color? textColor;
-
-  const HyperlinkStyle({
-    this.underline = .none,
-    this.underlineColor,
-    this.textColor,
-  });
-
+  final Color? textColor,
+}) {
   @override
   int get hashCode => Object.hash(underline, underlineColor, textColor);
 
@@ -190,23 +176,18 @@ final class HyperlinkStyle {
 /// );
 /// ```
 @immutable
-final class HyperlinkTheme {
+final class const HyperlinkTheme({
   /// Appearance when the hyperlink is not highlighted.
   ///
   /// Non-empty idle styling keeps visible links styled outside hover. This can
   /// be expensive for high-throughput terminals because visible text must be
   /// scanned after content changes. Leave this as `HyperlinkStyle()` for best
   /// throughput.
-  final HyperlinkStyle idle;
+  final HyperlinkStyle idle = const HyperlinkStyle(),
 
   /// Appearance when the hyperlink is highlighted.
-  final HyperlinkStyle highlighted;
-
-  const HyperlinkTheme({
-    this.idle = const HyperlinkStyle(),
-    this.highlighted = const HyperlinkStyle(underline: .single),
-  });
-
+  final HyperlinkStyle highlighted = const HyperlinkStyle(underline: .single),
+}) {
   @override
   int get hashCode => Object.hash(idle, highlighted);
 
@@ -247,24 +228,19 @@ final class HyperlinkTheme {
 /// );
 /// ```
 @immutable
-final class SearchTheme {
+final class const SearchTheme({
   /// Appearance of every visible search match except the selected match.
-  final SelectionTheme match;
+  final SelectionTheme match = const SelectionTheme(
+    background: DynamicColor.fixed(Color(0x99F0C674)),
+    foreground: DynamicColor.fixed(Color(0xFF1D1F21)),
+  ),
 
   /// Appearance of the match selected by search navigation.
-  final SelectionTheme selectedMatch;
-
-  const SearchTheme({
-    this.match = const SelectionTheme(
-      background: DynamicColor.fixed(Color(0x99F0C674)),
-      foreground: DynamicColor.fixed(Color(0xFF1D1F21)),
-    ),
-    this.selectedMatch = const SelectionTheme(
-      background: DynamicColor.fixed(Color(0xFFF09A54)),
-      foreground: DynamicColor.fixed(Color(0xFF1D1F21)),
-    ),
-  });
-
+  final SelectionTheme selectedMatch = const SelectionTheme(
+    background: DynamicColor.fixed(Color(0xFFF09A54)),
+    foreground: DynamicColor.fixed(Color(0xFF1D1F21)),
+  ),
+}) {
   @override
   int get hashCode => Object.hash(match, selectedMatch);
 
@@ -293,16 +269,14 @@ final class SearchTheme {
 
 /// Selection highlight colors. See [DynamicColor] for per-cell variants.
 @immutable
-final class SelectionTheme {
+final class const SelectionTheme({
   /// Selection highlight fill. When null, uses the terminal foreground.
-  final DynamicColor? background;
+  final DynamicColor? background,
 
   /// Color of selected text. When null, selected text keeps its original
   /// foreground.
-  final DynamicColor? foreground;
-
-  const SelectionTheme({this.background, this.foreground});
-
+  final DynamicColor? foreground,
+}) {
   @override
   int get hashCode => Object.hash(background, foreground);
 
@@ -353,19 +327,25 @@ final class SelectionTheme {
 /// final fg = theme.resolveColor(cell.foreground, isForeground: true);
 /// ```
 @immutable
-final class TerminalTheme {
+final class const TerminalTheme._({
   /// Background, foreground, and the 256-color palette as a single bundle.
   /// See [ColorPalette] for how indices 16–255 are produced.
-  final ColorPalette palette;
+  required final ColorPalette palette,
 
   /// Cursor appearance settings.
-  final CursorTheme cursor;
+  required final CursorTheme cursor,
 
   /// Hyperlink appearance for idle and highlighted states.
-  final HyperlinkTheme hyperlink;
+  required final HyperlinkTheme hyperlink,
+
+  /// Font size in logical pixels.
+  required final double fontSize,
+
+  /// Base font weight for regular (non-bold) terminal text.
+  required final FontWeight fontWeight,
 
   /// Font family name for rendering terminal text.
-  final String fontFamily;
+  required final String fontFamily,
 
   /// Fallback font families tried when a glyph is missing from [fontFamily].
   ///
@@ -374,34 +354,28 @@ final class TerminalTheme {
   /// stay grid-aligned when a monospace fallback can render them.
   /// Treat the supplied list as immutable; use [copyWith] with a new list to
   /// change fallback families.
-  final List<String> fontFamilyFallback;
-
-  /// Font size in logical pixels.
-  final double fontSize;
-
-  /// Base font weight for regular (non-bold) terminal text.
-  final FontWeight fontWeight;
+  required final List<String> fontFamilyFallback,
 
   /// Selection highlight colors.
-  final SelectionTheme selection;
+  required final SelectionTheme selection,
 
   /// Search match and selected-match highlight colors.
-  final SearchTheme search;
+  required final SearchTheme search,
 
   /// When true, bold text uses bright palette colors (indices 8-15).
-  final bool boldIsBright;
+  required final bool boldIsBright,
 
   /// Explicit color for bold text. When non-null, takes precedence over
   /// [boldIsBright]: bold cells render in this color regardless of their
   /// original foreground.
-  final Color? boldColor;
+  required final Color? boldColor,
 
   /// Opacity multiplier for faint (dim) text, from 0.0 to 1.0.
-  final double faintOpacity;
+  required final double faintOpacity,
 
   /// Minimum contrast ratio between foreground and background colors.
   /// A value of 1.0 disables contrast enforcement.
-  final double minimumContrast;
+  required final double minimumContrast,
 
   /// Opacity multiplier for the default terminal background, from 0.0
   /// (fully transparent) to 1.0 (fully opaque).
@@ -412,7 +386,7 @@ final class TerminalTheme {
   /// opaque. Requires a host surface that allows transparency (a
   /// translucent Flutter window, or placement over other widgets) for
   /// the effect to be visible.
-  final double backgroundOpacity;
+  required final double backgroundOpacity,
 
   /// Whether [backgroundOpacity] also applies to cells with an explicit
   /// (non-default) background color.
@@ -420,37 +394,56 @@ final class TerminalTheme {
   /// Off by default: terminal apps like Neovim and tmux often repaint the
   /// grid with the theme background color, and making those cells
   /// translucent leaks the host surface through the editor chrome.
-  final bool backgroundOpacityCells;
+  required final bool backgroundOpacityCells,
 
   /// [backgroundOpacity] precomputed as an alpha byte in 0 to 255, for
   /// alpha scaling in the per-cell hot loop of the frame builder.
-  final int backgroundOpacityAlpha;
+  required final int backgroundOpacityAlpha,
+}) {
+  new({
+    required ColorPalette palette,
+    CursorTheme cursor = const CursorTheme(),
+    HyperlinkTheme hyperlink = const HyperlinkTheme(),
+    double fontSize = 14.0,
+    FontWeight fontWeight = FontWeight.normal,
+    String fontFamily = 'JetBrains Mono',
+    List<String> fontFamilyFallback = _defaultFontFamilyFallback,
+    SelectionTheme selection = const SelectionTheme(),
+    SearchTheme search = const SearchTheme(),
+    bool boldIsBright = false,
+    Color? boldColor,
+    double faintOpacity = 0.5,
+    double minimumContrast = 1.0,
+    double backgroundOpacity = 1.0,
+    bool backgroundOpacityCells = false,
+  }) : this._(
+         palette: palette,
+         cursor: cursor,
+         hyperlink: hyperlink,
+         fontSize: fontSize,
+         fontWeight: fontWeight,
+         fontFamily: fontFamily,
+         fontFamilyFallback: fontFamilyFallback,
+         selection: selection,
+         search: search,
+         boldIsBright: boldIsBright,
+         boldColor: boldColor,
+         faintOpacity: faintOpacity,
+         minimumContrast: minimumContrast,
+         backgroundOpacity: backgroundOpacity,
+         backgroundOpacityCells: backgroundOpacityCells,
+         backgroundOpacityAlpha: (backgroundOpacity * 255).round(),
+       );
 
-  TerminalTheme({
-    required this.palette,
-    this.cursor = const CursorTheme(),
-    this.hyperlink = const HyperlinkTheme(),
-    this.fontSize = 14.0,
-    this.fontWeight = FontWeight.normal,
-    this.fontFamily = 'JetBrains Mono',
-    this.fontFamilyFallback = _defaultFontFamilyFallback,
-    this.selection = const SelectionTheme(),
-    this.search = const SearchTheme(),
-    this.boldIsBright = false,
-    this.boldColor,
-    this.faintOpacity = 0.5,
-    this.minimumContrast = 1.0,
-    this.backgroundOpacity = 1.0,
-    this.backgroundOpacityCells = false,
-  }) : assert(fontSize > 0, 'fontSize must be positive'),
-       assert(
-         backgroundOpacity >= 0.0 && backgroundOpacity <= 1.0,
-         'backgroundOpacity must be >= 0.0 && <= 1.0',
-       ),
-       backgroundOpacityAlpha = (backgroundOpacity * 255).round();
+  this
+    : assert(fontSize > 0, 'fontSize must be positive'),
+      assert(
+        backgroundOpacity >= 0.0 && backgroundOpacity <= 1.0,
+        'backgroundOpacity must be >= 0.0 && <= 1.0',
+      );
 
   /// A dark-background terminal theme using the Tomorrow Night color scheme.
-  factory TerminalTheme.dark() => TerminalTheme(
+  factory dark() => TerminalTheme(
     palette: ColorPalette(
       ansiColors: _darkAnsiColors,
       background: const Color(0xFF1D1F21),
@@ -459,7 +452,7 @@ final class TerminalTheme {
   );
 
   /// A light-background terminal theme using the Atom One Light color scheme.
-  factory TerminalTheme.light() => TerminalTheme(
+  factory light() => TerminalTheme(
     palette: ColorPalette(
       ansiColors: _lightAnsiColors,
       background: const Color(0xFFFAFAFA),

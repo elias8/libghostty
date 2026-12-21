@@ -4,23 +4,14 @@ import 'package:libghostty/libghostty.dart' show GridRef, Position, Selection;
 /// Projects a selection into clipped viewport rows and exclusive column ends.
 @internal
 @immutable
-final class ViewportSelection {
-  final int firstRow;
-  final int lastRow;
-  final int _firstStart;
-  final int _lastEnd;
-  final int _middleStart;
-  final int _middleEnd;
-
-  const ViewportSelection._(
-    this.firstRow,
-    this.lastRow,
-    this._firstStart,
-    this._lastEnd,
-    this._middleStart,
-    this._middleEnd,
-  );
-
+final class const ViewportSelection._(
+  final int firstRow,
+  final int lastRow,
+  final int _firstStart,
+  final int _lastEnd,
+  final int _middleStart,
+  final int _middleEnd,
+) {
   int endColumn(int row) => row == lastRow ? _lastEnd : _middleEnd;
 
   int startColumn(int row) => row == firstRow ? _firstStart : _middleStart;

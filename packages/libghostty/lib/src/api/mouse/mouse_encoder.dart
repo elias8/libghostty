@@ -33,7 +33,7 @@ part of '../terminal/terminal.dart';
 /// encoder.dispose();
 /// terminal.dispose();
 /// ```
-final class MouseEncoder {
+final class MouseEncoder() {
   static final _finalizer = Finalizer(bindings.mouse.mouseEncoderFree);
 
   final LibGhosttyHandle _handle;
@@ -45,7 +45,7 @@ final class MouseEncoder {
   /// the typed setter methods, and call [setSize] before encoding.
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  MouseEncoder() : _handle = bindings.mouse.mouseEncoderNew() {
+  this : _handle = bindings.mouse.mouseEncoderNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 

@@ -1,23 +1,14 @@
 const benchmarkReportSchemaVersion = 1;
 
 /// Runtime properties recorded with a benchmark result.
-final class BenchmarkEnvironment {
-  final String operatingSystem;
-  final String operatingSystemVersion;
-  final String architecture;
-  final String dartVersion;
-  final String flutterVersion;
-  final String? runnerImage;
-
-  const BenchmarkEnvironment({
-    required this.operatingSystem,
-    required this.operatingSystemVersion,
-    required this.architecture,
-    required this.dartVersion,
-    required this.flutterVersion,
-    this.runnerImage,
-  });
-
+final class const BenchmarkEnvironment({
+  required final String operatingSystem,
+  required final String operatingSystemVersion,
+  required final String architecture,
+  required final String dartVersion,
+  required final String flutterVersion,
+  final String? runnerImage,
+}) {
   Map<String, Object?> toJson() => {
     'operating_system': operatingSystem,
     'operating_system_version': operatingSystemVersion,
@@ -32,24 +23,18 @@ final class BenchmarkEnvironment {
 }
 
 /// One measurement produced by a benchmark workload.
-final class BenchmarkMetric {
-  final String id;
-  final String label;
-  final double value;
-  final BenchmarkMetricUnit unit;
-  final BenchmarkMetricDirection direction;
+final class BenchmarkMetric({
+  required String id,
+  required String label,
+  required double value,
+  required final BenchmarkMetricUnit unit,
+  required final BenchmarkMetricDirection direction,
+}) {
+  final String id = _requiredText(id, 'metric id');
+  final String label = _requiredText(label, 'metric label');
+  final double value = _measurement(value);
 
-  BenchmarkMetric({
-    required String id,
-    required String label,
-    required double value,
-    required this.unit,
-    required this.direction,
-  }) : id = _requiredText(id, 'metric id'),
-       label = _requiredText(label, 'metric label'),
-       value = _measurement(value);
-
-  factory BenchmarkMetric.fromJson(Map<String, Object?> json) {
+  factory fromJson(Map<String, Object?> json) {
     return BenchmarkMetric(
       id: json['id']! as String,
       label: json['label']! as String,
@@ -81,42 +66,27 @@ final class BenchmarkMetric {
   };
 }
 
-enum BenchmarkMetricDirection {
+enum BenchmarkMetricDirection(final String jsonName) {
   higherIsBetter('higher_is_better'),
-  lowerIsBetter('lower_is_better');
-
-  const BenchmarkMetricDirection(this.jsonName);
-
-  final String jsonName;
+  lowerIsBetter('lower_is_better'),
 }
 
-enum BenchmarkMetricUnit {
+enum BenchmarkMetricUnit(final String jsonName, final String displayName) {
   milliseconds('milliseconds', 'ms'),
   mebibytesPerSecond('mebibytes_per_second', 'MiB/s'),
-  count('count', '');
-
-  const BenchmarkMetricUnit(this.jsonName, this.displayName);
-
-  final String jsonName;
-  final String displayName;
+  count('count', ''),
 }
 
 /// Versioned output from one benchmark run.
-final class BenchmarkReport {
+final class BenchmarkReport({
+  required final int protocolVersion,
+  required final String fixtureDigest,
+  required final String revision,
+  required final BenchmarkEnvironment environment,
+  required List<BenchmarkWorkloadResult> workloads,
+}) {
   final int schemaVersion = benchmarkReportSchemaVersion;
-  final int protocolVersion;
-  final String fixtureDigest;
-  final String revision;
-  final BenchmarkEnvironment environment;
-  final List<BenchmarkWorkloadResult> workloads;
-
-  BenchmarkReport({
-    required this.protocolVersion,
-    required this.fixtureDigest,
-    required this.revision,
-    required this.environment,
-    required List<BenchmarkWorkloadResult> workloads,
-  }) : workloads = _uniqueWorkloads(workloads);
+  final List<BenchmarkWorkloadResult> workloads = _uniqueWorkloads(workloads);
 
   Map<String, Object?> toJson() => {
     'schema_version': schemaVersion,
@@ -129,23 +99,18 @@ final class BenchmarkReport {
 }
 
 /// Results and diagnostic details for one stable workload identity.
-final class BenchmarkWorkloadResult {
-  final String id;
-  final String label;
-  final List<BenchmarkMetric> metrics;
-  final Map<String, Object?> details;
+final class BenchmarkWorkloadResult({
+  required String id,
+  required String label,
+  required List<BenchmarkMetric> metrics,
+  Map<String, Object?> details = const {},
+}) {
+  final String id = _requiredText(id, 'workload id');
+  final String label = _requiredText(label, 'workload label');
+  final List<BenchmarkMetric> metrics = _uniqueMetrics(metrics);
+  final Map<String, Object?> details = Map.unmodifiable(details);
 
-  BenchmarkWorkloadResult({
-    required String id,
-    required String label,
-    required List<BenchmarkMetric> metrics,
-    Map<String, Object?> details = const {},
-  }) : id = _requiredText(id, 'workload id'),
-       label = _requiredText(label, 'workload label'),
-       metrics = _uniqueMetrics(metrics),
-       details = Map.unmodifiable(details);
-
-  factory BenchmarkWorkloadResult.fromJson(Map<String, Object?> json) {
+  factory fromJson(Map<String, Object?> json) {
     return BenchmarkWorkloadResult(
       id: json['id']! as String,
       label: json['label']! as String,

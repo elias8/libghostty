@@ -70,11 +70,9 @@ const _rowSummaryKeys = <RowData>[
 ];
 const _renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
 
-final class WasmRenderBindings implements RenderBindings {
-  final _WasmRenderRaw _raw;
-
-  WasmRenderBindings(GhosttyExports exports, Layouts layout)
-    : _raw = _WasmRenderRaw(exports, layout);
+final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
+    implements RenderBindings {
+  final _raw = _WasmRenderRaw(exports, layout);
 
   @override
   int cellGetCodepoint(RawCell h) =>
@@ -507,11 +505,16 @@ final class WasmRenderBindings implements RenderBindings {
   }
 }
 
-final class _WasmRenderRaw {
-  final GhosttyExports _exports;
-  final Memory _memory;
-  final Layouts _layout;
-  final WasmScratchPool _scratch;
+final class _WasmRenderRaw._(
+  final GhosttyExports _exports,
+  final Layouts _layout,
+  WasmAllocationOwner owner,
+) {
+  final _memory = Memory(_exports);
+  final _scratch = WasmScratchPool(
+    WasmExportScratchAllocator(_exports),
+    maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
+  );
   late final int _multiKeys;
   late final int _multiValues;
   late final int _multiOut;
@@ -527,7 +530,7 @@ final class _WasmRenderRaw {
 
   late final int _cellMultiOut;
 
-  factory _WasmRenderRaw(GhosttyExports exports, Layouts layout) {
+  factory(GhosttyExports exports, Layouts layout) {
     final owner = WasmAllocationOwner(exports);
     try {
       final bindings = _WasmRenderRaw._(exports, layout, owner);
@@ -539,12 +542,7 @@ final class _WasmRenderRaw {
     }
   }
 
-  _WasmRenderRaw._(this._exports, this._layout, WasmAllocationOwner owner)
-    : _memory = Memory(_exports),
-      _scratch = WasmScratchPool(
-        WasmExportScratchAllocator(_exports),
-        maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
-      ) {
+  this {
     _multiKeys = owner.allocate(_maxMultiQueryCount * _wasmEnumSize);
     _multiValues = owner.allocate(_maxMultiQueryCount * _wasmPointerSize);
     _multiOut = owner.allocate(_maxMultiQueryCount * _wasmOutputSlotSize);

@@ -8,7 +8,7 @@ const benchmarkFirstFrameMounts = 36;
 const benchmarkMinimumFrameCaptureRatio = 0.95;
 
 /// The user-facing performance boundary exercised by a workload.
-enum BenchmarkWorkloadKind {
+enum BenchmarkWorkloadKind() {
   /// Terminal input processing measured outside Flutter frame timing.
   input,
 
@@ -17,7 +17,11 @@ enum BenchmarkWorkloadKind {
 }
 
 /// Stable workload identities shared by measurement and reporting.
-enum BenchmarkWorkload {
+enum BenchmarkWorkload(
+  final String id,
+  final String label,
+  final BenchmarkWorkloadKind kind,
+) {
   /// Batched command output written in 128 KiB chunks.
   streamingOutput(
     'input.streaming_output',
@@ -50,12 +54,6 @@ enum BenchmarkWorkload {
     'first terminal frame',
     .frame,
   );
-
-  const BenchmarkWorkload(this.id, this.label, this.kind);
-
-  final String id;
-  final String label;
-  final BenchmarkWorkloadKind kind;
 
   static final _byId = {for (final workload in values) workload.id: workload};
 

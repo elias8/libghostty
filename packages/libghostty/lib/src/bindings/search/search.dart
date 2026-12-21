@@ -1,7 +1,7 @@
 import '../../generated/libghostty_enums.g.dart';
 import '../types.dart';
 
-abstract interface class SearchBindings {
+abstract interface class SearchBindings() {
   void searchFeed(LibGhosttyHandle search);
   void searchFree(LibGhosttyHandle search);
   // `ghostty_search_get_multi` is intentionally not surfaced here. Its

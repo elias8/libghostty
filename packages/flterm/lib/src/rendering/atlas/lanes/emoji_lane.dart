@@ -7,7 +7,8 @@ import 'glyph_raster.dart';
 import 'paragraph_lane.dart';
 
 /// Rasterizes full-color emoji glyphs into the emoji atlas.
-class EmojiLane extends ParagraphLane {
+class EmojiLane({super.initialSize, super.maxSize, super.budget})
+    extends ParagraphLane {
   static const _emojiLayoutWidthMultiplier = 8;
   static const _emojiFontFamilies = {
     'Apple Color Emoji',
@@ -19,8 +20,7 @@ class EmojiLane extends ParagraphLane {
   String? _emojiFontFamily;
   List<String>? _emojiFontFamilyFallback;
 
-  EmojiLane({super.initialSize, super.maxSize, super.budget})
-    : super(entryLane: .emoji);
+  this : super(entryLane: .emoji);
 
   @override
   void configure(AtlasConfig config) {

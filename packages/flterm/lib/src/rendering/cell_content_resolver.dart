@@ -9,16 +9,13 @@ import 'codepoint_classification.dart';
 /// row rendering and block cursor glyph rendering. It does not decide where
 /// or how the glyph is painted. Row and cursor builders own returned direct
 /// glyphs; only admitted atlas entries are retained by this resolver.
-final class CellContentResolver {
-  final Atlas _atlas;
+final class CellContentResolver(final Atlas _atlas) {
   var _lastCodepoint = -1;
   var _lastSpan = 0;
   var _lastCenterInFirstCell = false;
   var _lastBold = false;
   var _lastItalic = false;
   late AtlasEntry _lastEntry;
-
-  CellContentResolver(this._atlas);
 
   Glyph? resolveCell({
     required String? content,

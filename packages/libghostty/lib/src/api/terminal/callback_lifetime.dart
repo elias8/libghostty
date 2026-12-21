@@ -93,7 +93,7 @@ ValueGetter<String> _weakXtversion(
   return callback == null ? '' : callback();
 };
 
-final class _TerminalCallbacks {
+final class _TerminalCallbacks() {
   VoidCallback? _bell;
   ClipboardReadCallback? _clipboardRead;
   ClipboardWriteCallback? _clipboardWrite;

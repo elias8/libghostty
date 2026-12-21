@@ -105,9 +105,12 @@ void main() {
       addTearDown(lane.dispose);
       final single =
           lane.rasterizeText('A', bold: false, italic: false) as AtlasEntry;
-      final wide =
-          lane.rasterizeText('A', bold: false, italic: false, span: 2)
-              as AtlasEntry;
+      final wide = lane.rasterizeText(
+        'A',
+        bold: false,
+        italic: false,
+        span: 2,
+      ) as AtlasEntry;
 
       lane.ensureImage();
       final image = lane.image!;
@@ -129,9 +132,12 @@ void main() {
           ),
         );
       addTearDown(lane.dispose);
-      final entry =
-          lane.rasterizeText('A', bold: false, italic: false, span: 2)
-              as AtlasEntry;
+      final entry = lane.rasterizeText(
+        'A',
+        bold: false,
+        italic: false,
+        span: 2,
+      ) as AtlasEntry;
 
       lane.ensureImage();
       final image = lane.image!;
@@ -155,18 +161,19 @@ void main() {
           ),
         );
       addTearDown(lane.dispose);
-      final centered =
-          lane.rasterizeText('A', bold: false, italic: false, span: 2)
-              as AtlasEntry;
-      final centerInFirstCell =
-          lane.rasterizeText(
-                'A',
-                bold: false,
-                italic: false,
-                span: 2,
-                centerInFirstCell: true,
-              )
-              as AtlasEntry;
+      final centered = lane.rasterizeText(
+        'A',
+        bold: false,
+        italic: false,
+        span: 2,
+      ) as AtlasEntry;
+      final centerInFirstCell = lane.rasterizeText(
+        'A',
+        bold: false,
+        italic: false,
+        span: 2,
+        centerInFirstCell: true,
+      ) as AtlasEntry;
 
       lane.ensureImage();
       final image = lane.image!;
@@ -203,12 +210,16 @@ void main() {
         );
       addTearDown(regularLane.dispose);
       addTearDown(constrainedLane.dispose);
-      final regular =
-          regularLane.rasterizeText('■', bold: false, italic: false)
-              as AtlasEntry;
-      final constrained =
-          constrainedLane.rasterizeText('■', bold: false, italic: false)
-              as AtlasEntry;
+      final regular = regularLane.rasterizeText(
+        '■',
+        bold: false,
+        italic: false,
+      ) as AtlasEntry;
+      final constrained = constrainedLane.rasterizeText(
+        '■',
+        bold: false,
+        italic: false,
+      ) as AtlasEntry;
       regularLane.ensureImage();
       constrainedLane.ensureImage();
 
@@ -245,18 +256,18 @@ void main() {
         );
       addTearDown(regularLane.dispose);
       addTearDown(constrainedLane.dispose);
-      final regular =
-          regularLane.rasterizeText('■', bold: false, italic: false)
-              as AtlasEntry;
-      final constrained =
-          constrainedLane.rasterizeText(
-                '■',
-                bold: false,
-                italic: false,
-                span: 2,
-                centerInFirstCell: true,
-              )
-              as AtlasEntry;
+      final regular = regularLane.rasterizeText(
+        '■',
+        bold: false,
+        italic: false,
+      ) as AtlasEntry;
+      final constrained = constrainedLane.rasterizeText(
+        '■',
+        bold: false,
+        italic: false,
+        span: 2,
+        centerInFirstCell: true,
+      ) as AtlasEntry;
       regularLane.ensureImage();
       constrainedLane.ensureImage();
 

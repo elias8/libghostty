@@ -20,33 +20,26 @@ part 'frame_rows.dart';
 part 'frame_style.dart';
 
 /// Copied metadata for the native snapshot retained by its frame builder.
-final class CapturedFrame {
-  final DirtyState dirty;
-  final Scrollbar scrollbar;
-  final RenderStateCursor cursor;
-  final ({String content, Style style, bool wide})? cursorCell;
-  final RgbColor? cursorColor;
-
-  CapturedFrame(
-    this.dirty,
-    this.scrollbar,
-    this.cursor,
-    this.cursorCell,
-    this.cursorColor,
-  );
-}
+final class CapturedFrame(
+  final DirtyState dirty,
+  final Scrollbar scrollbar,
+  final RenderStateCursor cursor,
+  final ({String content, Style style, bool wide})? cursorCell,
+  final RgbColor? cursorColor,
+);
 
 /// Builds terminal visual layers for the current frame.
 ///
 /// Reads terminal cells and writes [SpriteBuffer] channels for text, emoji,
 /// built-in sprites, backgrounds, and decorations. The terminal surface owns
 /// this builder and coordinates its lifecycle with the atlas and painters.
-class FrameBuilder {
-  final Atlas _atlas;
-  final PaintState _state;
+class FrameBuilder(
+  final Atlas _atlas,
+  final SpriteBuffer _sprites,
+  final PaintState _state,
+) {
   final RowIterator _rows;
   final CellIterator _cells;
-  final SpriteBuffer _sprites;
   final RenderState _renderState;
   final RowDirtyTracker _dirtyRows;
   final Map<RenderRowId, _DecodedRow> _decodedRows = {};
@@ -57,7 +50,7 @@ class FrameBuilder {
   late final _RowBuilder _rowBuilder;
   late final _CursorFrameBuilder _cursorBuilder;
 
-  FrameBuilder(this._atlas, this._sprites, this._state)
+  this
     : _renderState = RenderState(),
       _rows = RowIterator(),
       _cells = CellIterator(),
@@ -335,7 +328,7 @@ class FrameBuilder {
 ///
 /// [FrameBuilder] combines this with [RowIterator.dirty] when deciding
 /// whether to re-emit each row, and clears it at the end of every build.
-class RowDirtyTracker {
+class RowDirtyTracker() {
   var _rows = Uint8List(0);
   var _anyDirty = false;
 

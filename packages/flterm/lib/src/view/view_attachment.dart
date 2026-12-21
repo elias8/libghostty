@@ -7,15 +7,16 @@ part of '../controller/terminal_controller.dart';
 /// compression, and theme reporting. Input and selection behavior belong to
 /// their focused owners.
 @internal
-final class ViewAttachment extends ChangeNotifier {
+final class ViewAttachment._(
+  final TerminalSession _controller, {
+  required final LinkInteraction links,
+}) extends ChangeNotifier {
   static const _space = 0x20;
   static const _delete = 0x7f;
   static const _macFunctionKeyStart = 0xF700;
   static const _macFunctionKeyEnd = 0xF8FF;
 
-  final _ViewLease _viewLease;
-  final LinkInteraction links;
-  final TerminalSession _controller;
+  final _ViewLease _viewLease = _controller._acquireViewLease();
   final _textInput = TextInputSession();
   late final SelectionInteraction selectionInput;
   late final CompressionScheduler _compressionScheduler;
@@ -37,13 +38,10 @@ final class ViewAttachment extends ChangeNotifier {
   ScrollController? _scrollController;
   var _disposed = false;
 
-  factory ViewAttachment(
-    TerminalController controller, {
-    required LinkInteraction links,
-  }) => ViewAttachment._(controller as TerminalSession, links: links);
+  factory(TerminalController controller, {required LinkInteraction links}) =>
+      ViewAttachment._(controller as TerminalSession, links: links);
 
-  ViewAttachment._(this._controller, {required this.links})
-    : _viewLease = _controller._acquireViewLease() {
+  this {
     links.invalidateContent();
     _textInput
       ..onTextCommitted = _controller._handleTextCommitted

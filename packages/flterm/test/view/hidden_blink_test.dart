@@ -5,7 +5,7 @@ import 'package:flterm/src/view/terminal_view.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class FrameCountingBinding extends AutomatedTestWidgetsFlutterBinding {
+class FrameCountingBinding() extends AutomatedTestWidgetsFlutterBinding {
   var frameRequests = 0;
 
   @override

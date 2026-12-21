@@ -5,7 +5,12 @@ import '../atlas_config.dart';
 import 'atlas_lane.dart';
 
 /// Shared paragraph setup for font-backed atlas lanes.
-abstract class ParagraphLane extends AtlasLane {
+abstract class ParagraphLane({
+  required super.entryLane,
+  super.initialSize,
+  super.maxSize,
+  super.budget,
+}) extends AtlasLane {
   var _fontFamily = '';
   var _fontWeight = FontWeight.normal;
   var _fontFamilyFallback = const <String>[];
@@ -14,13 +19,6 @@ abstract class ParagraphLane extends AtlasLane {
   var _pxFontSize = 0.0;
   var _pxBaseline = 0.0;
   var _pxItalicOverhang = 0.0;
-
-  ParagraphLane({
-    required super.entryLane,
-    super.initialSize,
-    super.maxSize,
-    super.budget,
-  });
 
   double get pxBaseline => _pxBaseline;
 

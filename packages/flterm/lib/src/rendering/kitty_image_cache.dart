@@ -8,14 +8,13 @@ import 'package:meta/meta.dart';
 ///
 /// The decoder may retain [pixels] until it invokes [callback], but not after.
 /// The cache serializes calls and can reuse the buffer after that boundary.
-typedef KittyImageDecoder =
-    void Function(
-      Uint8List pixels,
-      int width,
-      int height,
-      PixelFormat format,
-      ImageDecoderCallback callback,
-    );
+typedef KittyImageDecoder = void Function(
+  Uint8List pixels,
+  int width,
+  int height,
+  PixelFormat format,
+  ImageDecoderCallback callback,
+);
 
 /// Async decoder cache that maps Kitty image ids to drawable [Image]s.
 ///
@@ -31,9 +30,10 @@ typedef KittyImageDecoder =
 /// Decodes are serialized. Requests retain Dart-owned source bytes while
 /// queued, allowing eviction to discard obsolete animation frames before RGB
 /// expansion and Flutter image decoding begin.
-class KittyImageCache {
-  final VoidCallback _onImageReady;
-  final KittyImageDecoder _decodeImage;
+class KittyImageCache({
+  required final VoidCallback _onImageReady,
+  final KittyImageDecoder _decodeImage = decodeImageFromPixels,
+}) {
   final Map<int, int> _requestTokens = {};
   final Map<int, int> _requestedGenerations = {};
   final Map<int, KittyImageCacheEntry> _entries = {};
@@ -46,10 +46,7 @@ class KittyImageCache {
 
   /// [onImageReady] fires when a pending decode completes; typically
   /// wired to a render box's `markNeedsPaint`.
-  KittyImageCache({
-    required this._onImageReady,
-    this._decodeImage = decodeImageFromPixels,
-  });
+  this;
 
   /// Releases every cached entry. Call before discarding the cache.
   void dispose() {
@@ -282,47 +279,29 @@ class KittyImageCache {
 }
 
 /// Result of a cache lookup for a decoded image.
-sealed class KittyImageCacheEntry {
-  const KittyImageCacheEntry();
-}
+sealed class const KittyImageCacheEntry();
 
 /// A decode is in flight. A later repaint will see a [KittyImageReady].
-final class KittyImagePending extends KittyImageCacheEntry {
-  const KittyImagePending();
-}
+final class const KittyImagePending() extends KittyImageCacheEntry;
 
 /// The image is decoded and ready to draw.
-final class KittyImageReady extends KittyImageCacheEntry {
-  final Image image;
-  final int generation;
-
-  const KittyImageReady(this.image, {required this.generation});
-}
+final class const KittyImageReady(
+  final Image image, {
+  required final int generation,
+}) extends KittyImageCacheEntry;
 
 /// The image was rejected due to an unsupported format or compression.
-final class KittyImageUnsupported extends KittyImageCacheEntry {
-  const KittyImageUnsupported();
-}
+final class const KittyImageUnsupported() extends KittyImageCacheEntry;
 
-final class _KittyDecodeRequest {
-  final int imageId;
-  final int generation;
-  final int width;
-  final int height;
-  final KittyImageFormat format;
-  Uint8List? pixels;
-  final int token;
-
-  _KittyDecodeRequest({
-    required this.imageId,
-    required this.generation,
-    required this.width,
-    required this.height,
-    required this.format,
-    required this.pixels,
-    this.token = 0,
-  });
-
+final class _KittyDecodeRequest({
+  required final int imageId,
+  required final int generation,
+  required final int width,
+  required final int height,
+  required final KittyImageFormat format,
+  required var Uint8List? pixels,
+  final int token = 0,
+}) {
   Uint8List takeRgba(Uint8List? reusable) {
     final source = pixels!;
     pixels = null;

@@ -1,18 +1,11 @@
 part of '../sprite_face.dart';
 
-final class CornerDiagonalLines extends SpriteGlyph {
-  final bool tl;
-  final bool tr;
-  final bool bl;
-  final bool br;
-
-  const CornerDiagonalLines({
-    this.tl = false,
-    this.tr = false,
-    this.bl = false,
-    this.br = false,
-  });
-
+final class const CornerDiagonalLines({
+  final bool tl = false,
+  final bool tr = false,
+  final bool bl = false,
+  final bool br = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);

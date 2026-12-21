@@ -2,7 +2,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class SelectionBindings {
+abstract interface class SelectionBindings() {
   RawSelection? selectionGestureEvent(
     LibGhosttyHandle gesture,
     LibGhosttyHandle terminal,

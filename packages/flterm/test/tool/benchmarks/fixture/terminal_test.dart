@@ -62,9 +62,8 @@ void main() {
     group('partialFrames', () {
       test('creates the requested three-row updates', () {
         final result = TerminalBenchmarkFixture.partialFrames(count: 12);
-        final addresses = RegExp(
-          r'\x1b\[\d+;1H',
-        ).allMatches(utf8.decode(result.first));
+        final addresses = RegExp(r'\x1b\[\d+;1H')
+            .allMatches(utf8.decode(result.first));
 
         expect(result, hasLength(12));
         expect(addresses, hasLength(3));
@@ -75,9 +74,8 @@ void main() {
       test('addresses every terminal row', () {
         final result = TerminalBenchmarkFixture.fullFrames(count: 1);
 
-        final addresses = RegExp(
-          r'\x1b\[\d+;1H',
-        ).allMatches(utf8.decode(result.single));
+        final addresses = RegExp(r'\x1b\[\d+;1H')
+            .allMatches(utf8.decode(result.single));
 
         expect(addresses, hasLength(80));
       });

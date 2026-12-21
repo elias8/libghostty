@@ -1,10 +1,7 @@
 part of '../sprite_face.dart';
 
-final class KnockoutComposite extends SpriteGlyph {
-  final List<SpriteGlyph> cutouts;
-
-  const KnockoutComposite(this.cutouts);
-
+final class const KnockoutComposite(final List<SpriteGlyph> cutouts)
+    extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     canvas.saveLayer(cell, Paint());

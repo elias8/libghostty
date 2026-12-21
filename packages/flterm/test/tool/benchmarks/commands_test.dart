@@ -27,21 +27,16 @@ void main() {
             'flterm-benchmark-artifacts-',
           );
           addTearDown(() => directory.deleteSync(recursive: true));
-          File.fromUri(
-            directory.uri.resolve('results.json'),
-          ).writeAsStringSync('old results');
-          File.fromUri(
-            directory.uri.resolve('report.md'),
-          ).writeAsStringSync('old report');
-          File.fromUri(
-            directory.uri.resolve('raw-flutter.json'),
-          ).writeAsStringSync('old raw data');
-          File.fromUri(
-            directory.uri.resolve('flutter.stdout.log'),
-          ).writeAsStringSync('old stdout');
-          File.fromUri(
-            directory.uri.resolve('flutter.stderr.log'),
-          ).writeAsStringSync('old stderr');
+          File.fromUri(directory.uri.resolve('results.json'))
+              .writeAsStringSync('old results');
+          File.fromUri(directory.uri.resolve('report.md'))
+              .writeAsStringSync('old report');
+          File.fromUri(directory.uri.resolve('raw-flutter.json'))
+              .writeAsStringSync('old raw data');
+          File.fromUri(directory.uri.resolve('flutter.stdout.log'))
+              .writeAsStringSync('old stdout');
+          File.fromUri(directory.uri.resolve('flutter.stderr.log'))
+              .writeAsStringSync('old stderr');
           final unrelated = File.fromUri(directory.uri.resolve('keep.txt'))
             ..writeAsStringSync('keep');
           final artifacts = run.BenchmarkArtifacts(directory);

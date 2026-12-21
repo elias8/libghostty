@@ -4,11 +4,11 @@ part of 'terminal_scroll_controller.dart';
 ///
 /// This internal coordinator also adapts arbitrary [ViewportOffset] values;
 /// native terminal positions reuse their existing coordinator instance.
-final class TerminalViewportCoordinator extends ViewportOffset {
-  final ValueSetter<double> _correctPixels;
-  final ViewportOffset _source;
-  final bool _adaptsSource;
-
+final class TerminalViewportCoordinator._(
+  final ViewportOffset _source,
+  final ValueSetter<double> _correctPixels, {
+  required final bool _adaptsSource,
+}) extends ViewportOffset {
   bool _applyingLayout;
   bool _applyingViewportIntent;
   double _cellHeight;
@@ -23,15 +23,10 @@ final class TerminalViewportCoordinator extends ViewportOffset {
   bool _screenLayoutPending;
   bool _stickToBottom;
 
-  TerminalViewportCoordinator(
-    ViewportOffset source,
-    ValueSetter<double> correctPixels,
-  ) : this._(source, correctPixels, adaptsSource: false);
+  new(ViewportOffset source, ValueSetter<double> correctPixels)
+    : this._(source, correctPixels, adaptsSource: false);
 
-  factory TerminalViewportCoordinator.bind(
-    ViewportOffset source,
-    ValueChanged<int> onViewportRowChanged,
-  ) {
+  factory bind(ViewportOffset source, ValueChanged<int> onViewportRowChanged) {
     if (source case final _TerminalScrollPosition position) {
       position._viewport.onViewportRowChanged = onViewportRowChanged;
       return position._viewport;
@@ -45,19 +40,16 @@ final class TerminalViewportCoordinator extends ViewportOffset {
     return coordinator;
   }
 
-  TerminalViewportCoordinator._(
-    this._source,
-    this._correctPixels, {
-    required this._adaptsSource,
-  }) : _applyingLayout = false,
-       _applyingViewportIntent = false,
-       _cellHeight = 0,
-       _engineViewportRow = 0,
-       _lastScrollbackRows = 0,
-       _scrollbackRows = 0,
-       _screenLayoutPending = false,
-       _stickToBottom = true,
-       super() {
+  this
+    : _applyingLayout = false,
+      _applyingViewportIntent = false,
+      _cellHeight = 0,
+      _engineViewportRow = 0,
+      _lastScrollbackRows = 0,
+      _scrollbackRows = 0,
+      _screenLayoutPending = false,
+      _stickToBottom = true,
+      super() {
     if (_adaptsSource) _source.addListener(_handleSourceChanged);
   }
 

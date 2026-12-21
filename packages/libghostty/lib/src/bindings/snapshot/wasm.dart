@@ -10,7 +10,8 @@ import '../wasm/allocator.dart';
 import '../wasm/memory.dart';
 import 'snapshot.dart';
 
-final class WasmSnapshotBindings implements SnapshotBindings {
+final class WasmSnapshotBindings(final GhosttyExports _exports)
+    implements SnapshotBindings {
   static const _progressKeys = 0;
   static const _progressValues = 16;
   static const _progressScreen = 32;
@@ -21,15 +22,14 @@ final class WasmSnapshotBindings implements SnapshotBindings {
   static const _progressWritten = 52;
   static const _progressStorageLength = 56;
 
-  final GhosttyExports _exports;
-  final Memory _memory;
+  final _memory = Memory(_exports);
   final Map<int, (int, int)> _sources = {};
   late int _encodeBuffer;
   var _encodeCapacity = 4096;
   var _written = 0;
   var _progressStorage = 0;
 
-  WasmSnapshotBindings(this._exports) : _memory = Memory(_exports) {
+  this {
     _encodeBuffer = _allocate(_encodeCapacity);
     try {
       _written = _allocate(4);

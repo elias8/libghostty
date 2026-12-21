@@ -15,12 +15,14 @@ typedef ContinuationWriter = bool Function(Uint8List data);
 /// content. The result answers protocols with write acknowledgements and is
 /// ignored by protocols without them, including OSC 52 and iTerm2 OSC 1337
 /// Copy.
-typedef ClipboardWriteCallback =
-    ClipboardWriteResult Function(ClipboardWrite write);
+typedef ClipboardWriteCallback = ClipboardWriteResult Function(
+  ClipboardWrite write,
+);
 
 /// Handles a synchronous clipboard read requested by terminal content.
-typedef ClipboardReadCallback =
-    ClipboardReadReply Function(ClipboardReadRequest read);
+typedef ClipboardReadCallback = ClipboardReadReply Function(
+  ClipboardReadRequest read,
+);
 
 /// Supplies cryptographically secure random bytes to libghostty.
 typedef SysRandomSecureCallback = bool Function(Uint8List buffer);
@@ -39,8 +41,11 @@ typedef TerminalUnknownSequenceCallback = ValueSetter<TerminalUnknownSequence>;
 /// Callback invoked for each internal libghostty log message.
 ///
 /// Scope and message bytes are decoded and copied before invocation.
-typedef SysLogCallback =
-    void Function(SysLogLevel level, String scope, String message);
+typedef SysLogCallback = void Function(
+  SysLogLevel level,
+  String scope,
+  String message,
+);
 
 /// Callback that decodes PNG bytes to RGBA pixels.
 ///

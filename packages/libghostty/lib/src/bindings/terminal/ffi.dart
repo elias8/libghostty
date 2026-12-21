@@ -28,9 +28,8 @@ void _invokeOpaqueReply(
       >()(request, reply);
 }
 
-final class FfiTerminalBindings implements TerminalBindings {
-  final Allocator _callbackAllocator;
-
+final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
+    implements TerminalBindings {
   final _callbacks = <int, Map<TerminalOption, NativeCallable>>{};
   final _stringBuffers = <int, Map<TerminalOption, _StringBuffer>>{};
   List<_StringBuffer>? _retiredStringBuffers;
@@ -53,9 +52,6 @@ final class FfiTerminalBindings implements TerminalBindings {
   final _multiKeys = calloc<UnsignedInt>(4);
   final _multiValues = calloc<Pointer<Void>>(4);
   final _multiOut = calloc<Uint64>(4);
-
-  FfiTerminalBindings({Allocator callbackAllocator = calloc})
-    : _callbackAllocator = callbackAllocator;
 
   @override
   TerminalCompressionResult terminalCompress(
@@ -1877,32 +1873,25 @@ final class FfiTerminalBindings implements TerminalBindings {
   }
 }
 
-final class _StringBuffer {
-  final Pointer<native.String> string;
-  Pointer<Uint8> data;
+final class _StringBuffer(
+  final Pointer<native.String> string,
+  var Pointer<Uint8> data,
+) {
   var capacity = 0;
-
-  _StringBuffer(this.string, this.data);
 }
 
-final class _PasteOperation {
-  final FfiTerminalBindings bindings;
-  final PasteReader read;
+final class _PasteOperation(
+  final FfiTerminalBindings bindings,
+  final PasteReader read,
+);
 
-  _PasteOperation(this.bindings, this.read);
-}
-
-final class _NativePasteSink implements PasteSink {
-  final native.Writer _writer;
-  final bool Function(Pointer<Void>, Pointer<Uint8>, int) _write;
+final class _NativePasteSink(final native.Writer _writer) implements PasteSink {
+  final bool Function(Pointer<Void>, Pointer<Uint8>, int) _write = _writer.write
+      .asFunction<bool Function(Pointer<Void>, Pointer<Uint8>, int)>();
   Pointer<Uint8> _buffer = nullptr;
   var _capacity = 0;
   var _active = true;
   var _failed = false;
-
-  _NativePasteSink(this._writer)
-    : _write = _writer.write
-          .asFunction<bool Function(Pointer<Void>, Pointer<Uint8>, int)>();
 
   @override
   bool write(Uint8List bytes) {

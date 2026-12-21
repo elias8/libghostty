@@ -166,14 +166,14 @@ void _writeChunks(TerminalController controller, List<Uint8List> chunks) {
   }
 }
 
-final class _SampleStatistics {
-  final double mean;
-  final double standardDeviation;
-  final int p50;
-  final int p95;
-  final int p99;
-
-  factory _SampleStatistics(List<int> samples) {
+final class const _SampleStatistics._({
+  required final double mean,
+  required final double standardDeviation,
+  required final int p50,
+  required final int p95,
+  required final int p99,
+}) {
+  factory(List<int> samples) {
     final sorted = [...samples]..sort();
     final mean =
         samples.fold<int>(0, (sum, sample) => sum + sample) / samples.length;
@@ -194,12 +194,4 @@ final class _SampleStatistics {
       p99: percentile(0.99),
     );
   }
-
-  const _SampleStatistics._({
-    required this.mean,
-    required this.standardDeviation,
-    required this.p50,
-    required this.p95,
-    required this.p99,
-  });
 }

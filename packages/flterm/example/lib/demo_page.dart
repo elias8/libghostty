@@ -4,16 +4,13 @@ import 'dart:typed_data';
 import 'package:flterm/flterm.dart';
 import 'package:material_ui/material_ui.dart';
 
-class DemoPage extends StatefulWidget {
-  final TerminalTheme? theme;
-
-  const DemoPage({super.key, this.theme});
-
+class const DemoPage({super.key, final TerminalTheme? theme})
+    extends StatefulWidget {
   @override
   State<DemoPage> createState() => _DemoPageState();
 }
 
-class _DemoPageState extends State<DemoPage> {
+class _DemoPageState() extends State<DemoPage> {
   late final _controller = TerminalController();
 
   @override

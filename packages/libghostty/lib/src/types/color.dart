@@ -13,9 +13,7 @@ import 'package:meta/meta.dart';
 /// }
 /// ```
 @immutable
-sealed class CellColor {
-  const CellColor();
-}
+sealed class const CellColor();
 
 /// An RGB color with 8-bit components (0-255).
 ///
@@ -26,18 +24,16 @@ sealed class CellColor {
 /// const red = RgbColor(255, 0, 0);
 /// terminal.foreground = red;
 /// ```
-final class RgbColor extends CellColor {
+final class const RgbColor(
   /// The red component in the inclusive range 0-255.
-  final int r;
+  final int r,
 
   /// The green component in the inclusive range 0-255.
-  final int g;
+  final int g,
 
   /// The blue component in the inclusive range 0-255.
-  final int b;
-
-  const RgbColor(this.r, this.g, this.b);
-
+  final int b,
+) extends CellColor {
   @override
   int get hashCode => Object.hash(RgbColor, r, g, b);
 
@@ -56,9 +52,7 @@ final class RgbColor extends CellColor {
 ///
 /// Indicates no explicit color was set by an SGR sequence, so the terminal
 /// should use its configured default.
-final class DefaultColor extends CellColor {
-  const DefaultColor();
-
+final class const DefaultColor() extends CellColor {
   @override
   int get hashCode => (DefaultColor).hashCode;
 
@@ -72,12 +66,10 @@ final class DefaultColor extends CellColor {
 /// A color referenced by palette index (0-255).
 ///
 /// Resolve against the terminal's active palette to obtain RGB values.
-final class PaletteColor extends CellColor {
+final class const PaletteColor(
   /// The palette entry in the inclusive range 0-255.
-  final int index;
-
-  const PaletteColor(this.index);
-
+  final int index,
+) extends CellColor {
   @override
   int get hashCode => Object.hash(PaletteColor, index);
 
@@ -91,15 +83,13 @@ final class PaletteColor extends CellColor {
 
 /// An X11 color name recognized by libghostty's color parser.
 @immutable
-final class X11ColorName {
+final class const X11ColorName({
   /// Canonical color name.
-  final String name;
+  required final String name,
 
   /// RGB value associated with [name].
-  final RgbColor color;
-
-  const X11ColorName({required this.name, required this.color});
-
+  required final RgbColor color,
+}) {
   @override
   int get hashCode => Object.hash(name, color);
 
@@ -113,35 +103,35 @@ final class X11ColorName {
 /// Provides named constants for the 8 standard and 8 bright colors
 /// defined by the terminal color palette.
 extension type const NamedColor._(int index) implements int {
-  const NamedColor.black() : index = 0;
+  const new black() : index = 0;
 
-  const NamedColor.red() : index = 1;
+  const new red() : index = 1;
 
-  const NamedColor.green() : index = 2;
+  const new green() : index = 2;
 
-  const NamedColor.yellow() : index = 3;
+  const new yellow() : index = 3;
 
-  const NamedColor.blue() : index = 4;
+  const new blue() : index = 4;
 
-  const NamedColor.magenta() : index = 5;
+  const new magenta() : index = 5;
 
-  const NamedColor.cyan() : index = 6;
+  const new cyan() : index = 6;
 
-  const NamedColor.white() : index = 7;
+  const new white() : index = 7;
 
-  const NamedColor.brightBlack() : index = 8;
+  const new brightBlack() : index = 8;
 
-  const NamedColor.brightRed() : index = 9;
+  const new brightRed() : index = 9;
 
-  const NamedColor.brightGreen() : index = 10;
+  const new brightGreen() : index = 10;
 
-  const NamedColor.brightYellow() : index = 11;
+  const new brightYellow() : index = 11;
 
-  const NamedColor.brightBlue() : index = 12;
+  const new brightBlue() : index = 12;
 
-  const NamedColor.brightMagenta() : index = 13;
+  const new brightMagenta() : index = 13;
 
-  const NamedColor.brightCyan() : index = 14;
+  const new brightCyan() : index = 14;
 
-  const NamedColor.brightWhite() : index = 15;
+  const new brightWhite() : index = 15;
 }

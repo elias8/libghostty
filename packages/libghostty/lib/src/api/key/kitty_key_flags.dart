@@ -17,31 +17,31 @@ import 'package:meta/meta.dart';
 /// ```
 extension type const KittyKeyFlags._(int value) {
   /// All Kitty keyboard protocol flags enabled.
-  const KittyKeyFlags.all() : value = 0x1F;
+  const new all() : value = 0x1F;
 
   /// Kitty keyboard protocol disabled (all flags off). The encoder uses
   /// legacy encoding in this state.
-  const KittyKeyFlags.disabled() : value = 0;
+  const new disabled() : value = 0;
 
   /// Disambiguate escape codes so that keys like Escape, Enter, Tab, and
   /// Backspace are reported unambiguously.
-  const KittyKeyFlags.disambiguate() : value = 1 << 0;
+  const new disambiguate() : value = 1 << 0;
 
   @internal
-  const KittyKeyFlags.fromValue(this.value);
+  const new fromValue(this.value);
 
   /// Report all key events, including those normally handled by the terminal
   /// itself (e.g. Ctrl+C).
-  const KittyKeyFlags.reportAll() : value = 1 << 3;
+  const new reportAll() : value = 1 << 3;
 
   /// Report alternate key codes in the escape sequence.
-  const KittyKeyFlags.reportAlternates() : value = 1 << 2;
+  const new reportAlternates() : value = 1 << 2;
 
   /// Report associated text with key events.
-  const KittyKeyFlags.reportAssociated() : value = 1 << 4;
+  const new reportAssociated() : value = 1 << 4;
 
   /// Report key press and release events (not just press).
-  const KittyKeyFlags.reportEvents() : value = 1 << 1;
+  const new reportEvents() : value = 1 << 1;
 
   /// Whether all flags are off (legacy encoding).
   bool get isDisabled => value == 0;

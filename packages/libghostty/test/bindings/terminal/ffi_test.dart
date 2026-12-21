@@ -408,7 +408,7 @@ void main() {
   });
 }
 
-final class _FailingCallbackAllocator implements Allocator {
+final class _FailingCallbackAllocator() implements Allocator {
   final failure = StateError('forced callback allocation failure');
   final allocations = <int, Pointer<NativeType>>{};
   final freeCounts = <int, int>{};

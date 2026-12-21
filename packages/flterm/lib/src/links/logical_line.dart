@@ -10,26 +10,23 @@ import '../foundation/cell_range.dart';
 /// every text offset has a source cell in [map], and every retained cell has a
 /// text start/end offset used by link detectors.
 @internal
-final class LogicalLine {
-  final String text;
-  final List<Position> map;
-  final List<Position> cells;
-  final List<String?> uris;
-  final List<int> _cellStartOffsets;
-  final List<int> _cellEndOffsets;
-
-  LogicalLine(this.text, this.map, this.cells, this.uris)
-    : _cellStartOffsets = _startOffsetsFor(map, cells),
-      _cellEndOffsets = _endOffsetsFor(map, cells);
-
-  const LogicalLine._(
-    this.text,
-    this.map,
-    this.cells,
-    this.uris,
-    this._cellStartOffsets,
-    this._cellEndOffsets,
-  );
+final class const LogicalLine._(
+  final String text,
+  final List<Position> map,
+  final List<Position> cells,
+  final List<String?> uris,
+  final List<int> _cellStartOffsets,
+  final List<int> _cellEndOffsets,
+) {
+  new(String text, List<Position> map, List<Position> cells, List<String?> uris)
+    : this._(
+        text,
+        map,
+        cells,
+        uris,
+        _startOffsetsFor(map, cells),
+        _endOffsetsFor(map, cells),
+      );
 
   /// Whether [position] is one of the retained visible cells.
   bool contains(Position position) => cells.contains(position);
@@ -158,7 +155,7 @@ final class LogicalLine {
   }
 }
 
-final class _LogicalLineBuilder {
+final class _LogicalLineBuilder() {
   final _text = StringBuffer();
   final List<Position> _map = [];
   final List<Position> _cells = [];

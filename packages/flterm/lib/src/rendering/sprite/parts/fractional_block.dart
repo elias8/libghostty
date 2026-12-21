@@ -1,14 +1,12 @@
 part of '../sprite_face.dart';
 
-final class FractionalBlock extends SpriteGlyph {
-  final double alpha;
-  final double x0;
-  final double y0;
-  final double x1;
-  final double y1;
-
-  const FractionalBlock(this.x0, this.y0, this.x1, this.y1, {this.alpha = 1.0});
-
+final class const FractionalBlock(
+  final double x0,
+  final double y0,
+  final double x1,
+  final double y1, {
+  final double alpha = 1.0,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final originalColor = ctx.fill.color;

@@ -9,9 +9,9 @@ import 'package:test/test.dart';
 void main() {
   test('generates hashes and metadata for the current source pin', () async {
     final script = File('tool/generate_binary_hash.dart').absolute.path;
-    final packageConfig = File(
-      '../../.dart_tool/package_config.json',
-    ).absolute.path;
+    final packageConfig = File('../../.dart_tool/package_config.json')
+        .absolute
+        .path;
     final tmp = Directory.systemTemp.createTempSync('generate_hashes_test_');
     addTearDown(() => tmp.deleteSync(recursive: true));
     const commit = '9fff23493f87a2a9a9b56b29dca45e27d5adf27e';
@@ -28,9 +28,8 @@ void main() {
     );
 
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
-    final generated = File(
-      '${tmp.path}/lib/src/hook/asset_hashes.dart',
-    ).readAsStringSync();
+    final generated = File('${tmp.path}/lib/src/hook/asset_hashes.dart')
+        .readAsStringSync();
     expect(generated, contains("const prebuiltGhosttyCommit = '$commit';"));
     expect(generated, contains("const releaseTag = 'libghostty-v1';"));
     expect(

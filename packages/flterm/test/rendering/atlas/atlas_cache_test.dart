@@ -133,9 +133,12 @@ void main() {
           cache.addCodepoint(0x41, bold: false, italic: false) as AtlasEntry;
       final bold =
           cache.addCodepoint(0x41, bold: true, italic: false) as AtlasEntry;
-      final wide =
-          cache.addCodepoint(0x41, bold: false, italic: false, span: 2)
-              as AtlasEntry;
+      final wide = cache.addCodepoint(
+        0x41,
+        bold: false,
+        italic: false,
+        span: 2,
+      ) as AtlasEntry;
 
       expect(bold, isNot(same(plain)));
       expect(wide, isNot(same(plain)));
@@ -187,9 +190,12 @@ void main() {
     test('sprite span participates in the cache key', () {
       final single =
           cache.addCodepoint(0x2500, bold: false, italic: false) as AtlasEntry;
-      final wide =
-          cache.addCodepoint(0x2500, bold: false, italic: false, span: 2)
-              as AtlasEntry;
+      final wide = cache.addCodepoint(
+        0x2500,
+        bold: false,
+        italic: false,
+        span: 2,
+      ) as AtlasEntry;
 
       expect(wide, isNot(same(single)));
       expect(cache.size, 2);

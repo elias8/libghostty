@@ -7,7 +7,7 @@ import 'link_settings.dart';
 /// Resolution is string-based. Absolute paths are normalized, and relative
 /// paths are joined with the current working directory when one is available.
 @internal
-abstract final class LinkPathResolver {
+abstract final class LinkPathResolver() {
   static final _lineColumnPattern = RegExp(r'^(.*?):([0-9]+)(?::([0-9]+))?$');
   static final _windowsDrivePathPattern = RegExp(r'^[A-Za-z]:[\\/]');
   static final _windowsFileUriPathPattern = RegExp('^/[A-Za-z]:/');

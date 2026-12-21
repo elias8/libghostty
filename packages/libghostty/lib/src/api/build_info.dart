@@ -12,90 +12,69 @@ import '../generated/libghostty_enums.g.dart';
 /// print('${info.versionString} (${info.optimizeMode})');
 /// print('SIMD: ${info.simd}, Kitty graphics: ${info.kittyGraphics}');
 /// ```
-final class LibGhosttyBuildInfo {
+final class LibGhosttyBuildInfo._() {
   /// Singleton instance. All values are populated once on first access.
   static final instance = LibGhosttyBuildInfo._();
 
   /// Whether SIMD-accelerated code paths are enabled in the native library.
-  final bool simd;
+  final bool simd = _getBool(.simd);
 
   /// Whether Kitty graphics protocol support is available in the native
   /// library.
-  final bool kittyGraphics;
+  final bool kittyGraphics = _getBool(.kittyGraphics);
 
   /// Whether tmux control mode support is available in the native library.
-  final bool tmuxControlMode;
+  final bool tmuxControlMode = _getBool(.tmuxControlMode);
 
   /// Whether the snapshot feature is enabled.
-  final bool featureSnapshot;
+  final bool featureSnapshot = _getBool(.featureSnapshot);
 
   /// Whether the formatter feature is enabled.
-  final bool featureFormatter;
+  final bool featureFormatter = _getBool(.featureFormatter);
 
   /// Whether the selection feature is enabled.
-  final bool featureSelection;
+  final bool featureSelection = _getBool(.featureSelection);
 
   /// Whether the search feature is enabled.
-  final bool featureSearch;
+  final bool featureSearch = _getBool(.featureSearch);
 
   /// Whether the render state feature is enabled.
-  final bool featureRenderState;
+  final bool featureRenderState = _getBool(.featureRenderState);
 
   /// Whether the input encoding feature is enabled.
-  final bool featureInputEncode;
+  final bool featureInputEncode = _getBool(.featureInputEncode);
 
   /// Whether the color feature is enabled.
-  final bool featureColor;
+  final bool featureColor = _getBool(.featureColor);
 
   /// Whether the grid introspection feature is enabled.
-  final bool featureGridIntrospection;
+  final bool featureGridIntrospection = _getBool(.featureGridIntrospection);
 
   /// Whether the glyph protocol feature is enabled.
-  final bool featureGlyphProtocol;
+  final bool featureGlyphProtocol = _getBool(.featureGlyphProtocol);
 
   /// Optimization mode the library was built with (debug, release-safe,
   /// release-small, or release-fast).
-  final OptimizeMode optimizeMode;
+  final OptimizeMode optimizeMode = .fromValue(_getInt(.optimize));
 
   /// Full version string (e.g. "1.2.3" or "1.2.3-dev+abcdef").
-  final String versionString;
+  final String versionString = _getString(.versionString);
 
   /// Major version number.
-  final int versionMajor;
+  final int versionMajor = _getInt(.versionMajor);
 
   /// Minor version number.
-  final int versionMinor;
+  final int versionMinor = _getInt(.versionMinor);
 
   /// Patch version number.
-  final int versionPatch;
+  final int versionPatch = _getInt(.versionPatch);
 
   /// Pre-release metadata string. Empty if no pre-release metadata is present.
-  final String versionPre;
+  final String versionPre = _getString(.versionPre);
 
   /// Build metadata string (e.g. commit hash). Empty if no build metadata
   /// is present.
-  final String versionBuild;
-
-  LibGhosttyBuildInfo._()
-    : simd = _getBool(.simd),
-      kittyGraphics = _getBool(.kittyGraphics),
-      tmuxControlMode = _getBool(.tmuxControlMode),
-      featureSnapshot = _getBool(.featureSnapshot),
-      featureFormatter = _getBool(.featureFormatter),
-      featureSelection = _getBool(.featureSelection),
-      featureSearch = _getBool(.featureSearch),
-      featureRenderState = _getBool(.featureRenderState),
-      featureInputEncode = _getBool(.featureInputEncode),
-      featureColor = _getBool(.featureColor),
-      featureGridIntrospection = _getBool(.featureGridIntrospection),
-      featureGlyphProtocol = _getBool(.featureGlyphProtocol),
-      optimizeMode = .fromValue(_getInt(.optimize)),
-      versionString = _getString(.versionString),
-      versionMajor = _getInt(.versionMajor),
-      versionMinor = _getInt(.versionMinor),
-      versionPatch = _getInt(.versionPatch),
-      versionPre = _getString(.versionPre),
-      versionBuild = _getString(.versionBuild);
+  final String versionBuild = _getString(.versionBuild);
 
   static bool _getBool(BuildInfo data) => bindings.utility.buildInfoBool(data);
 

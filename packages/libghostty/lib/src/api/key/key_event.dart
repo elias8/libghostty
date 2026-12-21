@@ -21,7 +21,7 @@ part of '../terminal/terminal.dart';
 ///
 /// event.dispose();
 /// ```
-final class KeyEvent {
+final class KeyEvent() {
   static final _finalizer = Finalizer(bindings.key.keyEventFree);
 
   final LibGhosttyHandle _handle;
@@ -34,7 +34,7 @@ final class KeyEvent {
   /// between encode calls.
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
-  KeyEvent() : _handle = bindings.key.keyEventNew() {
+  this : _handle = bindings.key.keyEventNew() {
     _finalizer.attach(this, _handle, detach: this);
   }
 
