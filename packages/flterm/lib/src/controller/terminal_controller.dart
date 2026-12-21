@@ -26,7 +26,7 @@ part 'terminal_session.dart';
 typedef OnResize = void Function(int cols, int rows);
 
 /// Describes the snapshot restoration lifecycle of a [TerminalController].
-enum RestorationState {
+enum RestorationState() {
   /// The controller was not created from a snapshot.
   none,
 
@@ -73,12 +73,12 @@ enum RestorationState {
 /// pty.onData = (bytes) => controller.write(bytes);
 /// controller.sendText('ls -la\n');
 /// ```
-sealed class TerminalController implements Listenable {
+sealed class TerminalController._() implements Listenable {
   /// Creates a controller with the given [config].
   ///
   /// The terminal is created immediately with the initial dimensions, modes,
   /// resource limits, and other behavior from [config].
-  factory TerminalController({TerminalConfig config}) = TerminalSession;
+  factory({TerminalConfig config}) = TerminalSession;
 
   /// Creates a controller from libghostty snapshot [bytes].
   ///
@@ -113,7 +113,7 @@ sealed class TerminalController implements Listenable {
   ///   ..onOutput = backend.write;
   /// final view = TerminalView(controller: controller);
   /// ```
-  factory TerminalController.fromSnapshot(
+  factory fromSnapshot(
     Uint8List bytes, {
     bool progressive,
     int? maxContinuationBytes,
@@ -122,8 +122,6 @@ sealed class TerminalController implements Listenable {
     bool preserveSnapshotColors,
     bool compressHistory,
   }) = TerminalSession.fromSnapshot;
-
-  TerminalController._();
 
   /// The active [TerminalScreen] buffer, either primary or alternate.
   ///

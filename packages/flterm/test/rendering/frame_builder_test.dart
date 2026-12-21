@@ -76,14 +76,12 @@ void main() {
     ) {
       final glyphByRect = <String, String>{};
       for (final glyph in glyphs) {
-        final entry =
-            atlas.addCodepoint(
-                  glyph.runes.single,
-                  bold: false,
-                  italic: false,
-                  span: 2,
-                )
-                as AtlasEntry;
+        final entry = atlas.addCodepoint(
+          glyph.runes.single,
+          bold: false,
+          italic: false,
+          span: 2,
+        ) as AtlasEntry;
         glyphByRect[entryRectKey(entry)] = glyph;
       }
       return [

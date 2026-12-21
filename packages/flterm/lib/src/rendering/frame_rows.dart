@@ -41,15 +41,21 @@ bool _isSymbolCodepoint(int codepoint) {
   };
 }
 
-enum _CellHighlight { none, searchMatch, selection, selectedSearchMatch }
+enum _CellHighlight() {
+  none,
+  searchMatch,
+  selection,
+  selectedSearchMatch,
+}
 
 /// Rebuilds rows, owning cell traversal, style transitions, and channel runs.
-final class _RowBuilder {
-  final Atlas _atlas;
-  final PaintState _state;
-  final SpriteBuffer _sprites;
-  final CellContentResolver _content;
-  final _StyleCache _styles;
+final class _RowBuilder({
+  required final Atlas _atlas,
+  required final SpriteBuffer _sprites,
+  required final PaintState _state,
+  required final CellContentResolver _content,
+}) {
+  final _styles = _StyleCache(_state);
   final _searchHighlights = _SearchHighlights();
   final _operatorCodepoints = <int>[];
   var _operatorX = 0.0;
@@ -88,13 +94,6 @@ final class _RowBuilder {
   var _preeditEmitted = false;
   var _previousSymbol = false;
   late _DecodedRow _row;
-
-  _RowBuilder({
-    required this._atlas,
-    required this._sprites,
-    required this._state,
-    required this._content,
-  }) : _styles = _StyleCache(_state);
 
   void beginFrame(LinkSnapshot links) {
     _metrics = _state.metrics;
@@ -681,7 +680,7 @@ final class _RowBuilder {
 }
 
 /// Cell coverage precomputed when a search snapshot changes.
-final class _SearchHighlights {
+final class _SearchHighlights() {
   var _cells = Uint8List(0);
   var _active = false;
   var _cols = 0;

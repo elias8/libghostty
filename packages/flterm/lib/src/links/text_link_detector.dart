@@ -11,7 +11,7 @@ import 'text_link_patterns.dart';
 /// Built-in detection normalizes the matched text into URI or file data.
 /// Custom detection preserves regex capture groups in the link data.
 @internal
-final class TextLinkDetector {
+final class TextLinkDetector() {
   /// Returns built-in URL, URI, and file path matches.
   ///
   /// The detector scans logical-line text with [TextLinkPatterns.link], trims

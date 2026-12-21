@@ -8,50 +8,30 @@ import 'package:meta/meta.dart';
 /// can therefore commit every non-null instance without repeating validation.
 @immutable
 @internal
-final class SurfaceGeometry {
+final class const SurfaceGeometry._({
+  required final int cols,
+  required final int rows,
+  required final double cellWidth,
+  required final double cellHeight,
+  required final double paddingLeft,
+  required final double paddingRight,
+  required final double paddingTop,
+  required final double paddingBottom,
+  required final double devicePixelRatio,
+  required final int cellWidthPx,
+  required final int cellHeightPx,
+  required final int paddingLeftPx,
+  required final int paddingRightPx,
+  required final int paddingTopPx,
+  required final int paddingBottomPx,
+  required final int screenWidth,
+  required final int screenHeight,
+}) {
   /// Maximum grid dimension representable by the native terminal geometry.
   static const _maxGridDimension = 0xffff;
 
   /// Maximum physical dimension representable by mouse-coordinate encoding.
   static const _maxMouseDimension = 0xffffffff;
-
-  final int cols;
-  final int rows;
-  final double cellWidth;
-  final double cellHeight;
-  final double paddingLeft;
-  final double paddingRight;
-  final double paddingTop;
-  final double paddingBottom;
-  final double devicePixelRatio;
-  final int cellWidthPx;
-  final int cellHeightPx;
-  final int paddingLeftPx;
-  final int paddingRightPx;
-  final int paddingTopPx;
-  final int paddingBottomPx;
-  final int screenWidth;
-  final int screenHeight;
-
-  const SurfaceGeometry._({
-    required this.cols,
-    required this.rows,
-    required this.cellWidth,
-    required this.cellHeight,
-    required this.paddingLeft,
-    required this.paddingRight,
-    required this.paddingTop,
-    required this.paddingBottom,
-    required this.devicePixelRatio,
-    required this.cellWidthPx,
-    required this.cellHeightPx,
-    required this.paddingLeftPx,
-    required this.paddingRightPx,
-    required this.paddingTopPx,
-    required this.paddingBottomPx,
-    required this.screenWidth,
-    required this.screenHeight,
-  });
 
   @override
   int get hashCode => Object.hash(
@@ -178,46 +158,34 @@ final class SurfaceGeometry {
 /// no consumer can observe a partially updated measurement.
 @internal
 @immutable
-final class SurfaceMeasurement {
+final class const SurfaceMeasurement({
   /// Number of measured terminal columns.
-  final int cols;
+  required final int cols,
 
   /// Number of measured terminal rows.
-  final int rows;
+  required final int rows,
 
   /// Logical width of one terminal cell.
-  final double cellWidth;
+  required final double cellWidth,
 
   /// Logical height of one terminal cell.
-  final double cellHeight;
+  required final double cellHeight,
 
   /// Logical padding before the grid's horizontal origin.
-  final double paddingLeft;
+  required final double paddingLeft,
 
   /// Logical padding after the grid's horizontal extent.
-  final double paddingRight;
+  required final double paddingRight,
 
   /// Logical padding before the grid's vertical origin.
-  final double paddingTop;
+  required final double paddingTop,
 
   /// Logical padding after the grid's vertical extent.
-  final double paddingBottom;
+  required final double paddingBottom,
 
   /// Number of physical pixels represented by one logical pixel.
-  final double devicePixelRatio;
-
-  const SurfaceMeasurement({
-    required this.cols,
-    required this.rows,
-    required this.cellWidth,
-    required this.cellHeight,
-    required this.paddingLeft,
-    required this.paddingRight,
-    required this.paddingTop,
-    required this.paddingBottom,
-    required this.devicePixelRatio,
-  });
-
+  required final double devicePixelRatio,
+}) {
   @override
   int get hashCode => Object.hash(
     cols,

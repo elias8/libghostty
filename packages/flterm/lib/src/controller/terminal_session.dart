@@ -1,6 +1,10 @@
 part of 'terminal_controller.dart';
 
-enum _RenderHoldPhase { released, captured, releaseAfterWrite }
+enum _RenderHoldPhase() {
+  released,
+  captured,
+  releaseAfterWrite,
+}
 
 typedef _TerminalSessionState = ({
   TerminalScreen activeScreen,
@@ -65,7 +69,7 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
   _ViewLease? _viewLease;
   Mods _virtualMods = const .none();
 
-  factory TerminalSession({TerminalConfig config = const TerminalConfig()}) {
+  factory({TerminalConfig config = const TerminalConfig()}) {
     final terminal = Terminal(cols: config.cols, rows: config.rows);
     try {
       return TerminalSession._new(terminal, config);
@@ -75,7 +79,7 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
     }
   }
 
-  factory TerminalSession.fromSnapshot(
+  factory fromSnapshot(
     Uint8List bytes, {
     bool progressive = true,
     int? maxContinuationBytes,
@@ -119,14 +123,14 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
     }
   }
 
-  TerminalSession._new(this._terminal, this._config)
+  new _new(this._terminal, this._config)
     : _deferResize = false,
       _preserveSnapshotColors = false,
       super._() {
     _initialize(applyConfig: true);
   }
 
-  TerminalSession._restored(
+  new _restored(
     this._terminal, {
     required this._deferResize,
     required this._preserveSnapshotColors,
@@ -1049,11 +1053,8 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
   }
 }
 
-final class _ViewLease {
-  final TerminalSession _controller;
+final class _ViewLease(final TerminalSession _controller) {
   var _released = false;
-
-  _ViewLease(this._controller);
 
   void release() {
     if (_released) return;

@@ -457,7 +457,7 @@ void main() {
   });
 }
 
-final class _Fixture {
+final class _Fixture() {
   static const metrics = CellMetrics(
     cellWidth: 8,
     cellHeight: 16,
@@ -472,7 +472,7 @@ final class _Fixture {
 
   SelectionInteraction get selection => attachment.selectionInput;
 
-  _Fixture()
+  this
     : controller = TerminalController(
         config: const TerminalConfig(cols: 8, rows: 3),
       ) {
@@ -588,11 +588,8 @@ final class _Fixture {
   }
 }
 
-final class _TestDrag {
-  final TestGesture _gesture;
+final class _TestDrag(final TestGesture _gesture) {
   var _active = true;
-
-  _TestDrag(this._gesture);
 
   Future<void> dispose() async {
     if (!_active) return;
@@ -611,12 +608,12 @@ final class _TestDrag {
   Future<void> moveTo(Offset position) => _gesture.moveTo(position);
 }
 
-final class _PaintOrderRecorder extends CustomPainter {
-  final String label;
-  final List<String> paintOrder;
-
-  _PaintOrderRecorder(this.label, this.paintOrder, Listenable repaint)
-    : super(repaint: repaint);
+final class _PaintOrderRecorder(
+  final String label,
+  final List<String> paintOrder,
+  Listenable repaint,
+) extends CustomPainter {
+  this : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) => paintOrder.add(label);

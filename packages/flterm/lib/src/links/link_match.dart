@@ -9,23 +9,16 @@ import 'link_settings.dart';
 /// length, and source order decide which candidate survives.
 @internal
 @immutable
-final class LinkMatch {
-  final int priority;
-  final bool hoverOnly;
+final class const LinkMatch({
+  required final ActivatedLink link,
+  required final int priority,
+  required final bool hoverOnly,
 
   /// Stable tie-breaker for otherwise equivalent matches.
   ///
   /// Lower values win.
-  final int sourceOrder;
-  final ActivatedLink link;
-
-  const LinkMatch({
-    required this.link,
-    required this.priority,
-    required this.hoverOnly,
-    required this.sourceOrder,
-  });
-
+  required final int sourceOrder,
+}) {
   @override
   int get hashCode => Object.hash(priority, hoverOnly, sourceOrder, link);
 

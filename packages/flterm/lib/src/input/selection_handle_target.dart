@@ -7,29 +7,18 @@ import 'package:flutter/widgets.dart';
 import 'selection_handle_geometry.dart';
 import 'selection_session.dart';
 
-final class SelectionHandleTarget extends StatelessWidget {
+final class const SelectionHandleTarget({
+  super.key,
+  required final SelectionHandleLayout layout,
+  required final double lineHeight,
+  required final TextSelectionControls controls,
+  required final GestureDragCancelCallback onDragCancel,
+  required final GestureDragEndCallback onDragEnd,
+  required final GestureDragStartCallback onDragStart,
+  required final GestureDragUpdateCallback onDragUpdate,
+  required final Offset? peerAnchor,
+}) extends StatelessWidget {
   static const _minimumInteractiveDimension = 48.0;
-
-  final Offset? peerAnchor;
-  final double lineHeight;
-  final SelectionHandleLayout layout;
-  final TextSelectionControls controls;
-  final GestureDragEndCallback onDragEnd;
-  final GestureDragStartCallback onDragStart;
-  final GestureDragCancelCallback onDragCancel;
-  final GestureDragUpdateCallback onDragUpdate;
-
-  const SelectionHandleTarget({
-    super.key,
-    required this.layout,
-    required this.lineHeight,
-    required this.controls,
-    required this.onDragCancel,
-    required this.onDragEnd,
-    required this.onDragStart,
-    required this.onDragUpdate,
-    required this.peerAnchor,
-  });
 
   @override
   Widget build(BuildContext context) {
@@ -121,18 +110,12 @@ final class SelectionHandleTarget extends StatelessWidget {
   );
 }
 
-final class _ClosestHandleHitRegion extends SingleChildRenderObjectWidget {
-  final Offset anchor;
-  final Offset? peerAnchor;
-  final Rect? peerBounds;
-
-  const _ClosestHandleHitRegion({
-    required this.anchor,
-    required this.peerAnchor,
-    required this.peerBounds,
-    required super.child,
-  });
-
+final class const _ClosestHandleHitRegion({
+  required final Offset anchor,
+  required final Offset? peerAnchor,
+  required final Rect? peerBounds,
+  required super.child,
+}) extends SingleChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) =>
       _RenderClosestHandleHitRegion(anchor, peerAnchor, peerBounds);
@@ -149,13 +132,11 @@ final class _ClosestHandleHitRegion extends SingleChildRenderObjectWidget {
   }
 }
 
-final class _RenderClosestHandleHitRegion extends RenderProxyBox {
-  Offset anchor;
-  Offset? peerAnchor;
-  Rect? peerBounds;
-
-  _RenderClosestHandleHitRegion(this.anchor, this.peerAnchor, this.peerBounds);
-
+final class _RenderClosestHandleHitRegion(
+  var Offset anchor,
+  var Offset? peerAnchor,
+  var Rect? peerBounds,
+) extends RenderProxyBox {
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     final peerAnchor = this.peerAnchor;
@@ -169,7 +150,7 @@ final class _RenderClosestHandleHitRegion extends RenderProxyBox {
   }
 }
 
-final class _SelectionHandleDragRecognizer extends PanGestureRecognizer {
+final class _SelectionHandleDragRecognizer() extends PanGestureRecognizer {
   @override
   void addAllowedPointer(PointerDownEvent event) {
     super.addAllowedPointer(event);

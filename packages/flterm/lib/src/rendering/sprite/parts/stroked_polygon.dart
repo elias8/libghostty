@@ -1,11 +1,9 @@
 part of '../sprite_face.dart';
 
-final class StrokedPolygon extends SpriteGlyph {
-  final bool closed;
-  final List<(double, double)> vertices;
-
-  const StrokedPolygon(this.vertices, {this.closed = true});
-
+final class const StrokedPolygon(
+  final List<(double, double)> vertices, {
+  final bool closed = true,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final w = cell.width;

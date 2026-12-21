@@ -1,17 +1,12 @@
 import '../protocol.dart';
 import 'model.dart';
 
-enum _FramePhase {
+enum _FramePhase(final String label, final String metricPrefix) {
   /// Framework build work recorded on Flutter's UI thread.
   ui('UI', 'ui'),
 
   /// Engine raster work recorded after the UI phase.
-  raster('raster', 'raster');
-
-  const _FramePhase(this.label, this.metricPrefix);
-
-  final String label;
-  final String metricPrefix;
+  raster('raster', 'raster'),
 }
 
 String formatBenchmarkReport(BenchmarkReport report) {

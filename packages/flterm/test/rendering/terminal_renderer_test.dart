@@ -890,7 +890,7 @@ bool _containsRgba(Uint8List pixels, int red, int green, int blue, int alpha) {
   return false;
 }
 
-class _TrackingAtlasPool extends AtlasPool {
+class _TrackingAtlasPool() extends AtlasPool {
   final acquiredKeys = <AtlasConfig>[];
 
   @override
@@ -900,7 +900,7 @@ class _TrackingAtlasPool extends AtlasPool {
   }
 }
 
-class _TestViewportOffset extends ViewportOffset {
+class _TestViewportOffset() extends ViewportOffset {
   double _pixels = 0;
 
   @override

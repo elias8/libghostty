@@ -16,17 +16,15 @@ import 'package:meta/meta.dart';
 /// );
 /// ```
 @immutable
-sealed class DynamicColor {
-  const DynamicColor();
-
+sealed class const DynamicColor() {
   /// Resolves to the cell's own background at paint time.
-  const factory DynamicColor.cellBackground() = _CellBackground;
+  const factory cellBackground() = _CellBackground;
 
   /// Resolves to the cell's own foreground at paint time.
-  const factory DynamicColor.cellForeground() = _CellForeground;
+  const factory cellForeground() = _CellForeground;
 
   /// A fixed RGB color.
-  const factory DynamicColor.fixed(Color color) = _FixedColor;
+  const factory fixed(Color color) = _FixedColor;
 
   /// The underlying [Color] if this is `DynamicColor.fixed(...)`, otherwise
   /// null. Use for APIs that only accept a fixed RGB value.
@@ -36,9 +34,7 @@ sealed class DynamicColor {
   Color resolve({required Color cellForeground, required Color cellBackground});
 }
 
-final class _CellBackground extends DynamicColor {
-  const _CellBackground();
-
+final class const _CellBackground() extends DynamicColor {
   @override
   int get hashCode => (_CellBackground).hashCode;
 
@@ -55,9 +51,7 @@ final class _CellBackground extends DynamicColor {
   String toString() => 'DynamicColor.cellBackground()';
 }
 
-final class _CellForeground extends DynamicColor {
-  const _CellForeground();
-
+final class const _CellForeground() extends DynamicColor {
   @override
   int get hashCode => (_CellForeground).hashCode;
 
@@ -74,11 +68,7 @@ final class _CellForeground extends DynamicColor {
   String toString() => 'DynamicColor.cellForeground()';
 }
 
-final class _FixedColor extends DynamicColor {
-  final Color color;
-
-  const _FixedColor(this.color);
-
+final class const _FixedColor(final Color color) extends DynamicColor {
   @override
   Color? get fixedColor => color;
 

@@ -12,14 +12,12 @@ import '../atlas/sprite_buffer.dart';
 /// The atlas stores white glyph bitmaps tinted per-sprite via
 /// [BlendMode.modulate] to produce colored text with zero per-glyph draw
 /// calls.
-class TerminalTextPainter {
-  final Paint _paint;
-  final Atlas _atlas;
-  final AtlasSprites _wide;
-  final AtlasSprites _regular;
-
-  TerminalTextPainter(this._atlas, this._wide, this._regular)
-    : _paint = Paint();
+class TerminalTextPainter(
+  final Atlas _atlas,
+  final AtlasSprites _wide,
+  final AtlasSprites _regular,
+) {
+  final _paint = Paint();
 
   void paint(Canvas canvas) {
     final inverseDpr = 1 / _atlas.devicePixelRatio;

@@ -28,7 +28,14 @@ typedef _TextKey = ({
 typedef _SpriteKey = ({int codepoint, int span});
 
 /// Caches atlas entries and delegates rasterization on cache miss.
-class AtlasCache {
+class AtlasCache({
+  required final AtlasBudget _budget,
+  required final TextLane _textLane,
+  required final EmojiLane _emojiLane,
+  required final SpriteLane _spriteLane,
+  required final DecorationLane _decorationLane,
+  SpriteFace? spriteFace,
+}) {
   // Printable ASCII excluding space; space does not rasterize.
   static const _printableAsciiStart = 0x21; // !
   static const _printableAsciiEnd = 0x7E; // ~
@@ -39,13 +46,7 @@ class AtlasCache {
   static const _builtinSpriteStart = 0x2500;
   static const _singleCellTextSourcePadding = 2.0;
 
-  final AtlasBudget _budget;
-  final SpriteFace _spriteFace;
-  final TextLane _textLane;
-  final EmojiLane _emojiLane;
-  final SpriteLane _spriteLane;
-  final DecorationLane _decorationLane;
-
+  final SpriteFace _spriteFace = spriteFace ?? SpriteFace();
   final Map<_TextKey, AtlasEntry> _text = {};
   final Map<({String text, bool bold, bool italic, int span}), AtlasEntry>
   _emoji = {};
@@ -56,15 +57,6 @@ class AtlasCache {
     _printableAsciiCount,
     null,
   );
-
-  AtlasCache({
-    required this._budget,
-    required this._textLane,
-    required this._emojiLane,
-    required this._spriteLane,
-    required this._decorationLane,
-    SpriteFace? spriteFace,
-  }) : _spriteFace = spriteFace ?? SpriteFace();
 
   int get size {
     return _text.length + _emoji.length + _sprites.length + _decorations.length;

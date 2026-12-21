@@ -7,15 +7,13 @@ import 'link_match.dart';
 /// Link styling state for the visible viewport.
 @internal
 @immutable
-final class LinkSnapshot {
+final class const LinkSnapshot(
+  final List<LinkMatch> matches, {
+  final CellRange? highlighted,
+}) {
   static const empty = LinkSnapshot([]);
 
-  final List<LinkMatch> matches;
-  final CellRange? highlighted;
-
-  const LinkSnapshot(this.matches, {this.highlighted});
-
-  factory LinkSnapshot.highlighted(CellRange range) {
+  factory highlighted(CellRange range) {
     return LinkSnapshot(const [], highlighted: range);
   }
 

@@ -2,7 +2,7 @@
 ///
 /// Passed to [TerminalView.mouseAutoHide] to configure cursor visibility
 /// behavior.
-enum MouseAutoHide {
+enum MouseAutoHide() {
   /// Keeps the system cursor visible at all times.
   never,
 

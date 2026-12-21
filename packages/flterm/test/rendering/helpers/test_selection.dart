@@ -1,16 +1,10 @@
 import 'package:libghostty/libghostty.dart';
 
-final class TestSelection {
-  final Position start;
-  final Position end;
-  final bool rectangle;
-
-  const TestSelection({
-    required this.start,
-    required this.end,
-    this.rectangle = false,
-  });
-
+final class const TestSelection({
+  required final Position start,
+  required final Position end,
+  final bool rectangle = false,
+}) {
   void applyTo(Terminal terminal) {
     final state = RenderState()..update(terminal);
     try {

@@ -14,10 +14,7 @@ import 'atlas/atlas.dart';
 ///
 /// Contains grid dimensions, device pixel ratio, resolved terminal
 /// colors, cursor state, IME preedit state, and faint text opacity.
-final class PaintState {
-  TerminalTheme theme;
-  CellMetrics metrics;
-
+final class PaintState(var TerminalTheme theme, var CellMetrics metrics) {
   var rows = 0;
   var cols = 0;
   var blinkVisible = true;
@@ -31,7 +28,7 @@ final class PaintState {
   final terminalPaletteArgb = Uint32List(256);
 
   /// Alpha byte (0-255) applied to faint text foregrounds.
-  int faintAlpha;
+  int faintAlpha = (theme.faintOpacity * 255).ceil();
 
   var viewportOffset = 0;
 
@@ -48,8 +45,7 @@ final class PaintState {
   /// over the active composing range.
   var preeditActive = false;
 
-  PaintState(this.theme, this.metrics)
-    : faintAlpha = (theme.faintOpacity * 255).ceil() {
+  this {
     terminalForegroundArgb = theme.foreground.toARGB32();
     terminalBackgroundArgb = theme.background.toARGB32();
     _updateThemePalette();

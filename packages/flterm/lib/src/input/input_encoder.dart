@@ -10,16 +10,13 @@ import 'input_message.dart';
 /// without owning Flutter focus, gesture, or text-input lifecycle. Reusing the
 /// native events and encoders avoids allocations on input hot paths. Each input
 /// kind acquires its resources on first use.
-final class InputEncoder {
-  final Terminal _terminal;
+final class InputEncoder(final Terminal _terminal) {
   KeyEvent? _keyEvent;
   MouseEvent? _mouseEvent;
   KeyEncoder? _keyEncoder;
   MouseEncoder? _mouseEncoder;
   SurfaceGeometry? _geometry;
   var _disposed = false;
-
-  InputEncoder(this._terminal);
 
   void dispose() {
     if (_disposed) return;

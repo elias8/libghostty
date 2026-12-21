@@ -1,12 +1,10 @@
 part of '../sprite_face.dart';
 
-final class BoxSpur extends SpriteGlyph {
-  final BoxSpurY y;
-  final BoxSpurSide side;
-  final BoxSpurHalf half;
-
-  const BoxSpur({required this.y, required this.side, required this.half});
-
+final class const BoxSpur({
+  required final BoxSpurY y,
+  required final BoxSpurSide side,
+  required final BoxSpurHalf half,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);
@@ -38,8 +36,18 @@ final class BoxSpur extends SpriteGlyph {
   }
 }
 
-enum BoxSpurHalf { top, bottom }
+enum BoxSpurHalf() {
+  top,
+  bottom,
+}
 
-enum BoxSpurSide { left, right }
+enum BoxSpurSide() {
+  left,
+  right,
+}
 
-enum BoxSpurY { top, center, bottom }
+enum BoxSpurY() {
+  top,
+  center,
+  bottom,
+}

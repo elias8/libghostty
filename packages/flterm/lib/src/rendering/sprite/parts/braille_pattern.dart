@@ -1,10 +1,6 @@
 part of '../sprite_face.dart';
 
-final class BraillePattern extends SpriteGlyph {
-  final int pattern;
-
-  const BraillePattern(this.pattern);
-
+final class const BraillePattern(final int pattern) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     if (pattern == 0) return;

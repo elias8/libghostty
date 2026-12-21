@@ -70,18 +70,12 @@ String benchmarkFontDigest({
 }
 
 /// Fixed terminal surface shared by every rendering workload.
-final class BenchmarkTerminalSurface extends StatelessWidget {
-  final Terminal terminal;
-  final Listenable frameChanges;
-  final AtlasPool atlasPool;
-
-  const BenchmarkTerminalSurface({
-    super.key,
-    required this.terminal,
-    required this.frameChanges,
-    required this.atlasPool,
-  });
-
+final class const BenchmarkTerminalSurface({
+  super.key,
+  required final Terminal terminal,
+  required final Listenable frameChanges,
+  required final AtlasPool atlasPool,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Directionality(

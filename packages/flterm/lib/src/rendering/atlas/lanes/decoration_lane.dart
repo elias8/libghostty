@@ -9,7 +9,8 @@ import 'atlas_lane.dart';
 import 'glyph_raster.dart';
 
 /// Rasterizes underline decoration geometry into the decoration atlas.
-class DecorationLane extends AtlasLane {
+class DecorationLane({super.initialSize, super.maxSize, super.budget})
+    extends AtlasLane {
   var _pxCellWidth = 0.0;
   var _pxCellHeight = 0.0;
   var _pxUnderlinePosition = 0.0;
@@ -19,8 +20,7 @@ class DecorationLane extends AtlasLane {
   // curly and double underlines to extend below the cell boundary.
   var _pxDecorationPadding = 0.0;
 
-  DecorationLane({super.initialSize, super.maxSize, super.budget})
-    : super(entryLane: .decoration);
+  this : super(entryLane: .decoration);
 
   @override
   void configure(AtlasConfig config) {
@@ -54,22 +54,14 @@ class DecorationLane extends AtlasLane {
   }
 }
 
-final class _DecorationRaster extends GlyphRaster {
-  final SgrUnderline style;
-  final double cellHeight;
-  final double underlinePosition;
-  final double thickness;
-  final double padding;
-
-  _DecorationRaster(
-    this.style,
-    super.extent,
-    this.cellHeight,
-    this.underlinePosition,
-    this.thickness,
-    this.padding,
-  );
-
+final class _DecorationRaster(
+  final SgrUnderline style,
+  super.extent,
+  final double cellHeight,
+  final double underlinePosition,
+  final double thickness,
+  final double padding,
+) extends GlyphRaster {
   @override
   void paintSource(Canvas canvas) {
     final width = extent.width;

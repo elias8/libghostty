@@ -2,20 +2,17 @@ import 'dart:ui' show Paragraph;
 
 typedef _ParagraphKey = (String, int, bool, bool);
 
-final class _ParagraphEntry {
-  final _ParagraphKey key;
-  final Paragraph paragraph;
+final class _ParagraphEntry(
+  final _ParagraphKey key,
+  final Paragraph paragraph,
+) {
   var borrowers = 0;
-
-  _ParagraphEntry(this.key, this.paragraph);
 }
 
-final class ShapedParagraphLease {
-  final ShapedParagraphCache _cache;
-  _ParagraphEntry? _entry;
-
-  ShapedParagraphLease._(this._cache, this._entry);
-
+final class ShapedParagraphLease._(
+  final ShapedParagraphCache _cache,
+  var _ParagraphEntry? _entry,
+) {
   Paragraph get paragraph => _entry!.paragraph;
 
   void release() {
@@ -28,7 +25,7 @@ final class ShapedParagraphLease {
 
 /// Retains shaped paragraphs for one atlas's font configuration and generation.
 /// Borrowed paragraphs survive disposal until their last row releases them.
-final class ShapedParagraphCache {
+final class ShapedParagraphCache() {
   static const _maxIdleEntries = 128;
   static const _maxIdleCodeUnits = 32768;
   final _entries = <_ParagraphKey, _ParagraphEntry>{};

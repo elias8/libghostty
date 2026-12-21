@@ -44,15 +44,13 @@ const _editorTranscript = [
 const _partialFrameDirtyRows = 3;
 
 /// Deterministic input prepared outside every timed benchmark region.
-abstract final class TerminalBenchmarkFixture {
+abstract final class TerminalBenchmarkFixture() {
   static const corpusLength = 4 * 1024 * 1024;
 
-  static final streamingOutput = _corpus(
-    _streamingRecords(),
-  ).asUnmodifiableView();
-  static final interactiveTuiOutput = _corpus(
-    _tuiRecords(),
-  ).asUnmodifiableView();
+  static final streamingOutput = _corpus(_streamingRecords())
+      .asUnmodifiableView();
+  static final interactiveTuiOutput = _corpus(_tuiRecords())
+      .asUnmodifiableView();
 
   static final inputDigest = _digest();
 

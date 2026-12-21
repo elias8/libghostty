@@ -11,24 +11,17 @@ import 'selection_handle_target.dart';
 import 'selection_session.dart';
 
 @internal
-final class SelectionHandleLayer extends StatelessWidget {
-  final Selection selection;
-  final CellMetrics metrics;
-  final void Function(SelectionEndpoint) onDragCancel;
-  final void Function(SelectionEndpoint, DragEndDetails) onDragEnd;
-  final void Function(SelectionEndpoint, DragUpdateDetails) onDragUpdate;
-  final void Function(SelectionHandleLayout, DragStartDetails) onDragStart;
-
-  const SelectionHandleLayer({
-    super.key,
-    required this.metrics,
-    required this.selection,
-    required this.onDragEnd,
-    required this.onDragStart,
-    required this.onDragCancel,
-    required this.onDragUpdate,
-  });
-
+final class const SelectionHandleLayer({
+  super.key,
+  required final CellMetrics metrics,
+  required final Selection selection,
+  required final void Function(SelectionEndpoint, DragEndDetails) onDragEnd,
+  required final void Function(SelectionHandleLayout, DragStartDetails)
+  onDragStart,
+  required final void Function(SelectionEndpoint) onDragCancel,
+  required final void Function(SelectionEndpoint, DragUpdateDetails)
+  onDragUpdate,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controls = switch (Theme.of(context).platform) {

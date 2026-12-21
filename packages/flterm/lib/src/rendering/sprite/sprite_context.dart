@@ -1,6 +1,6 @@
 part of 'sprite_face.dart';
 
-final class SpriteContext {
+final class SpriteContext() {
   final path = Path();
   final fill = Paint()..color = const Color(0xFFFFFFFF);
   final stroke = Paint()

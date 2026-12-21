@@ -39,47 +39,29 @@ typedef _SelectionSnapshot = ({Position? start, Position? end, bool rectangle});
 /// link activation or terminal mouse reporting. Cancellation releases every
 /// owned interaction before another pointer can claim it.
 @internal
-final class InteractionRegion extends StatefulWidget {
-  final Widget child;
-  final CellMetrics metrics;
-  final LinkInteraction links;
-  final Color terminalBackground;
-  final ScrollPhysics scrollPhysics;
-  final SelectionInteraction selection;
-  final TerminalGestureSettings settings;
-  final ValueGetter<Mods> readVirtualMods;
-  final ValueGetter<bool?> readMouseShiftCapture;
-  final ValueChanged<MouseInput> onMouseInput;
-  final ValueChanged<int> onViewportRowChanged;
-  final ValueChanged<ScrollInput> onScrollInput;
-  final ValueChanged<ActivatedLink>? onLinkActivate;
-  final ValueGetter<bool>? onContentInteraction;
-  final ValueListenable<TerminalInteractionState> interaction;
-
-  const InteractionRegion({
-    super.key,
-    this.onLinkActivate,
-    this.onContentInteraction,
-    required this.child,
-    required this.links,
-    required this.metrics,
-    required this.selection,
-    required this.interaction,
-    required this.onMouseInput,
-    required this.onScrollInput,
-    required this.readVirtualMods,
-    required this.readMouseShiftCapture,
-    required this.terminalBackground,
-    required this.onViewportRowChanged,
-    this.settings = const TerminalGestureSettings(),
-    this.scrollPhysics = const ClampingScrollPhysics(),
-  });
-
+final class const InteractionRegion({
+  super.key,
+  final ValueChanged<ActivatedLink>? onLinkActivate,
+  final ValueGetter<bool>? onContentInteraction,
+  required final Widget child,
+  required final LinkInteraction links,
+  required final CellMetrics metrics,
+  required final SelectionInteraction selection,
+  required final ValueListenable<TerminalInteractionState> interaction,
+  required final ValueChanged<MouseInput> onMouseInput,
+  required final ValueChanged<ScrollInput> onScrollInput,
+  required final ValueGetter<Mods> readVirtualMods,
+  required final ValueGetter<bool?> readMouseShiftCapture,
+  required final Color terminalBackground,
+  required final ValueChanged<int> onViewportRowChanged,
+  final TerminalGestureSettings settings = const TerminalGestureSettings(),
+  final ScrollPhysics scrollPhysics = const ClampingScrollPhysics(),
+}) extends StatefulWidget {
   @override
   State<InteractionRegion> createState() => _InteractionRegionState();
 }
 
-final class _InteractionRegionState extends State<InteractionRegion> {
+final class _InteractionRegionState() extends State<InteractionRegion> {
   static const _mouseButtons = <int, MouseButton>{
     kPrimaryMouseButton: .left,
     kMiddleMouseButton: .middle,
@@ -901,13 +883,11 @@ final class _InteractionRegionState extends State<InteractionRegion> {
   }
 }
 
-final class _ContentInputGateRecognizer extends OneSequenceGestureRecognizer {
-  _ContentInputGateRecognizer({
-    required Object debugOwner,
-    required this.consume,
-  }) : super(debugOwner: debugOwner);
-
-  ValueGetter<bool> consume;
+final class _ContentInputGateRecognizer({
+  required Object debugOwner,
+  required var ValueGetter<bool> consume,
+}) extends OneSequenceGestureRecognizer {
+  this : super(debugOwner: debugOwner);
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
@@ -939,37 +919,24 @@ final class _ContentInputGateRecognizer extends OneSequenceGestureRecognizer {
   String get debugDescription => 'content input gate';
 }
 
-final class _DragState {
-  final bool fixedRectangle;
-  Position cell;
+final class _DragState(
+  var Position cell,
+  var Offset localPosition, {
+  required final bool fixedRectangle,
+  required var bool lastRectangle,
+}) {
   Position? lastCell;
-  bool lastRectangle;
-  Offset localPosition;
-
-  _DragState(
-    this.cell,
-    this.localPosition, {
-    required this.fixedRectangle,
-    required this.lastRectangle,
-  });
 }
 
-final class _TrackedPointer {
-  final Offset downPosition;
-  final PointerDeviceKind kind;
-  final _MouseTarget target;
-  MouseButton button;
+final class _TrackedPointer({
+  required var MouseButton button,
+  required final PointerDeviceKind kind,
+  required var Offset position,
+  required var bool tapCandidate,
+  required final _MouseTarget target,
+}) {
+  final downPosition = position;
   var buttons = 0;
   // A locally routed chord must not turn into a delayed press when Shift lifts.
   var physicalButtons = 0;
-  Offset position;
-  bool tapCandidate;
-
-  _TrackedPointer({
-    required this.button,
-    required this.kind,
-    required this.position,
-    required this.tapCandidate,
-    required this.target,
-  }) : downPosition = position;
 }

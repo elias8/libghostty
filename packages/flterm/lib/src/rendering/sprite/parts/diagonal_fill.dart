@@ -1,10 +1,7 @@
 part of '../sprite_face.dart';
 
-final class DiagonalFill extends SpriteGlyph {
-  final bool topLeftToBottomRight;
-
-  const DiagonalFill({required this.topLeftToBottomRight});
-
+final class const DiagonalFill({required final bool topLeftToBottomRight})
+    extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);

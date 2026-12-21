@@ -42,115 +42,89 @@ import 'terminal_surface.dart';
 /// )
 /// ```
 @internal
-final class TerminalRenderer extends LeafRenderObjectWidget {
+final class const TerminalRenderer({
+  super.key,
+
   /// Terminal state borrowed from the owning session.
-  final Terminal terminal;
+  required final Terminal terminal,
 
   /// Publishes frame changes after the owning session updates its state.
-  final Listenable frameChanges;
-
-  final ValueChanged<RenderSurfaceCallbacks?>? onRenderSurfaceCallbacksChanged;
+  required final Listenable frameChanges,
+  final ValueChanged<RenderSurfaceCallbacks?>? onRenderSurfaceCallbacksChanged,
 
   /// Search matches intersecting the viewport.
-  final List<Selection> searchMatches;
+  final List<Selection> searchMatches = const [],
 
   /// Search match selected by navigation, if any.
-  final Selection? selectedSearchMatch;
+  final Selection? selectedSearchMatch,
 
   /// Visual style applied to the terminal.
   ///
   /// When changed, the glyph atlas is updated if font properties changed and
   /// a full repaint is scheduled. The owning view applies terminal colors.
-  final TerminalTheme theme;
+  required final TerminalTheme theme,
 
   /// Cell pixel dimensions used for grid sizing and coordinate conversion.
   ///
   /// When changed, layout is recalculated and a matching glyph atlas is
   /// selected. A geometry change triggers [onGeometryChanged].
-  final CellMetrics metrics;
+  required final CellMetrics metrics,
 
   /// Padding around the rendered terminal surface in logical pixels.
   ///
   /// This is carried to the resize callback so surface-space mouse
   /// coordinates can be converted consistently with the terminal engine's
   /// physical surface size.
-  final EdgeInsets surfacePadding;
+  final EdgeInsets surfacePadding = EdgeInsets.zero,
 
   /// Scroll offset provided by a [Scrollable] ancestor.
   ///
   /// At `pixels == 0`, the oldest scrollback row is visible.
   /// At `pixels == maxScrollExtent`, the live screen is visible.
-  final ViewportOffset offset;
+  required final ViewportOffset offset,
 
   /// Whether the terminal view currently has focus.
   ///
   /// The owning view supplies this value from its [FocusNode]. Changes
   /// trigger a repaint to update cursor appearance.
-  final bool focused;
+  required final bool focused,
+
+  /// Internal atlas pool used to share compatible rendering state.
+  required final AtlasPool atlasPool,
+
+  /// Device pixel ratio of the Flutter view hosting this renderer.
+  final double devicePixelRatio = 1,
 
   /// Whether the cursor blink is currently in the visible phase.
   ///
   /// When false, the cursor and blinking text (SGR 5) are hidden.
   /// Toggled by the owning view's attachment.
-  final bool blinkVisible;
+  final bool blinkVisible = true,
 
   /// Whether layout preserves the terminal grid while reporting view geometry.
-  final bool resizeDeferred;
+  final bool resizeDeferred = false,
 
   /// IME preedit text to draw at the cursor before it is committed.
-  final String preeditText;
+  final String preeditText = '',
 
   /// Supplies link state when the render object prepares a frame.
-  @internal
-  final LinkInteraction? links;
+  @internal final LinkInteraction? links,
 
   /// Whether the platform cursor is hidden while terminal input is active.
-  @internal
-  final bool mouseCursorHidden;
+  @internal final bool mouseCursorHidden = false,
 
   /// Reports terminal geometry changes discovered during layout.
   ///
   /// The callback receives the complete measured geometry. The owner must
   /// apply the transaction before notifying its backend.
-  final SurfaceGeometryCallback onGeometryChanged;
-
-  /// Device pixel ratio of the Flutter view hosting this renderer.
-  final double devicePixelRatio;
-
-  /// Publishes the final render geometry to the focused platform input owner.
-  @internal
-  final TextInputGeometryChanged? onTextInputGeometryChanged;
-
-  /// Internal atlas pool used to share compatible rendering state.
-  final AtlasPool atlasPool;
+  required final SurfaceGeometryCallback onGeometryChanged,
 
   /// Requests a terminal viewport row derived from Flutter scroll layout.
-  final ValueChanged<int> onViewportRowChanged;
+  required final ValueChanged<int> onViewportRowChanged,
 
-  const TerminalRenderer({
-    super.key,
-    required this.terminal,
-    required this.frameChanges,
-    this.onRenderSurfaceCallbacksChanged,
-    this.searchMatches = const [],
-    this.selectedSearchMatch,
-    required this.theme,
-    required this.metrics,
-    this.surfacePadding = EdgeInsets.zero,
-    required this.offset,
-    required this.focused,
-    required this.atlasPool,
-    this.devicePixelRatio = 1,
-    this.blinkVisible = true,
-    this.resizeDeferred = false,
-    this.preeditText = '',
-    this.links,
-    this.mouseCursorHidden = false,
-    required this.onGeometryChanged,
-    required this.onViewportRowChanged,
-    this.onTextInputGeometryChanged,
-  });
-
+  /// Publishes the final render geometry to the focused platform input owner.
+  @internal final TextInputGeometryChanged? onTextInputGeometryChanged,
+}) extends LeafRenderObjectWidget {
   @override
   TerminalRenderBox createRenderObject(BuildContext context) {
     return TerminalRenderBox(
@@ -242,21 +216,34 @@ final class TerminalRenderer extends LeafRenderObjectWidget {
 ///
 /// Created and managed by [TerminalRenderer]. Not intended for direct use.
 @internal
-final class TerminalRenderBox extends RenderBox
+final class TerminalRenderBox({
+  required var Terminal _terminal,
+  required var Listenable _frameChanges,
+  var ValueChanged<RenderSurfaceCallbacks?>? _onRenderSurfaceCallbacksChanged,
+  List<Selection> searchMatches = const [],
+  Selection? selectedSearchMatch,
+  required TerminalTheme theme,
+  required CellMetrics metrics,
+  var EdgeInsets _surfacePadding = EdgeInsets.zero,
+  required ViewportOffset offset,
+  required bool focused,
+  required AtlasPool atlasPool,
+  required double devicePixelRatio,
+  bool blinkVisible = true,
+  bool resizeDeferred = false,
+  var LinkInteraction? _links,
+  var bool _mouseCursorHidden = false,
+  String preeditText = '',
+  required var SurfaceGeometryCallback _onGeometryChanged,
+  required var ValueChanged<int> _onViewportRowChanged,
+  var TextInputGeometryChanged? _onTextInputGeometryChanged,
+}) extends RenderBox
     with RelayoutWhenSystemFontsChangeMixin
     implements MouseTrackerAnnotation {
   late final TerminalSurface _surface;
 
-  Terminal _terminal;
-  Listenable _frameChanges;
-  ValueChanged<RenderSurfaceCallbacks?>? _onRenderSurfaceCallbacksChanged;
-  LinkInteraction? _links;
-  var _mouseCursorHidden = false;
-  TextInputGeometryChanged? _onTextInputGeometryChanged;
   VoidCallback? _cancelTextInputCompositionCallback;
   late TerminalViewportCoordinator _viewport;
-  SurfaceGeometryCallback _onGeometryChanged;
-  ValueChanged<int> _onViewportRowChanged;
   var _performingLayout = false;
 
   late final RenderSurfaceCallbacks _renderSurfaceCallbacks = (
@@ -265,33 +252,8 @@ final class TerminalRenderBox extends RenderBox
     isContentInteractionReady: () => _surface.isContentInteractionReady,
   );
 
-  var _surfacePadding = EdgeInsets.zero;
-
-  TerminalRenderBox({
-    required this._terminal,
-    required this._frameChanges,
-    this._onRenderSurfaceCallbacksChanged,
-    List<Selection> searchMatches = const [],
-    Selection? selectedSearchMatch,
-    required TerminalTheme theme,
-    required CellMetrics metrics,
-    this._surfacePadding = EdgeInsets.zero,
-    required ViewportOffset offset,
-    required bool focused,
-    required AtlasPool atlasPool,
-    required double devicePixelRatio,
-    bool blinkVisible = true,
-    bool resizeDeferred = false,
-    LinkInteraction? links,
-    bool mouseCursorHidden = false,
-    String preeditText = '',
-    required this._onGeometryChanged,
-    required ValueChanged<int> onViewportRowChanged,
-    this._onTextInputGeometryChanged,
-  }) : _onViewportRowChanged = onViewportRowChanged {
-    _viewport = TerminalViewportCoordinator.bind(offset, onViewportRowChanged);
-    _links = links;
-    _mouseCursorHidden = mouseCursorHidden;
+  this {
+    _viewport = TerminalViewportCoordinator.bind(offset, _onViewportRowChanged);
     _surface = TerminalSurface(
       atlasPool: atlasPool,
       theme: theme,

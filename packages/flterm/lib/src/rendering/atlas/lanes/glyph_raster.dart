@@ -2,13 +2,11 @@ import 'dart:ui';
 
 import '../atlas_entry.dart';
 
-abstract class GlyphRaster {
-  final Size extent;
-  final Offset bearing;
-  final double gutter;
-
-  GlyphRaster(this.extent, {this.bearing = Offset.zero, this.gutter = 0});
-
+abstract class GlyphRaster(
+  final Size extent, {
+  final Offset bearing = Offset.zero,
+  final double gutter = 0,
+}) {
   void paintSource(Canvas canvas);
 
   void dispose() {}
@@ -33,21 +31,14 @@ abstract class GlyphRaster {
   }
 }
 
-final class ParagraphRaster extends GlyphRaster {
-  final Paragraph paragraph;
-  final Offset paragraphOffset;
-  final double scaleX;
-  final double scaleY;
-
-  ParagraphRaster(
-    this.paragraph,
-    super.extent, {
-    super.bearing,
-    required this.paragraphOffset,
-    this.scaleX = 1,
-    this.scaleY = 1,
-  });
-
+final class ParagraphRaster(
+  final Paragraph paragraph,
+  super.extent, {
+  super.bearing,
+  required final Offset paragraphOffset,
+  final double scaleX = 1,
+  final double scaleY = 1,
+}) extends GlyphRaster {
   @override
   void paintSource(Canvas canvas) {
     canvas.save();

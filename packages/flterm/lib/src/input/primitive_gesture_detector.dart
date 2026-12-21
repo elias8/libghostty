@@ -9,46 +9,34 @@ import 'package:meta/meta.dart';
 /// source timestamp because Flutter's resolved tap details do not expose it.
 /// This widget reports gestures only and owns no selection or terminal state.
 @internal
-final class PrimitiveGestureDetector extends StatelessWidget {
-  final Widget child;
+final class const PrimitiveGestureDetector({
+  super.key,
+  required final Widget child,
 
   /// Fires when a tap begins with its source pointer timestamp.
-  final void Function(TapDownDetails details, Duration timeStamp)? onTapDown;
+  final void Function(TapDownDetails details, Duration timeStamp)? onTapDown,
 
   /// Fires when a tap ends.
-  final GestureTapUpCallback? onTapUp;
+  final GestureTapUpCallback? onTapUp,
 
   /// Fires when a mouse drag begins.
-  final GestureDragStartCallback? onDragStart;
+  final GestureDragStartCallback? onDragStart,
 
   /// Fires as the mouse drag continues.
-  final GestureDragUpdateCallback? onDragUpdate;
+  final GestureDragUpdateCallback? onDragUpdate,
 
   /// Fires when a mouse drag ends or is cancelled.
-  final VoidCallback? onDragEnd;
+  final VoidCallback? onDragEnd,
 
   /// Fires when a touch long press begins.
-  final GestureLongPressStartCallback? onLongPressStart;
+  final GestureLongPressStartCallback? onLongPressStart,
 
   /// Fires as a touch long press moves.
-  final GestureLongPressMoveUpdateCallback? onLongPressMoveUpdate;
+  final GestureLongPressMoveUpdateCallback? onLongPressMoveUpdate,
 
   /// Fires when a touch long press ends.
-  final VoidCallback? onLongPressUp;
-
-  const PrimitiveGestureDetector({
-    super.key,
-    required this.child,
-    this.onTapDown,
-    this.onTapUp,
-    this.onDragStart,
-    this.onDragUpdate,
-    this.onDragEnd,
-    this.onLongPressStart,
-    this.onLongPressMoveUpdate,
-    this.onLongPressUp,
-  });
-
+  final VoidCallback? onLongPressUp,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RawGestureDetector(
@@ -98,10 +86,9 @@ final class PrimitiveGestureDetector extends StatelessWidget {
 }
 
 /// Retains the primary pointer timestamp until Flutter resolves the tap arena.
-final class _TimestampedTapGestureRecognizer extends TapGestureRecognizer {
+final class _TimestampedTapGestureRecognizer({super.debugOwner})
+    extends TapGestureRecognizer {
   Duration timeStamp = .zero;
-
-  _TimestampedTapGestureRecognizer({super.debugOwner});
 
   @override
   void addAllowedPointer(PointerDownEvent event) {

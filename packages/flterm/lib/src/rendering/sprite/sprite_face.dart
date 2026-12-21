@@ -31,13 +31,10 @@ part 'registry.dart';
 part 'sprite_context.dart';
 part 'sprite_glyph.dart';
 
-final class SpriteFace {
+final class SpriteFace({Map<int, SpriteGlyph>? registry}) {
   static final _builtinRegistry = buildBuiltinSpriteRegistry();
 
-  final Map<int, SpriteGlyph> _registry;
-
-  SpriteFace({Map<int, SpriteGlyph>? registry})
-    : _registry = registry ?? _builtinRegistry;
+  final Map<int, SpriteGlyph> _registry = registry ?? _builtinRegistry;
 
   Iterable<int> get supportedCodepoints => _registry.keys;
 

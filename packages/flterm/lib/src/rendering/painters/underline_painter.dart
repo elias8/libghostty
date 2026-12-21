@@ -11,12 +11,8 @@ import '../atlas/sprite_buffer.dart';
 /// and tinted per-sprite with the underline color via [BlendMode.modulate].
 /// Drawn BEFORE text so that descender glyphs cover the underline at
 /// intersections.
-class UnderlinePainter {
-  final Paint _paint;
-  final Atlas _atlas;
-  final SpriteBuffer _sprites;
-
-  UnderlinePainter(this._atlas, this._sprites) : _paint = Paint();
+class UnderlinePainter(final Atlas _atlas, final SpriteBuffer _sprites) {
+  final _paint = Paint();
 
   void paint(Canvas canvas) {
     _sprites.underline.paint(

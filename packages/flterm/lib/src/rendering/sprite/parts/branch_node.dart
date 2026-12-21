@@ -1,20 +1,12 @@
 part of '../sprite_face.dart';
 
-final class BranchNode extends SpriteGlyph {
-  final bool up;
-  final bool right;
-  final bool down;
-  final bool left;
-  final bool filled;
-
-  const BranchNode({
-    this.up = false,
-    this.right = false,
-    this.down = false,
-    this.left = false,
-    this.filled = false,
-  });
-
+final class const BranchNode({
+  final bool up = false,
+  final bool right = false,
+  final bool down = false,
+  final bool left = false,
+  final bool filled = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final thickness = ctx.thickness(cell);

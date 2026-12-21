@@ -22,34 +22,27 @@ typedef _ScrollTarget = ({Offset position, Mods mods, bool reportMouse});
 /// Keeping both phases in one object preserves the captured terminal target
 /// and per-axis momentum without parallel gesture and fling state in the
 /// widget. Motion is converted to supported axes before it reaches the router.
-final class _ScrollActivity {
-  final _ScrollAxis _horizontal;
-  final _ScrollAxis _vertical;
-  final PointerDeviceKind kind;
-  final _ScrollTarget target;
+final class _ScrollActivity({
+  required final PointerDeviceKind kind,
+  required final _ScrollTarget target,
+  required ScrollPhysics physics,
+  required Offset carriedVelocity,
+  required Duration? timeStamp,
+}) {
+  final _horizontal = _ScrollAxis(
+    carriedVelocity: physics.carriedMomentum(carriedVelocity.dx),
+    motionStartDistanceThreshold: physics.dragStartDistanceMotionThreshold,
+    timeStamp: timeStamp,
+  );
+  final _vertical = _ScrollAxis(
+    carriedVelocity: physics.carriedMomentum(carriedVelocity.dy),
+    motionStartDistanceThreshold: physics.dragStartDistanceMotionThreshold,
+    timeStamp: timeStamp,
+  );
   Duration _elapsed = .zero;
   Offset _position = .zero;
-  bool _dragging;
-  bool _moved;
-
-  _ScrollActivity({
-    required this.kind,
-    required this.target,
-    required ScrollPhysics physics,
-    required Offset carriedVelocity,
-    required Duration? timeStamp,
-  }) : _horizontal = _ScrollAxis(
-         carriedVelocity: physics.carriedMomentum(carriedVelocity.dx),
-         motionStartDistanceThreshold: physics.dragStartDistanceMotionThreshold,
-         timeStamp: timeStamp,
-       ),
-       _vertical = _ScrollAxis(
-         carriedVelocity: physics.carriedMomentum(carriedVelocity.dy),
-         motionStartDistanceThreshold: physics.dragStartDistanceMotionThreshold,
-         timeStamp: timeStamp,
-       ),
-       _dragging = true,
-       _moved = false;
+  var _dragging = true;
+  var _moved = false;
 
   bool get done => _horizontal.done && _vertical.done;
 
@@ -129,24 +122,18 @@ final class _ScrollActivity {
 }
 
 /// Per-axis motion state matching Flutter's scroll-drag momentum behavior.
-final class _ScrollAxis {
+final class _ScrollAxis({
+  required final double carriedVelocity,
+  required final double? motionStartDistanceThreshold,
+  required Duration? timeStamp,
+}) {
   static const _largeThresholdBreakDistance = 24.0;
   static const _motionStoppedThreshold = Duration(milliseconds: 50);
 
-  final double carriedVelocity;
-  final double? motionStartDistanceThreshold;
-  double? _distanceSinceStop;
-  Duration? _lastMovement;
-  bool _retainsMomentum;
+  double? _distanceSinceStop = motionStartDistanceThreshold == null ? null : 0;
+  var _lastMovement = timeStamp;
+  var _retainsMomentum = carriedVelocity != 0;
   Simulation? _simulation;
-
-  _ScrollAxis({
-    required this.carriedVelocity,
-    required this.motionStartDistanceThreshold,
-    required Duration? timeStamp,
-  }) : _lastMovement = timeStamp,
-       _distanceSinceStop = motionStartDistanceThreshold == null ? null : 0,
-       _retainsMomentum = carriedVelocity != 0;
 
   bool get done => _simulation == null;
 
@@ -243,7 +230,10 @@ final class _ScrollAxis {
   }
 }
 
-enum _ScrollGestureMode { pan, vertical }
+enum _ScrollGestureMode() {
+  pan,
+  vertical,
+}
 
 /// Owns terminal-directed wheel, touch, and trackpad scrolling.
 ///
@@ -253,33 +243,23 @@ enum _ScrollGestureMode { pan, vertical }
 /// recognizer; alternate-screen key scrolling uses a vertical recognizer so
 /// horizontal gestures remain available to ancestor widgets.
 @internal
-final class ScrollGestureRegion extends StatefulWidget {
-  final Widget child;
-  final CellMetrics metrics;
-  final ScrollPhysics physics;
-  final ValueGetter<Mods> readVirtualMods;
-  final ValueChanged<ScrollInput> onScrollInput;
-  final ValueListenable<TerminalInteractionState> interaction;
-  final ValueChanged<PointerDeviceKind> onScrollStart;
-  final ValueGetter<bool> onContentInteraction;
-
-  const ScrollGestureRegion({
-    super.key,
-    required this.metrics,
-    required this.physics,
-    required this.readVirtualMods,
-    required this.onScrollInput,
-    required this.interaction,
-    required this.onScrollStart,
-    required this.onContentInteraction,
-    required this.child,
-  });
-
+final class const ScrollGestureRegion({
+  super.key,
+  required final CellMetrics metrics,
+  required final ScrollPhysics physics,
+  required final ValueGetter<Mods> readVirtualMods,
+  required final ValueChanged<ScrollInput> onScrollInput,
+  required final ValueListenable<TerminalInteractionState> interaction,
+  required final ValueChanged<PointerDeviceKind> onScrollStart,
+  required final ValueGetter<bool> onContentInteraction,
+  required final Widget child,
+}) extends StatefulWidget {
   @override
   State<ScrollGestureRegion> createState() => _ScrollGestureRegionState();
 }
 
-final class _ScrollGestureRegionState extends State<ScrollGestureRegion>
+final class _ScrollGestureRegionState()
+    extends State<ScrollGestureRegion>
     with SingleTickerProviderStateMixin {
   static const _macOsDiscreteScrollPixels = 40.0;
   static const _macOsDiscreteVerticalMultiplier = 3.0;
@@ -587,13 +567,12 @@ final class _ScrollGestureRegionState extends State<ScrollGestureRegion>
 /// Mouse-reporting remainders are tied to their cell and modifier snapshot;
 /// alternate-scroll remainders can continue across positions because only
 /// vertical key steps are emitted.
-final class _ScrollRemainder {
-  final CellMetrics metrics;
-  final _ScrollTarget target;
-  double horizontal;
-  double vertical;
-
-  _ScrollRemainder(this.target, this.metrics) : horizontal = 0, vertical = 0;
+final class _ScrollRemainder(
+  final _ScrollTarget target,
+  final CellMetrics metrics,
+) {
+  double horizontal = 0;
+  double vertical = 0;
 
   bool shares(_ScrollTarget other, CellMetrics otherMetrics) {
     if (metrics != otherMetrics || target.reportMouse != other.reportMouse) {
@@ -660,10 +639,10 @@ mixin _ScrollSequence on OneSequenceGestureRecognizer {
   }
 }
 
-final class _TwoAxisScrollRecognizer extends PanGestureRecognizer
+final class _TwoAxisScrollRecognizer({super.debugOwner})
+    extends PanGestureRecognizer
     with _ScrollSequence {
-  _TwoAxisScrollRecognizer({super.debugOwner})
-    : super(supportedDevices: const {.touch, .trackpad});
+  this : super(supportedDevices: const {.touch, .trackpad});
 
   @override
   bool isPointerAllowed(PointerEvent event) {
@@ -671,10 +650,10 @@ final class _TwoAxisScrollRecognizer extends PanGestureRecognizer
   }
 }
 
-final class _VerticalScrollRecognizer extends VerticalDragGestureRecognizer
+final class _VerticalScrollRecognizer({super.debugOwner})
+    extends VerticalDragGestureRecognizer
     with _ScrollSequence {
-  _VerticalScrollRecognizer({super.debugOwner})
-    : super(supportedDevices: const {.touch, .trackpad});
+  this : super(supportedDevices: const {.touch, .trackpad});
 
   @override
   bool isPointerAllowed(PointerEvent event) {

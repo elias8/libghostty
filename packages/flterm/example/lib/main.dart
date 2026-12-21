@@ -15,14 +15,12 @@ Future<void> main() async {
   runApp(const _App());
 }
 
-class _App extends StatefulWidget {
-  const _App();
-
+class const _App() extends StatefulWidget {
   @override
   State<_App> createState() => _AppState();
 }
 
-class _AppState extends State<_App> {
+class _AppState() extends State<_App> {
   var _themeIndex = 0;
 
   @override
@@ -81,12 +79,10 @@ class _AppState extends State<_App> {
   }
 }
 
-class _ThemeList extends StatelessWidget {
-  final int currentIndex;
-  final ValueChanged<int> onSelect;
-
-  const _ThemeList({required this.currentIndex, required this.onSelect});
-
+class const _ThemeList({
+  required final int currentIndex,
+  required final ValueChanged<int> onSelect,
+}) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.builder(

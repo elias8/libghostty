@@ -1,18 +1,11 @@
 part of '../sprite_face.dart';
 
-final class GridFill extends SpriteGlyph {
-  final bool separated;
-  final int columns;
-  final int rows;
-  final int pattern;
-
-  const GridFill(
-    this.columns,
-    this.rows,
-    this.pattern, {
-    this.separated = false,
-  });
-
+final class const GridFill(
+  final int columns,
+  final int rows,
+  final int pattern, {
+  final bool separated = false,
+}) extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final w = cell.width;

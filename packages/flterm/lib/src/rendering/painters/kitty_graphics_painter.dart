@@ -10,17 +10,12 @@ import '../paint_state.dart';
 ///
 /// The caller chooses where the list belongs in the surrounding paint order;
 /// this painter only clips and draws the snapshots it receives.
-class KittyGraphicsPainter {
-  final Paint _paint;
-  final PaintState _state;
-  final KittyImageCache _cache;
-  final List<KittyPlacementSnapshot> _snapshots;
-
-  KittyGraphicsPainter({
-    required this._cache,
-    required this._state,
-    required this._snapshots,
-  }) : _paint = Paint()..filterQuality = .low;
+class KittyGraphicsPainter({
+  required final KittyImageCache _cache,
+  required final PaintState _state,
+  required final List<KittyPlacementSnapshot> _snapshots,
+}) {
+  final _paint = Paint()..filterQuality = .low;
 
   void paint(Canvas canvas) {
     if (_snapshots.isEmpty) return;

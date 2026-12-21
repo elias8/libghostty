@@ -21,12 +21,8 @@ import '../paint_state.dart';
 ///
 /// Cursor opacity from [CursorTheme.opacity] is applied when focused.
 /// Unfocused cursors draw at full opacity.
-class CursorPainter {
-  final Paint _paint;
-  final Atlas _atlas;
-  final PaintState _state;
-
-  CursorPainter(this._state, this._atlas) : _paint = Paint();
+class CursorPainter(final PaintState _state, final Atlas _atlas) {
+  final _paint = Paint();
 
   void paint(Canvas canvas) {
     final cursor = _state.cursor;

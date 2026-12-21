@@ -1,39 +1,24 @@
 part of 'frame_builder.dart';
 
-final class _PreeditCluster {
-  final String text;
-  final int firstCodepoint;
-  final int graphemeLength;
-  final int span;
-
-  const _PreeditCluster({
-    required this.text,
-    required this.firstCodepoint,
-    required this.graphemeLength,
-    required this.span,
-  });
-}
+final class const _PreeditCluster({
+  required final String text,
+  required final int firstCodepoint,
+  required final int graphemeLength,
+  required final int span,
+});
 
 /// Cell-based terminal range temporarily replaced by visible preedit text.
 ///
 /// [startCol] and [endCol] are terminal columns. [clusterOffset] points at
 /// the first visible grapheme cluster when overflow clips the preedit from
 /// the left.
-final class _PreeditRange {
-  final int row;
-  final int startCol;
-  final int endCol;
-  final int clusterOffset;
-  final List<_PreeditCluster> clusters;
-
-  const _PreeditRange({
-    required this.row,
-    required this.startCol,
-    required this.endCol,
-    required this.clusterOffset,
-    required this.clusters,
-  });
-
+final class const _PreeditRange({
+  required final int row,
+  required final int startCol,
+  required final int endCol,
+  required final int clusterOffset,
+  required final List<_PreeditCluster> clusters,
+}) {
   bool overlaps(int row, int col, int span) {
     final cellEndCol = col + span;
     return row == this.row && col < endCol && cellEndCol > startCol;
@@ -86,16 +71,14 @@ final class _PreeditRange {
 ///
 /// Rendering uses libghostty's grapheme-cluster spans instead of paragraph
 /// widths so preedit text replaces exactly the terminal cells it occupies.
-final class _PreeditText {
-  final String text;
-  final List<_PreeditCluster> clusters;
-  final int cellWidth;
+final class const _PreeditText(
+  final String text,
+  final List<_PreeditCluster> clusters,
+  final int cellWidth,
+) {
+  const new empty() : this('', const [], 0);
 
-  const _PreeditText(this.text, this.clusters, this.cellWidth);
-
-  const _PreeditText.empty() : text = '', clusters = const [], cellWidth = 0;
-
-  factory _PreeditText.parse(String text) {
+  factory parse(String text) {
     if (text.isEmpty) return const _PreeditText.empty();
 
     final codepoints = text.runes.toList(growable: false);

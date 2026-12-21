@@ -1,6 +1,10 @@
 part of 'terminal_controller.dart';
 
-enum _KeyDisposition { ignored, handled, deferred }
+enum _KeyDisposition() {
+  ignored,
+  handled,
+  deferred,
+}
 
 extension on TerminalSession {
   static const _cr = 0x0d;

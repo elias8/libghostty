@@ -12,11 +12,9 @@ import 'harness.dart';
 /// ```dart
 /// FltermBenchmarkSuite(binding).register();
 /// ```
-final class FltermBenchmarkSuite {
-  final IntegrationTestWidgetsFlutterBinding _binding;
-
-  const FltermBenchmarkSuite(this._binding);
-
+final class const FltermBenchmarkSuite(
+  final IntegrationTestWidgetsFlutterBinding _binding,
+) {
   void register() {
     group('flterm performance', () {
       group('input throughput', () {

@@ -142,12 +142,9 @@ void main() {
   });
 }
 
-final class _FakeClock {
-  final List<int> samples;
+final class _FakeClock(final List<int> samples) {
   var _microseconds = 0;
   var _sample = 0;
-
-  _FakeClock(this.samples);
 
   int read() => _microseconds;
 

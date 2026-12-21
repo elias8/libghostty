@@ -3,13 +3,12 @@ part of 'frame_builder.dart';
 typedef _CursorCell = ({String content, Style style, bool wide});
 
 /// Resolves cursor paint state from copied frame data.
-final class _CursorFrameBuilder {
-  final PaintState _state;
-  final CellContentResolver _content;
+final class _CursorFrameBuilder(
+  final PaintState _state,
+  final CellContentResolver _content,
+) {
   _CursorCell? _lastCell;
   DirectGlyph? _direct;
-
-  _CursorFrameBuilder(this._state, this._content);
 
   void dispose() {
     _state.cursorGlyph = null;

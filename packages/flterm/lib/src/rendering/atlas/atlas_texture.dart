@@ -5,16 +5,17 @@ import 'atlas_budget.dart';
 import 'atlas_entry.dart';
 
 /// Owns atlas storage, slot allocation, and image replacement.
-class AtlasTexture {
+class AtlasTexture({
+  final int _initialSize = defaultInitialSize,
+  final int _maxSize = defaultMaxSize,
+  final AtlasBudget? _budget,
+}) {
   static const defaultInitialSize = 256;
   static const defaultMaxSize = 4096;
 
   // Gap between atlas cells prevents sub-pixel bleed between sprites.
   static const padding = 1.0;
 
-  final int _initialSize;
-  final int _maxSize;
-  final AtlasBudget? _budget;
   var _chargedBytes = 0;
 
   late int _width;
@@ -26,16 +27,11 @@ class AtlasTexture {
   Image? _image;
   final List<Picture> _sourceBatches = [];
 
-  AtlasTexture({
-    int initialSize = defaultInitialSize,
-    int maxSize = defaultMaxSize,
-    this._budget,
-  }) : assert(initialSize > 0, 'initialSize must be positive'),
-       assert(maxSize >= initialSize, 'maxSize must be >= initialSize'),
-       _initialSize = initialSize,
-       _maxSize = maxSize {
-    _width = initialSize;
-    _height = initialSize;
+  this
+    : assert(_initialSize > 0, 'initialSize must be positive'),
+      assert(_maxSize >= _initialSize, 'maxSize must be >= initialSize') {
+    _width = _initialSize;
+    _height = _initialSize;
   }
 
   Image? get image => _image;

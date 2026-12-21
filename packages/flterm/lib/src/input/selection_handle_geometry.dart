@@ -8,9 +8,7 @@ import 'package:meta/meta.dart';
 import '../foundation/cell_metrics.dart';
 import 'selection_session.dart';
 
-final class SelectionHandleGeometry {
-  const SelectionHandleGeometry._();
-
+final class const SelectionHandleGeometry._() {
   static ({SelectionHandleLayout? start, SelectionHandleLayout? end}) layout(
     Selection selection,
     CellMetrics metrics,
@@ -70,18 +68,10 @@ final class SelectionHandleGeometry {
 }
 
 @immutable
-final class SelectionHandleLayout {
-  final bool leading;
-  final Offset anchor;
-  final Position position;
-  final SelectionEndpoint endpoint;
-  final TextSelectionHandleType type;
-
-  const SelectionHandleLayout({
-    required this.anchor,
-    required this.leading,
-    required this.endpoint,
-    required this.position,
-    required this.type,
-  });
-}
+final class const SelectionHandleLayout({
+  required final Offset anchor,
+  required final bool leading,
+  required final SelectionEndpoint endpoint,
+  required final Position position,
+  required final TextSelectionHandleType type,
+});

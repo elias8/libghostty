@@ -9,24 +9,23 @@ import 'shaped_paragraph_cache.dart';
 /// Used for terminal text where ligatures matter. These runs are not atlas
 /// entries because Flutter does not expose glyph IDs, and caching arbitrary
 /// source strings as atlas images causes unbounded native image growth.
-final class ShapedRun {
-  final Paragraph paragraph;
-  final Offset offset;
-  final Rect clip;
-  final ShapedParagraphLease? _lease;
+final class const ShapedRun._(
+  final Paragraph paragraph,
+  final Offset offset,
+  final Rect clip,
+  final ShapedParagraphLease? _lease,
+) {
+  const new({
+    required Paragraph paragraph,
+    required Offset offset,
+    required Rect clip,
+  }) : this._(paragraph, offset, clip, null);
 
-  const ShapedRun({
-    required this.paragraph,
-    required this.offset,
-    required this.clip,
-  }) : _lease = null;
-
-  ShapedRun.leased({
+  new leased({
     required ShapedParagraphLease lease,
-    required this.offset,
-    required this.clip,
-  }) : paragraph = lease.paragraph,
-       _lease = lease;
+    required Offset offset,
+    required Rect clip,
+  }) : this._(lease.paragraph, offset, clip, lease);
 
   void dispose() {
     final lease = _lease;
@@ -42,7 +41,7 @@ final class ShapedRun {
 ///
 /// Dirty rows replace only their own paragraph runs. Clean rows keep their
 /// already laid-out paragraphs so repaint does not require reshaping.
-final class ShapedRunBuffer {
+final class ShapedRunBuffer() {
   List<List<ShapedRun>> _rows = const [];
   var _activeRuns = 0;
   var _currentRow = -1;
@@ -102,7 +101,7 @@ final class ShapedRunBuffer {
 }
 
 /// Retains fixed row slots and tracks incremental updates for numeric channels.
-abstract class _RowSprites {
+abstract class _RowSprites() {
   var _rects = Float32List(0);
   var _colors = Int32List(0);
   var _rowCounts = Int32List(0);
@@ -191,7 +190,7 @@ abstract class _RowSprites {
 /// Packing on [seal] is incremental: only rows from the first dirty
 /// row onward are re-copied; rows before it keep their packed position
 /// because their counts are unchanged.
-class AtlasSprites extends _RowSprites {
+class AtlasSprites() extends _RowSprites {
   List<List<_DirectRun>?> _direct = [];
   var _directCount = 0;
   late final _untintedPaint = Paint();
@@ -427,16 +426,18 @@ class AtlasSprites extends _RowSprites {
   }
 }
 
-final class _DirectRun {
-  final int before;
-  final int argb;
-  final List<({DirectGlyph glyph, double x, double y})> items;
+final class _DirectRun(
+  DirectGlyph glyph,
+  double x,
+  double y,
+  final int before,
+  var Rect bounds,
+) {
+  final int argb = glyph.tintArgb;
+  final List<({DirectGlyph glyph, double x, double y})> items = [
+    (glyph: glyph, x: x, y: y),
+  ];
   Paint? tint;
-  Rect bounds;
-
-  _DirectRun(DirectGlyph glyph, double x, double y, this.before, this.bounds)
-    : argb = glyph.tintArgb,
-      items = [(glyph: glyph, x: x, y: y)];
 
   bool canAppend(DirectGlyph glyph, int nextBefore, Rect nextBounds) =>
       before == nextBefore &&
@@ -496,7 +497,7 @@ final class _DirectRun {
 /// Expansion on [buildVertices] is incremental: rows before the first
 /// dirty row keep their vertex data from the previous call. A fresh
 /// [Vertices] is constructed only when rect contents actually changed.
-class RectSprites extends _RowSprites {
+class RectSprites() extends _RowSprites {
   static const _maxRectsPerBatch = 0x10000 ~/ 4;
 
   var _positions = Float32List(0);
@@ -657,42 +658,32 @@ class RectSprites extends _RowSprites {
 /// [emoji] for full-color glyphs, [background] for cell color runs,
 /// [underline] for underline decoration sprites, and [decoration] for
 /// strikethroughs and overlines.
-class SpriteBuffer {
+class SpriteBuffer() {
   /// Regular-width text glyphs.
-  final AtlasSprites regular;
+  final regular = AtlasSprites();
 
   /// Wide (2-cell) text glyphs (CJK).
-  final AtlasSprites wide;
+  final wide = AtlasSprites();
 
   /// Built-in sprite glyphs.
-  final AtlasSprites sprite;
+  final sprite = AtlasSprites();
 
   /// Full-color emoji glyphs.
-  final AtlasSprites emoji;
+  final emoji = AtlasSprites();
 
   /// Cell background color runs.
-  final RectSprites background;
+  final background = RectSprites();
 
   /// Underline decoration atlas sprites, tinted with underline color.
-  final AtlasSprites underline;
+  final underline = AtlasSprites();
 
   /// Rect-based decorations (strikethroughs, overlines).
-  final RectSprites decoration;
+  final decoration = RectSprites();
 
   /// Paragraph-shaped text runs for ligatures.
-  final ShapedRunBuffer shaped;
+  final shaped = ShapedRunBuffer();
 
   var _indices = Uint16List(0);
-
-  SpriteBuffer()
-    : regular = AtlasSprites(),
-      wide = AtlasSprites(),
-      sprite = AtlasSprites(),
-      emoji = AtlasSprites(),
-      background = RectSprites(),
-      underline = AtlasSprites(),
-      decoration = RectSprites(),
-      shaped = ShapedRunBuffer();
 
   /// Finalized background vertex data, available after [seal].
   List<Vertices> get backgroundVertices => background.cachedVertices;

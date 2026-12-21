@@ -1,7 +1,12 @@
 import '../protocol.dart';
 import '../report/model.dart';
 
-enum _FrameMetric {
+enum _FrameMetric(
+  final String id,
+  final String label,
+  final String source,
+  final BenchmarkMetricUnit unit,
+) {
   /// Mean framework build duration.
   uiAverage(
     'ui_average',
@@ -80,14 +85,7 @@ enum _FrameMetric {
     'raster missed 16 ms budget',
     'missed_frame_rasterizer_budget_count',
     .count,
-  );
-
-  const _FrameMetric(this.id, this.label, this.source, this.unit);
-
-  final String id;
-  final String label;
-  final String source;
-  final BenchmarkMetricUnit unit;
+  ),
 }
 
 /// Converts Flutter's frame summary into stable benchmark metrics.

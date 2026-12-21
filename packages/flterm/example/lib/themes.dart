@@ -2,7 +2,7 @@ import 'dart:ui';
 
 import 'package:flterm/flterm.dart';
 
-abstract final class TerminalThemes {
+abstract final class const TerminalThemes._() {
   static final adventure = TerminalTheme(
     palette: ColorPalette(
       background: const Color(0xFF040404),
@@ -291,6 +291,4 @@ abstract final class TerminalThemes {
     (name: 'Gruvbox Dark', theme: gruvboxDark),
     (name: 'Rose Pine', theme: rosePine),
   ];
-
-  const TerminalThemes._();
 }

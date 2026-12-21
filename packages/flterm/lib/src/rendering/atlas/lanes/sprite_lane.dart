@@ -7,7 +7,8 @@ import 'atlas_lane.dart';
 import 'glyph_raster.dart';
 
 /// Rasterizes built-in geometry glyphs into the sprite atlas.
-class SpriteLane extends AtlasLane {
+class SpriteLane({super.initialSize, super.maxSize, super.budget})
+    extends AtlasLane {
   // Extra atlas pixels outside the sampled source rect. The sampled source
   // may itself extend beyond the cell so sprites can draw cell-overflowing
   // geometry while keeping cell coordinates stable.
@@ -16,8 +17,7 @@ class SpriteLane extends AtlasLane {
   var _pxCellWidth = 0.0;
   var _pxCellHeight = 0.0;
 
-  SpriteLane({super.initialSize, super.maxSize, super.budget})
-    : super(entryLane: .sprite);
+  this : super(entryLane: .sprite);
 
   @override
   void configure(AtlasConfig config) {
@@ -37,20 +37,22 @@ class SpriteLane extends AtlasLane {
   }
 }
 
-final class _SpriteRaster extends GlyphRaster {
-  final SpriteGlyph glyph;
-  final Rect cell;
+final class _SpriteRaster(
+  final SpriteGlyph glyph,
+  Size cellExtent,
+  double padding,
+) extends GlyphRaster {
+  final cell = Rect.fromLTWH(
+    padding,
+    padding,
+    cellExtent.width,
+    cellExtent.height,
+  );
   final _spriteContext = SpriteContext();
   static const _sourceGutter = SpriteLane._sourceGutter;
 
-  _SpriteRaster(this.glyph, Size cellExtent, double padding)
-    : cell = Rect.fromLTWH(
-        padding,
-        padding,
-        cellExtent.width,
-        cellExtent.height,
-      ),
-      super(
+  this
+    : super(
         Size(cellExtent.width + padding * 2, cellExtent.height + padding * 2),
         bearing: Offset(-padding, -padding),
         gutter: _sourceGutter,

@@ -54,21 +54,21 @@ void _validateAnsi(List<Color> ansiColors) {
 /// final red = palette[1];
 /// ```
 @immutable
-final class ColorPalette {
+final class const ColorPalette._({
+  required final List<Color> _colors,
+
   /// Default canvas color used by cells with no explicit background.
-  final Color background;
+  required final Color background,
 
   /// Default text color used by cells with no explicit foreground.
-  final Color foreground;
-
-  final bool _generated;
-  final bool _harmonious;
-  final List<Color> _colors;
-
+  required final Color foreground,
+  required final bool _generated,
+  required final bool _harmonious,
+}) {
   /// Builds a palette with the xterm cube for indices 16–255.
   ///
   /// [ansiColors] must contain exactly 16 entries.
-  factory ColorPalette({
+  factory({
     required List<Color> ansiColors,
     required Color background,
     required Color foreground,
@@ -92,7 +92,7 @@ final class ColorPalette {
   /// grayscale ramp run dark-to-light.
   ///
   /// [ansiColors] must contain exactly 16 entries.
-  factory ColorPalette.generated({
+  factory generated({
     required List<Color> ansiColors,
     required Color background,
     required Color foreground,
@@ -115,13 +115,8 @@ final class ColorPalette {
     );
   }
 
-  const ColorPalette._({
-    required this._colors,
-    required this.background,
-    required this.foreground,
-    required this._generated,
-    required this._harmonious,
-  }) : assert(_colors.length == 256, 'palette must contain exactly 256 colors');
+  this
+    : assert(_colors.length == 256, 'palette must contain exactly 256 colors');
 
   /// The 16 ANSI base colors (indices 0–15) supplied at construction.
   List<Color> get ansiColors => UnmodifiableListView(_colors.take(16));

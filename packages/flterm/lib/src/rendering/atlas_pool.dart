@@ -6,13 +6,12 @@ import 'atlas/atlas.dart';
 typedef _AtlasKey = ({AtlasConfig config, int fontGeneration});
 
 /// Keeps a shared [Atlas] alive until [release] is called.
-class AtlasLease {
-  final AtlasPool _owner;
-  final _AtlasKey _key;
-  final _CachedAtlas _entry;
+class AtlasLease._(
+  final AtlasPool _owner,
+  final _AtlasKey _key,
+  final _CachedAtlas _entry,
+) {
   var _released = false;
-
-  AtlasLease._(this._owner, this._key, this._entry);
 
   Atlas get atlas => _entry.atlas;
 
@@ -36,7 +35,7 @@ class AtlasLease {
 /// theme/metrics/DPR and share it within the current font generation.
 ///
 /// This type is internal; public sharing is exposed through `TerminalScope`.
-class AtlasPool {
+class AtlasPool() {
   final _atlases = <_AtlasKey, _CachedAtlas>{};
   Listenable? _systemFonts;
   var _fontGeneration = 0;
@@ -90,9 +89,6 @@ class AtlasPool {
   }
 }
 
-class _CachedAtlas {
-  final Atlas atlas;
+class _CachedAtlas(final Atlas atlas) {
   var references = 0;
-
-  _CachedAtlas(this.atlas);
 }

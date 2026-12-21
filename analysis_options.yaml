@@ -50,6 +50,9 @@ analyzer:
 
 linter:
   rules:
+    # Available in Dart 3.14 but not yet in the upstream inventory.
+    use_primary_constructors: true
+
     # Allow the workspace's existing inferred-type declaration style.
     always_specify_types: false
     omit_local_variable_types: false

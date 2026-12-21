@@ -55,14 +55,12 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-final class _BenchmarkRun {
-  final String revision;
-  final Directory exampleDirectory;
-  final BenchmarkArtifacts artifacts;
-
-  factory _BenchmarkRun(
-    ({Directory? outputDirectory, String revision}) options,
-  ) {
+final class const _BenchmarkRun._({
+  required final String revision,
+  required final Directory exampleDirectory,
+  required final BenchmarkArtifacts artifacts,
+}) {
+  factory(({Directory? outputDirectory, String revision}) options) {
     final packageDirectory = File.fromUri(Platform.script).parent.parent.parent;
     final exampleDirectory = Directory.fromUri(
       packageDirectory.uri.resolve('example/'),
@@ -78,12 +76,6 @@ final class _BenchmarkRun {
       ),
     );
   }
-
-  const _BenchmarkRun._({
-    required this.revision,
-    required this.exampleDirectory,
-    required this.artifacts,
-  });
 
   Future<void> execute() async {
     artifacts.prepare();
@@ -249,7 +241,7 @@ Map<String, Object?> _jsonObject(Object? value, String name) {
 /// final artifacts = BenchmarkArtifacts(Directory('/tmp/flterm-results'));
 /// artifacts.prepare();
 /// ```
-final class BenchmarkArtifacts {
+final class const BenchmarkArtifacts(final Directory directory) {
   static const _names = [
     'results.json',
     'report.md',
@@ -257,10 +249,6 @@ final class BenchmarkArtifacts {
     'flutter.stdout.log',
     'flutter.stderr.log',
   ];
-
-  final Directory directory;
-
-  const BenchmarkArtifacts(this.directory);
 
   File get stdoutLog => _file('flutter.stdout.log');
   File get stderrLog => _file('flutter.stderr.log');

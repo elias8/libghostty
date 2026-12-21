@@ -12,22 +12,16 @@ import 'package:libghostty/libghostty.dart' show PointTag, Position;
 /// final inside = range.contains(const Position(row: 2, col: 8));
 /// ```
 @immutable
-final class CellRange {
+final class const CellRange({
   /// First cell in the range.
-  final Position start;
+  required final Position start,
 
   /// Last cell in the range.
-  final Position end;
+  required final Position end,
 
   /// Coordinate space used by [start] and [end].
-  final PointTag pointTag;
-
-  const CellRange({
-    required this.start,
-    required this.end,
-    this.pointTag = .viewport,
-  });
-
+  final PointTag pointTag = .viewport,
+}) {
   @override
   int get hashCode => Object.hash(start, end, pointTag);
 

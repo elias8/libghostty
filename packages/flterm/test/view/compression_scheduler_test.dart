@@ -326,14 +326,12 @@ void main() {
   });
 }
 
-final class _CompressionBackend {
-  _CompressionBackend({
-    List<TerminalCompressionResult> results = const [.complete],
-  }) : _results = List.of(results),
-       activity = 0,
-       compressionCount = 0;
+final class _CompressionBackend({
+  List<TerminalCompressionResult> results = const [.complete],
+}) {
+  this : activity = 0, compressionCount = 0;
 
-  final List<TerminalCompressionResult> _results;
+  final List<TerminalCompressionResult> _results = List.of(results);
   int activity;
   int compressionCount;
 
@@ -343,7 +341,7 @@ final class _CompressionBackend {
   }
 }
 
-final class _IdleQueue {
+final class _IdleQueue() {
   final List<VoidCallback> _callbacks = [];
 
   int get length => _callbacks.length;

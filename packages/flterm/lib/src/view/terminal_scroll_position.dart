@@ -1,10 +1,14 @@
 part of 'terminal_scroll_controller.dart';
 
-final class _TerminalScrollPosition extends ScrollPositionWithSingleContext {
+final class _TerminalScrollPosition._({
+  required super.physics,
+  required super.context,
+  required var TerminalScreen _activeScreen,
+  super.oldPosition,
+  required TerminalViewportCoordinator? previous,
+}) extends ScrollPositionWithSingleContext {
   late final TerminalViewportCoordinator _viewport;
-  TerminalScreen _activeScreen;
-
-  factory _TerminalScrollPosition({
+  factory({
     required ScrollPhysics physics,
     required ScrollContext context,
     required TerminalScreen activeScreen,
@@ -21,13 +25,7 @@ final class _TerminalScrollPosition extends ScrollPositionWithSingleContext {
     );
   }
 
-  _TerminalScrollPosition._({
-    required super.physics,
-    required super.context,
-    required this._activeScreen,
-    super.oldPosition,
-    required TerminalViewportCoordinator? previous,
-  }) {
+  this {
     _viewport = TerminalViewportCoordinator(this, correctPixels);
     if (previous != null) {
       _viewport

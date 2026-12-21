@@ -17,12 +17,10 @@ const _firstFrameReportKey = 'pending_first_frame_report';
 const _reportKey = 'pending_frame_report';
 
 /// Drives profile-mode terminal frames and returns Flutter timing summaries.
-final class FrameBenchmarkHarness {
-  final IntegrationTestWidgetsFlutterBinding _binding;
-  final WidgetTester _tester;
-
-  const FrameBenchmarkHarness(this._binding, this._tester);
-
+final class const FrameBenchmarkHarness(
+  final IntegrationTestWidgetsFlutterBinding _binding,
+  final WidgetTester _tester,
+) {
   Map<String, Object?> get _reportData =>
       _binding.reportData ??= <String, Object?>{};
 

@@ -1,8 +1,6 @@
 part of '../sprite_face.dart';
 
-final class StripeFill extends SpriteGlyph {
-  const StripeFill();
-
+final class const StripeFill() extends SpriteGlyph {
   @override
   void paint(Canvas canvas, Rect cell, SpriteContext ctx) {
     final h = cell.height;

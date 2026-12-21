@@ -1,22 +1,16 @@
 part of 'frame_builder.dart';
 
-final class _DecodedRow {
+final class _DecodedRow(int columns) {
   static const _text = 4;
   static const _styled = 8;
   static const _background = 16;
 
-  final Uint32List codepoints;
-  final Uint16List styleIds;
-  final Uint32List backgrounds;
-  final Uint8List flags;
+  final codepoints = Uint32List(columns);
+  final styleIds = Uint16List(columns);
+  final backgrounds = Uint32List(columns);
+  final flags = Uint8List(columns);
   final Map<int, Style> styles = {};
   final Map<int, (int length, String text)> graphemes = {};
-
-  _DecodedRow(int columns)
-    : codepoints = Uint32List(columns),
-      styleIds = Uint16List(columns),
-      backgrounds = Uint32List(columns),
-      flags = Uint8List(columns);
 
   void refresh(CellIterator cells) {
     codepoints.fillRange(0, codepoints.length, 0);

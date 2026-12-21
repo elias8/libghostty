@@ -7,7 +7,11 @@ import 'package:material_ui/material_ui.dart' show TextMagnifier, Theme;
 
 import '../foundation/cell_metrics.dart';
 
-final class SelectionCupertinoMagnifier extends StatelessWidget {
+final class const SelectionCupertinoMagnifier({
+  super.key,
+  required final ValueListenable<MagnifierInfo> magnifierInfo,
+  required final Color filmColor,
+}) extends StatelessWidget {
   static const _horizontalScreenPadding = 10.0;
   static const _hideBelowThreshold = 48.0;
   static const _lensSize = Size(115, 85);
@@ -25,15 +29,6 @@ final class SelectionCupertinoMagnifier extends StatelessWidget {
       ),
     ],
   );
-
-  final ValueListenable<MagnifierInfo> magnifierInfo;
-  final Color filmColor;
-
-  const SelectionCupertinoMagnifier({
-    super.key,
-    required this.magnifierInfo,
-    required this.filmColor,
-  });
 
   @override
   Widget build(BuildContext context) {
@@ -85,13 +80,10 @@ final class SelectionCupertinoMagnifier extends StatelessWidget {
   }
 }
 
-final class SelectionMagnifier {
+final class SelectionMagnifier(final TextMagnifierConfiguration configuration) {
   final _controller = MagnifierController();
-  final TextMagnifierConfiguration configuration;
   final _info = ValueNotifier<MagnifierInfo>(.empty);
   var _disposed = false;
-
-  SelectionMagnifier(this.configuration);
 
   void dispose() {
     if (_disposed) return;
