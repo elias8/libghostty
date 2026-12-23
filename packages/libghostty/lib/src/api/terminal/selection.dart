@@ -114,13 +114,11 @@ final class const Selection._(
     bool unwrap = false,
     bool trim = false,
   }) {
-    final terminal = start._terminal;
-    return bindings.selection.terminalSelectionFormat(
-      terminal._requireHandle(),
-      format,
+    return start._terminal.formatSelection(
+      format: format,
       unwrap: unwrap,
       trim: trim,
-      selection: _raw,
+      selection: this,
     )!;
   }
 

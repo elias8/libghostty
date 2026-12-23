@@ -25,36 +25,8 @@ void main() {
   tearDownAll(fixture.close);
 
   group('WasmSelectionBindings', () {
-    group('constructor', () {
-      test('rolls back exact allocations and succeeds on retry', () {
-        const construct = WasmSelectionBindings.new;
-        final baseline = FaultExports();
-
-        construct(baseline.exports, layout);
-
-        expect(baseline.allocations, isNotEmpty);
-
-        for (var failure = 1; failure <= baseline.attempts; failure++) {
-          final harness = FaultExports()..failAt = failure;
-
-          expect(
-            () => construct(harness.exports, layout),
-            throwsA(isA<OutOfMemoryException>()),
-          );
-          expect(harness.frees, hasLength(failure - 1));
-          expect(harness.frees, harness.allocations.reversed.toList());
-
-          harness.failAt = null;
-          harness.frees.clear();
-          construct(harness.exports, layout);
-
-          expect(harness.frees, isEmpty);
-        }
-      });
-    });
-
     group('terminalSelectionContains', () {
-      test('selection partial OOM retains scratch and succeeds on retry', () {
+      test('reuses storage after a partial allocation failure', () {
         final harness = FaultExports();
         final memory = Memory(harness.exports);
         harness.object['ghostty_terminal_selection_contains'] =

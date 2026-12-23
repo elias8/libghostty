@@ -4,16 +4,20 @@ part of 'terminal.dart';
 ///
 /// Captures a reference to a [Terminal] and reads its current state on each
 /// [format] call. The [Terminal] must outlive this formatter.
-/// Calling [dispose] more than once is safe; [format] throws [StateError]
-/// after either this formatter or its terminal is disposed.
+/// Calling [dispose] more than once is safe. [format] throws [StateError]
+/// after either resource is disposed. Wait for the terminal's continuation
+/// writer to finish before formatting.
 ///
 /// ```dart
 /// final formatter = Formatter(
 ///   terminal: terminal,
 ///   format: FormatterFormat.plain,
 /// );
-/// final text = formatter.format();
-/// formatter.dispose();
+/// try {
+///   print(formatter.format());
+/// } finally {
+///   formatter.dispose();
+/// }
 /// ```
 final class Formatter._(
   var Terminal? _terminal,
@@ -24,15 +28,15 @@ final class Formatter._(
 
   /// Creates a formatter for [terminal].
   ///
-  /// [format] selects the output syntax (plain, vt, or html). [extra]
-  /// controls which additional terminal state is included in
-  /// [FormatterFormat.vt] output (cursor position, modes, palette, etc.);
-  /// it has no effect on plain text or HTML output. [selection] restricts
-  /// the output to the given range; when null, the entire active screen
-  /// is formatted. The selection must be a valid snapshot for the terminal
-  /// when passed in. Its endpoints are tracked through terminal changes.
-  /// Formatting throws [StateError] if the original screen is not active or
-  /// either tracked endpoint has been discarded.
+  /// Choose plain text, VT escape sequences, or HTML with [format].
+  /// For [FormatterFormat.vt], [extra] can include additional state such as
+  /// the cursor position, modes, and palette.
+  ///
+  /// By default, the formatter reads the entire active screen. To restrict
+  /// output to a range, pass a current [selection] from [terminal]. The
+  /// formatter tracks both endpoints across changes. Formatting throws
+  /// [StateError] if the original screen is inactive or either endpoint
+  /// has been discarded.
   ///
   /// Throws [OutOfMemoryException] when the allocation fails.
   factory({

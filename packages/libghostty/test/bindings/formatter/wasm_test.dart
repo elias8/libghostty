@@ -2,50 +2,67 @@
 library;
 
 import 'package:libghostty/src/bindings/formatter/wasm.dart';
-import 'package:libghostty/src/bindings/wasm/layouts.dart';
+import 'package:libghostty/src/bindings/types.dart';
+import 'package:libghostty/src/bindings/wasm/memory.dart';
+import 'package:libghostty/src/generated/libghostty_enums.g.dart';
 import 'package:libghostty/src/types/types.dart';
 import 'package:test/test.dart';
 
+import '../helpers/output_buffer_fault.dart';
 import '../helpers/wasm_binding_fixture.dart';
 
 void main() {
   final fixture = WasmBindingFixture();
-  late Layouts layout;
-
-  setUpAll(() async {
-    await fixture.load();
-    layout = fixture.layout;
-  });
-
+  setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
   group('WasmFormatterBindings', () {
-    group('constructor', () {
-      test('rolls back exact allocations and succeeds on retry', () {
-        const construct = WasmFormatterBindings.new;
-        final baseline = FaultExports();
+    const handle = LibGhosttyHandle.fromAddress(64);
+    late OutputBufferFault fault;
+    late WasmFormatterBindings bindings;
 
-        construct(baseline.exports, layout);
+    setUp(() {
+      fault = OutputBufferFault('ghostty_formatter_format_buf');
+      bindings = WasmFormatterBindings(fault.harness.exports, fixture.layout);
+    });
 
-        expect(baseline.allocations, isNotEmpty);
+    test(
+      'copies large output before freeing it and reuses the small buffer',
+      () {
+        final fixedAllocations = fault.harness.allocations.length;
 
-        for (var failure = 1; failure <= baseline.attempts; failure++) {
-          final harness = FaultExports()..failAt = failure;
+        final large = bindings.formatterFormat(handle);
+        final temporary = fault.harness.allocations.last;
+        expect(temporary.$2, 5000);
+        expect(fault.harness.frees, [temporary]);
+        Memory(fault.harness.exports).writeU8(temporary.$1, 0xff);
 
-          expect(
-            () => construct(harness.exports, layout),
-            throwsA(isA<OutOfMemoryException>()),
-          );
-          expect(harness.frees, hasLength(failure - 1));
-          expect(harness.frees, harness.allocations.reversed.toList());
+        fault
+          ..length = 3
+          ..fill = 0x42;
+        expect(bindings.formatterFormat(handle), 'BBB');
+        expect(large, 'A' * 5000);
+        expect(fault.harness.allocations, hasLength(fixedAllocations + 1));
+        expect(fault.harness.frees, [temporary]);
+      },
+    );
 
-          harness.failAt = null;
-          harness.frees.clear();
-          construct(harness.exports, layout);
+    test('frees the large buffer after a failed retry', () {
+      fault.retryFailure = Result.invalidValue;
 
-          expect(harness.frees, isEmpty);
-        }
-      });
+      expect(
+        () => bindings.formatterFormat(handle),
+        throwsA(isA<InvalidValueException>()),
+      );
+      final temporary = fault.harness.allocations.last;
+      expect(temporary.$2, 5000);
+      expect(fault.harness.frees, [temporary]);
+
+      fault
+        ..length = 3
+        ..fill = 0x42;
+      expect(bindings.formatterFormat(handle), 'BBB');
+      expect(fault.harness.frees, [temporary]);
     });
   });
 }

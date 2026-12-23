@@ -60,26 +60,6 @@ abstract interface class SelectionBindings() {
     LibGhosttyHandle gesture,
     LibGhosttyHandle terminal,
   );
-  RawGridRef? selectionGestureGetAnchor(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  );
-  SelectionGestureAutoscroll selectionGestureGetAutoscroll(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  );
-  SelectionGestureBehavior selectionGestureGetBehavior(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  );
-  int selectionGestureGetClickCount(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  );
-  bool selectionGestureGetDragged(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  );
   RawSelectionGestureState selectionGestureGetState(
     LibGhosttyHandle gesture,
     LibGhosttyHandle terminal,
@@ -108,13 +88,6 @@ abstract interface class SelectionBindings() {
     RawSelection a,
     RawSelection b,
   );
-  String? terminalSelectionFormat(
-    LibGhosttyHandle terminal,
-    FormatterFormat format, {
-    bool unwrap = false,
-    bool trim = false,
-    RawSelection? selection,
-  });
   SelectionOrder terminalSelectionOrder(
     LibGhosttyHandle terminal,
     RawSelection selection,
