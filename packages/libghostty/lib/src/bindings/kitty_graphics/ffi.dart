@@ -3,48 +3,45 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import '../../generated/libghostty.g.dart';
+import '../../generated/libghostty.g.dart' hide Allocator;
 import '../../generated/libghostty.g.dart' as native show String;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../native_scratch.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'kitty_graphics.dart';
 
 final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
-  final _keys = calloc<UnsignedInt>(12);
-  final _values = calloc<Pointer<Void>>(12);
-  final _multi = calloc<Uint64>(12);
-  final _written = calloc<Size>();
+  static final _scratch = ScratchBuffer(
+    terminalScratch,
+    _KittyGraphicsScratch.new,
+  );
 
   @override
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {
-    return using((arena) {
-      final out = arena<Pointer<KittyGraphicsImpl>>();
-      final result = ghostty_terminal_get(
-        Pointer.fromAddress(terminal.value),
-        .kittyGraphics,
-        out.cast(),
-      );
-      if (result == .noValue || result == .unsupported) return null;
-      checkResultCode(result.value, operation: 'ghostty_terminal_get');
-      return .fromAddress(out.value.address);
-    });
+    final out = _scratch.value.multi.cast<Pointer<KittyGraphicsImpl>>();
+    final result = ghostty_terminal_get(
+      Pointer.fromAddress(terminal.value),
+      .kittyGraphics,
+      out.cast(),
+    );
+    if (result == .noValue || result == .unsupported) return null;
+    checkResultCode(result.value, operation: 'ghostty_terminal_get');
+    return .fromAddress(out.value.address);
   }
 
   @override
   int kittyGraphicsGetGeneration(LibGhosttyHandle graphics) {
     if (graphics.value == 0) checkResultCode(Result.invalidValue.value);
-    return using((arena) {
-      final out = arena<Uint64>();
-      final code = ghostty_kitty_graphics_get(
-        Pointer.fromAddress(graphics.value),
-        .generation,
-        out.cast(),
-      );
-      checkResultCode(code.value, operation: 'ghostty_kitty_graphics_get');
-      return out.value;
-    });
+    final out = _scratch.value.multi;
+    final code = ghostty_kitty_graphics_get(
+      Pointer.fromAddress(graphics.value),
+      .generation,
+      out.cast(),
+    );
+    checkResultCode(code.value, operation: 'ghostty_kitty_graphics_get');
+    return out.value;
   }
 
   @override
@@ -136,7 +133,8 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
     if (iterator.value == 0 || graphics.value == 0 || terminal.value == 0) {
       checkResultCode(Result.invalidValue.value);
     }
-    _setPlacementMulti([
+    final scratch = _scratch.value;
+    const keys = <KittyGraphicsPlacementData>[
       .imageId,
       .placementId,
       .isVirtual,
@@ -149,19 +147,23 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
       .columns,
       .rows,
       .z,
-    ]);
+    ];
+    for (var i = 0; i < keys.length; i++) {
+      scratch.keys[i] = keys[i].value;
+      scratch.values[i] = (scratch.multi + i).cast();
+    }
     final result = ghostty_kitty_graphics_placement_get_multi(
       Pointer.fromAddress(iterator.value),
       12,
-      _keys,
-      _values,
-      _written,
+      scratch.keys,
+      scratch.values,
+      scratch.written,
     );
     checkResultCode(
       result.value,
       operation: 'ghostty_kitty_graphics_placement_get_multi',
     );
-    int u32(int index) => (_multi + index).cast<Uint32>().value;
+    int u32(int index) => (scratch.multi + index).cast<Uint32>().value;
     final imageId = u32(0);
     final image = ghostty_kitty_graphics_image(
       Pointer.fromAddress(graphics.value),
@@ -178,7 +180,7 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
     return KittyPlacement(
       imageId: imageId,
       placementId: u32(1),
-      isVirtual: (_multi + 2).cast<Bool>().value,
+      isVirtual: (scratch.multi + 2).cast<Bool>().value,
       xOffset: u32(3),
       yOffset: u32(4),
       sourceX: u32(5),
@@ -187,7 +189,7 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
       sourceHeight: u32(8),
       columns: u32(9),
       rows: u32(10),
-      z: (_multi + 11).cast<Int32>().value,
+      z: (scratch.multi + 11).cast<Int32>().value,
       renderInfo: renderInfo,
     );
   }
@@ -345,11 +347,11 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
       return pointer.asTypedList(length);
     });
   }
+}
 
-  void _setPlacementMulti(List<KittyGraphicsPlacementData> keys) {
-    for (var i = 0; i < keys.length; i++) {
-      _keys[i] = keys[i].value;
-      _values[i] = (_multi + i).cast();
-    }
-  }
+final class _KittyGraphicsScratch(Allocator alloc) {
+  final Pointer<UnsignedInt> keys = alloc<UnsignedInt>(12);
+  final Pointer<Pointer<Void>> values = alloc<Pointer<Void>>(12);
+  final Pointer<Uint64> multi = alloc<Uint64>(12);
+  final Pointer<Size> written = alloc<Size>();
 }

@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/snapshot_progress.dart';
+import '../native_scratch.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'snapshot.dart';
@@ -211,6 +212,7 @@ final class FfiSnapshotBindings() implements SnapshotBindings {
             ? 'ghostty_snapshot_decoder_ready'
             : 'ghostty_snapshot_decoder_decode',
       );
+      retainTerminal();
       return LibGhosttyHandle.fromAddress(out.value.address);
     });
   }

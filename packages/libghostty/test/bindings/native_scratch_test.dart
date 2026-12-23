@@ -5,6 +5,7 @@ import 'dart:ffi';
 
 import 'package:libghostty/libghostty.dart';
 import 'package:libghostty/src/bindings/native_scratch.dart';
+import 'package:libghostty/src/bindings/terminal/ffi.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -26,6 +27,22 @@ void main() {
       mouse.dispose();
       expect(encoderScratch.hasOwners, isFalse);
       expect(encoderScratch.isEmpty, isTrue);
+    });
+
+    test('failed creation leaves the previous owner count intact', () {
+      final bindings = FfiTerminalBindings();
+      final terminal = bindings.terminalNew(8, 2);
+      try {
+        expect(
+          () => bindings.terminalNew(0, 2),
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(bindings.terminalGetRows(terminal), 2);
+      } finally {
+        bindings.terminalFree(terminal);
+      }
+      expect(terminalScratch.isEmpty, isTrue);
+      expect(terminalScratch.hasOwners, isFalse);
     });
 
     test('shares aligned storage and rebuilds it after the last release', () {
