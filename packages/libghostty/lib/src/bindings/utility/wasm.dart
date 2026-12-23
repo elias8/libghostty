@@ -24,7 +24,7 @@ final class WasmUtilityBindings(
 
   @override
   int buildInfo(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(
         0,
@@ -41,7 +41,7 @@ final class WasmUtilityBindings(
 
   @override
   bool buildInfoBool(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, 1);
       final result = _exports.ghostty_build_info(data.value, output);
@@ -54,7 +54,7 @@ final class WasmUtilityBindings(
 
   @override
   String buildInfoString(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.stringSize);
       final result = _exports.ghostty_build_info(data.value, output);
@@ -70,7 +70,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorContrast(RgbColor a, RgbColor b) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final aPointer = frame.variableAddress(0, _layout.colorRgbSize);
       final bPointer = frame.variableAddress(1, _layout.colorRgbSize);
@@ -84,7 +84,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorLuminance(RgbColor color) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, _layout.colorRgbSize);
       _writeRgb(pointer, color);
@@ -97,7 +97,7 @@ final class WasmUtilityBindings(
   @override
   List<RgbColor> colorPaletteDefault() {
     final bytes = 256 * _layout.colorRgbSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, bytes);
       _exports.ghostty_color_palette_default(output);
@@ -117,7 +117,7 @@ final class WasmUtilityBindings(
   }) {
     final paletteBytes = 256 * _layout.colorRgbSize;
     const skipBytes = 32;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final basePointer = base == null
           ? 0
@@ -162,7 +162,7 @@ final class WasmUtilityBindings(
   @override
   RgbColor colorParse(String value) {
     final input = _allocUtf8(value);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.colorRgbSize);
       final result = _exports.ghostty_color_parse(
@@ -181,7 +181,7 @@ final class WasmUtilityBindings(
   @override
   ({int index, RgbColor color}) colorParsePaletteEntry(String value) {
     final input = _allocUtf8(value);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final index = frame.variableAddress(0, 1);
       final color = frame.variableAddress(1, _layout.colorRgbSize);
@@ -202,7 +202,7 @@ final class WasmUtilityBindings(
   @override
   RgbColor colorParseX11(String name) {
     final input = _allocUtf8(name);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.colorRgbSize);
       final result = _exports.ghostty_color_parse_x11(
@@ -220,7 +220,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorPerceivedLuminance(RgbColor color) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, _layout.colorRgbSize);
       _writeRgb(pointer, color);
@@ -232,7 +232,7 @@ final class WasmUtilityBindings(
 
   @override
   String colorSchemeReportEncode(ColorScheme scheme) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     var buffer = 0;
     var capacity = 0;
     try {
@@ -290,7 +290,7 @@ final class WasmUtilityBindings(
 
   @override
   String focusEncode(FocusEvent event) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 8;
     try {
       final written = frame.variableAddress(
@@ -314,7 +314,7 @@ final class WasmUtilityBindings(
 
   @override
   String modeReportEncode(int mode, ModeReportState state) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 64;
     try {
       final written = frame.variableAddress(
@@ -340,7 +340,7 @@ final class WasmUtilityBindings(
   @override
   Uint8List pasteEncode(String data, {required bool bracketed}) {
     final input = _allocUtf8(data);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     var output = 0;
     var capacity = 0;
     try {
@@ -385,7 +385,7 @@ final class WasmUtilityBindings(
   bool pasteIsSafe(String data) {
     final encoded = utf8.encode(data);
     if (encoded.isEmpty) return _exports.ghostty_paste_is_safe(0, 0) != 0;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, encoded.length);
       _memory.writeBytes(pointer, encoded);
@@ -403,7 +403,7 @@ final class WasmUtilityBindings(
     int cellWidth,
     int cellHeight,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 64;
     try {
       final size = frame.variableAddress(0, _layout.sizeReportSize);
@@ -433,7 +433,7 @@ final class WasmUtilityBindings(
 
   @override
   Style styleDefault() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, 16);
       _exports.ghostty_style_default(pointer);
@@ -445,7 +445,7 @@ final class WasmUtilityBindings(
 
   @override
   bool styleIsDefault(Style style) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, 16);
       _writeStyle(pointer, style);
@@ -462,7 +462,7 @@ final class WasmUtilityBindings(
   @override
   ({int consumed, int width}) unicodeGraphemeWidth(List<int> codepoints) {
     final bytes = codepoints.isEmpty ? 0 : codepoints.length * 4;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = bytes == 0 ? 0 : frame.variableAddress(0, bytes);
       final width = frame.variableAddress(1, 1);

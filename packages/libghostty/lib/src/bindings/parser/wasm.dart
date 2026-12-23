@@ -47,7 +47,7 @@ final class WasmParserBindings(
 
   @override
   RawOscUnknownCommandData? oscCommandUnknownData(LibGhosttyHandle command) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final content = frame.variableAddress(0, _layout.stringSize);
       final contentResult = _exports.ghostty_osc_command_data(
@@ -184,7 +184,7 @@ final class WasmParserBindings(
     List<int> params,
     List<String>? separators,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final paramsPointer = frame.variableAddress(
         0,
@@ -254,7 +254,7 @@ final class WasmParserBindings(
   }
 
   SgrAttribute _readSgrRgb(SgrAttributeTag tag, int value) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final r = frame.variableAddress(0, 1);
       final g = frame.variableAddress(1, 1);
@@ -274,7 +274,7 @@ final class WasmParserBindings(
   }
 
   SgrAttribute _readSgrUnknown(int value) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final fullOut = frame.variableAddress(
         0,

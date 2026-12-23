@@ -5,7 +5,6 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:libghostty/src/bindings/system/wasm.dart';
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
 import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
@@ -34,7 +33,7 @@ void main() {
         final table = web.Table(
           web.TableDescriptor(element: 'anyfunc', initial: 0),
         );
-        final object = newJsObject()
+        final object = JSObject()
           ..['memory'] = wasmMemory
           ..['__indirect_function_table'] = table;
         var callbackIndex = -1;

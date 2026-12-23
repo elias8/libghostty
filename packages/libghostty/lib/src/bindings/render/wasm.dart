@@ -530,17 +530,10 @@ final class _WasmRenderRaw._(
 
   late final int _cellMultiOut;
 
-  factory(GhosttyExports exports, Layouts layout) {
-    final owner = WasmAllocationOwner(exports);
-    try {
-      final bindings = _WasmRenderRaw._(exports, layout, owner);
-      owner.commit();
-      return bindings;
-    } on Object {
-      owner.rollback();
-      rethrow;
-    }
-  }
+  factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
+    exports,
+    (owner) => _WasmRenderRaw._(exports, layout, owner),
+  );
 
   this {
     _multiKeys = owner.allocate(_maxMultiQueryCount * _wasmEnumSize);
@@ -595,7 +588,7 @@ final class _WasmRenderRaw._(
   CResult<int> cellGetCodepoint(RawCell cell) => _cellGetU32(cell, .codepoint);
 
   CResult<int> cellGetColorPalette(RawCell cell) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = Result.fromValue(
@@ -609,7 +602,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RgbColor> cellGetColorRgb(RawCell cell) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
@@ -681,7 +674,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RawCell> gridRefCell(RawGridRef ref) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final outPtr = frame.variableAddress(1, 8, alignment: 8);
@@ -702,7 +695,7 @@ final class _WasmRenderRaw._(
   CResult<List<int>> gridRefGraphemes(RawGridRef ref) {
     const bufCount = 32;
     const bufSize = bufCount * 4;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final outLen = frame.variableAddress(
@@ -710,15 +703,10 @@ final class _WasmRenderRaw._(
         wasm32PointerSize,
         alignment: wasm32PointerSize,
       );
-      var buf = frame.variable(2, bufSize, alignment: 4);
+      var buf = frame.variableAddress(2, bufSize, alignment: 4);
       _writeGridRef(refPtr, ref);
       var result = Result.fromValue(
-        _exports.ghostty_grid_ref_graphemes(
-          refPtr,
-          buf.address,
-          bufCount,
-          outLen,
-        ),
+        _exports.ghostty_grid_ref_graphemes(refPtr, buf, bufCount, outLen),
       );
       var len = result == .success || result == .outOfSpace
           ? _memory.readU32(outLen)
@@ -726,9 +714,9 @@ final class _WasmRenderRaw._(
 
       if (result == .outOfSpace) {
         final bigSize = len * 4;
-        buf = frame.variable(2, bigSize, alignment: 4);
+        buf = frame.variableAddress(2, bigSize, alignment: 4);
         result = Result.fromValue(
-          _exports.ghostty_grid_ref_graphemes(refPtr, buf.address, len, outLen),
+          _exports.ghostty_grid_ref_graphemes(refPtr, buf, len, outLen),
         );
         if (result == .success || result == .outOfSpace) {
           len = _memory.readU32(outLen);
@@ -736,13 +724,13 @@ final class _WasmRenderRaw._(
         if (result != .success) return (result, const []);
         return (
           result,
-          [for (var i = 0; i < len; i++) _memory.readU32(buf.address + i * 4)],
+          [for (var i = 0; i < len; i++) _memory.readU32(buf + i * 4)],
         );
       }
       if (result != .success) return (result, const []);
       return (
         result,
-        [for (var i = 0; i < len; i++) _memory.readU32(buf.address + i * 4)],
+        [for (var i = 0; i < len; i++) _memory.readU32(buf + i * 4)],
       );
     } finally {
       frame.release();
@@ -751,7 +739,7 @@ final class _WasmRenderRaw._(
 
   CResult<String> gridRefHyperlinkUri(RawGridRef ref) {
     const initSize = 256;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final outLen = frame.variableAddress(
@@ -759,29 +747,19 @@ final class _WasmRenderRaw._(
         wasm32PointerSize,
         alignment: wasm32PointerSize,
       );
-      var buf = frame.variable(2, initSize);
+      var buf = frame.variableAddress(2, initSize);
       _writeGridRef(refPtr, ref);
       var result = Result.fromValue(
-        _exports.ghostty_grid_ref_hyperlink_uri(
-          refPtr,
-          buf.address,
-          initSize,
-          outLen,
-        ),
+        _exports.ghostty_grid_ref_hyperlink_uri(refPtr, buf, initSize, outLen),
       );
       var len = result == .success || result == .outOfSpace
           ? _memory.readU32(outLen)
           : 0;
 
       if (result == .outOfSpace) {
-        buf = frame.variable(2, len);
+        buf = frame.variableAddress(2, len);
         result = Result.fromValue(
-          _exports.ghostty_grid_ref_hyperlink_uri(
-            refPtr,
-            buf.address,
-            len,
-            outLen,
-          ),
+          _exports.ghostty_grid_ref_hyperlink_uri(refPtr, buf, len, outLen),
         );
         if (result == .success || result == .outOfSpace) {
           len = _memory.readU32(outLen);
@@ -789,21 +767,18 @@ final class _WasmRenderRaw._(
         if (result != .success) return (result, '');
         return (
           result,
-          len == 0 ? '' : utf8.decode(_memory.readBytes(buf.address, len)),
+          len == 0 ? '' : utf8.decode(_memory.readBytes(buf, len)),
         );
       }
       if (result != .success) return (result, '');
-      return (
-        result,
-        len == 0 ? '' : utf8.decode(_memory.readBytes(buf.address, len)),
-      );
+      return (result, len == 0 ? '' : utf8.decode(_memory.readBytes(buf, len)));
     } finally {
       frame.release();
     }
   }
 
   CResult<RawRow> gridRefRow(RawGridRef ref) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final outPtr = frame.variableAddress(1, 8, alignment: 8);
@@ -820,7 +795,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<Style> gridRefStyle(RawGridRef ref) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final stylePtr = frame.variableAddress(1, _layout.styleSize);
@@ -852,7 +827,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<TerminalColors> renderStateGetColors(int state) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final colorsPtr = frame.variableAddress(
         0,
@@ -906,7 +881,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RenderStateCursor> renderStateGetCursor(int state) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final cursorPtr = frame.variableAddress(
         0,
@@ -967,7 +942,7 @@ final class _WasmRenderRaw._(
     RenderStateData data,
   ) {
     final size = _layout.renderOverscanSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, size);
       _zero(outPtr, size);
@@ -1022,7 +997,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> renderStateNew() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1038,7 +1013,7 @@ final class _WasmRenderRaw._(
   }
 
   Result renderStateSetDirty(int state, RenderStateDirty dirty) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final valPtr = frame.variableAddress(
         0,
@@ -1059,7 +1034,7 @@ final class _WasmRenderRaw._(
 
   Result renderStateSetOverscanRequest(int state, RenderOverscan overscan) {
     final size = _layout.renderOverscanSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final valuePtr = frame.variableAddress(0, size);
       _zero(valuePtr, size);
@@ -1086,7 +1061,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RgbColor> rowCellsGetBgColor(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
@@ -1111,7 +1086,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowCellsGetBgColorArgb(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
@@ -1135,7 +1110,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RgbColor> rowCellsGetFgColor(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
@@ -1160,7 +1135,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowCellsGetFgColorArgb(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
@@ -1184,7 +1159,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowCellsGetGraphemeLen(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1208,7 +1183,7 @@ final class _WasmRenderRaw._(
   CResult<List<int>> rowCellsGetGraphemes(int cells, int len) {
     if (len <= 0) return (Result.success, const []);
     final bufSize = len * 4;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final bufferPtr = frame.variableAddress(0, _layout.bufferSize);
       final buf = frame.variableAddress(1, bufSize, alignment: 4);
@@ -1235,18 +1210,19 @@ final class _WasmRenderRaw._(
 
   CResult<String> rowCellsGetGraphemesUtf8(int cells) {
     const inlineCap = 64;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final bufferPtr = frame.variableAddress(0, _layout.bufferSize);
-      var data = frame.variable(1, inlineCap);
 
-      void writeBuffer() {
-        _memory.writeU32(bufferPtr + _layout.bufferPtr, data.address);
-        _memory.writeU32(bufferPtr + _layout.bufferCap, data.capacity);
+      int writeBuffer(int capacity) {
+        final address = frame.variableAddress(1, capacity);
+        _memory.writeU32(bufferPtr + _layout.bufferPtr, address);
+        _memory.writeU32(bufferPtr + _layout.bufferCap, capacity);
         _memory.writeU32(bufferPtr + _layout.bufferLen, 0);
+        return address;
       }
 
-      writeBuffer();
+      var data = writeBuffer(inlineCap);
       var result = Result.fromValue(
         _exports.ghostty_render_state_row_cells_get(
           cells,
@@ -1259,8 +1235,7 @@ final class _WasmRenderRaw._(
           : 0;
 
       if (result == .outOfSpace) {
-        data = frame.variable(1, len);
-        writeBuffer();
+        data = writeBuffer(len);
         result = Result.fromValue(
           _exports.ghostty_render_state_row_cells_get(
             cells,
@@ -1274,7 +1249,7 @@ final class _WasmRenderRaw._(
       }
 
       final value = result == .success && len > 0
-          ? utf8.decode(_memory.readBytes(data.address, len))
+          ? utf8.decode(_memory.readBytes(data, len))
           : '';
       return (result, value);
     } finally {
@@ -1283,7 +1258,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<bool> rowCellsGetHasStyling(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = Result.fromValue(
@@ -1301,7 +1276,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RawCell> rowCellsGetRawCell(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 8, alignment: 8);
       final result = Result.fromValue(
@@ -1319,7 +1294,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<bool> rowCellsGetSelected(int cells) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = Result.fromValue(
@@ -1338,7 +1313,7 @@ final class _WasmRenderRaw._(
 
   CResult<Style> rowCellsGetStyle(int cells) {
     final size = _layout.styleSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final stylePtr = frame.variableAddress(0, size);
       final result = Result.fromValue(
@@ -1378,7 +1353,7 @@ final class _WasmRenderRaw._(
   }
 
   Result rowCellsInit(int cells, int iterator) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptrPtr = frame.variableAddress(
         0,
@@ -1398,7 +1373,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowCellsNew() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1435,7 +1410,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RowSemanticPrompt> rowGetSemanticPrompt(RawRow row) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1498,7 +1473,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<bool> rowIteratorGetDirty(int iterator) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = Result.fromValue(
@@ -1516,7 +1491,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RawRow> rowIteratorGetRawRow(int iterator) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 8, alignment: 8);
       final result = Result.fromValue(
@@ -1534,7 +1509,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowIteratorGetViewportY(int iterator) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 4, alignment: 4);
       final result = Result.fromValue(
@@ -1553,7 +1528,7 @@ final class _WasmRenderRaw._(
 
   CResult<RenderRowId> rowIteratorGetId(int iterator) {
     final size = _layout.renderRowIdSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, size, alignment: 8);
       _zero(outPtr, size);
@@ -1581,7 +1556,7 @@ final class _WasmRenderRaw._(
 
   CResult<({int startCol, int endCol})> rowIteratorGetSelection(int iterator) {
     final size = _layout.renderRowSelectionSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, size);
       _zero(outPtr, size);
@@ -1637,7 +1612,7 @@ final class _WasmRenderRaw._(
   }
 
   bool rowIteratorGetRawCells(int iterator, RawCellsView view) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final viewPtr = frame.variableAddress(
         0,
@@ -1700,7 +1675,7 @@ final class _WasmRenderRaw._(
   }
 
   Result rowIteratorInit(int iterator, int renderState) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptrPtr = frame.variableAddress(
         0,
@@ -1720,7 +1695,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> rowIteratorNew() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1742,7 +1717,7 @@ final class _WasmRenderRaw._(
   }
 
   int? rowIteratorNextDirty(int iterator) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outY = frame.variableAddress(0, 2, alignment: 2);
       final hasNext = _exports.ghostty_render_state_row_iterator_next_dirty(
@@ -1756,7 +1731,7 @@ final class _WasmRenderRaw._(
   }
 
   Result rowIteratorSetDirty(int iterator, {required bool dirty}) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final valPtr = frame.variableAddress(0, 1);
       _memory.writeU8(valPtr, dirty ? 1 : 0);
@@ -1776,7 +1751,7 @@ final class _WasmRenderRaw._(
     PointTag pointTag,
     Position position,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointPtr = frame.variableAddress(0, _layout.pointSize);
       final gridRefPtr = frame.variableAddress(1, _layout.gridRefSize);
@@ -1798,7 +1773,7 @@ final class _WasmRenderRaw._(
     PointTag pointTag,
     Position position,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointPtr = frame.variableAddress(0, _layout.pointSize);
       final outPtr = frame.variableAddress(
@@ -1825,7 +1800,7 @@ final class _WasmRenderRaw._(
     PointTag pointTag,
   ) {
     final size = _layout.pointCoordinateSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final refPtr = frame.variableAddress(0, _layout.gridRefSize);
       final outPtr = frame.variableAddress(1, size);
@@ -1857,7 +1832,7 @@ final class _WasmRenderRaw._(
 
   CResult<Position> trackedGridRefPoint(int ref, PointTag pointTag) {
     final size = _layout.pointCoordinateSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, size);
       final result = Result.fromValue(
@@ -1878,7 +1853,7 @@ final class _WasmRenderRaw._(
     PointTag pointTag,
     Position position,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointPtr = frame.variableAddress(0, _layout.pointSize);
       _writePoint(pointPtr, pointTag, position);
@@ -1894,7 +1869,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<RawGridRef> trackedGridRefSnapshot(int ref) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final gridRefPtr = frame.variableAddress(0, _layout.gridRefSize);
       final result = Result.fromValue(
@@ -1922,7 +1897,7 @@ final class _WasmRenderRaw._(
       _exports.ghostty_row_get(row.opaque as JSBigInt, data.value, outPtr);
 
   CResult<bool> _cellGetBool(RawCell cell, CellData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = _callCellGet(cell, data, outPtr);
@@ -1934,7 +1909,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> _cellGetI32(RawCell cell, CellData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1950,7 +1925,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> _cellGetU16(RawCell cell, CellData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -1966,7 +1941,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> _cellGetU32(RawCell cell, CellData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -2027,7 +2002,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> _renderStateGetI32(int state, RenderStateData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -2047,7 +2022,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<int> _renderStateGetU16(int state, RenderStateData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(
         0,
@@ -2067,7 +2042,7 @@ final class _WasmRenderRaw._(
   }
 
   CResult<bool> _rowGetBool(RawRow row, RowData data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, 1);
       final result = _callRowGet(row, data, outPtr);

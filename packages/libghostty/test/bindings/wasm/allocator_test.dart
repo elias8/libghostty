@@ -4,7 +4,6 @@ library;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
 import 'package:libghostty/src/bindings/wasm/allocator.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:test/test.dart';
@@ -14,7 +13,7 @@ void main() {
     test('forwards generic allocation and exact free length', () {
       final allocations = <int>[];
       final frees = <({int pointer, int length})>[];
-      final exportsObject = newJsObject()
+      final exportsObject = JSObject()
         ..['ghostty_wasm_alloc'] = ((JSNumber length) {
           allocations.add(length.toDartInt);
           return 32.toJS;
@@ -33,7 +32,7 @@ void main() {
 
     test('returns null for a zero-length allocation', () {
       final allocations = <int>[];
-      final exportsObject = newJsObject()
+      final exportsObject = JSObject()
         ..['ghostty_wasm_alloc'] = ((JSNumber length) {
           allocations.add(length.toDartInt);
           return 0.toJS;

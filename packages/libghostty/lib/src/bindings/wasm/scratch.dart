@@ -32,24 +32,6 @@ abstract interface class ScratchAllocator() {
   void free(ScratchAllocation allocation);
 }
 
-/// A region reserved for one operation in a [WasmScratchFrame].
-///
-/// [length] is the number of bytes currently required by the operation, while
-/// [capacity] is the retained allocation size. The address is valid only
-/// while its frame is active.
-final class const ScratchRegion({
-  required final int address,
-  required final int length,
-  required final int capacity,
-  required final int alignment,
-});
-
-/// Runtime size and alignment for one fixed scratch slot.
-final class const ScratchSlotSpec({
-  required final int size,
-  required final int alignment,
-});
-
 /// Uses the artifact's generic byte allocator for scratch storage.
 final class const WasmExportScratchAllocator(final GhosttyExports _exports)
     implements ScratchAllocator {
@@ -80,18 +62,9 @@ final class const WasmExportScratchAllocator(final GhosttyExports _exports)
 /// A frame is valid from [WasmScratchPool.acquire] until [release]. It must
 /// not be retained across ABI operations or used after release.
 final class WasmScratchFrame._(final WasmScratchPool _pool) {
-  final List<_FixedScratchSlot> _fixedSlots = [];
   final List<_VariableScratchSlot> _variableSlots = [];
   var _active = false;
   var _needsTrim = false;
-
-  /// Returns the runtime-sized fixed slot at [index].
-  ScratchRegion fixed(int index) => _fixedSlot(index).region;
-
-  /// Returns the address of the fixed slot at [index].
-  ///
-  /// The address is valid while this frame is active.
-  int fixedAddress(int index) => _fixedSlot(index).allocation?.address ?? 0;
 
   /// Releases this frame while retaining its allocated capacity for reuse.
   ///
@@ -100,24 +73,29 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
   /// in reverse acquisition order.
   void release() => _pool._release(this);
 
-  /// Returns a variable byte region with at least [length] bytes.
-  ///
-  /// Capacity grows geometrically up to the pool's configured maximum. The
-  /// optional [alignment] is recorded with the retained allocation and must
-  /// be supplied consistently for subsequent uses of the same slot unless a
-  /// new allocation is required.
-  ScratchRegion variable(int index, int length, {int alignment = 1}) {
-    final slot = _configureVariable(index, length, alignment);
-    return slot.region;
-  }
-
   /// Returns the address of a variable byte region with at least [length]
   /// bytes.
   ///
   /// The address is valid while this frame is active.
   int variableAddress(int index, int length, {int alignment = 1}) {
-    return _configureVariable(index, length, alignment).allocation?.address ??
-        0;
+    _checkActive();
+    _validateIndex(index);
+    if (length < 0) throw RangeError.range(length, 0, null, 'length');
+    if (alignment < 1) {
+      throw RangeError.range(alignment, 1, null, 'alignment');
+    }
+    final slot = _variableSlot(index);
+    final capacity = _capacityFor(slot, length);
+    // Row reads alternate between a struct and a pointer in the same slot.
+    // A change in requested alignment need not invalidate the address.
+    final misaligned =
+        alignment != slot.alignment &&
+        (slot.allocation?.address ?? 0) % alignment != 0;
+    if (capacity != slot.capacity || misaligned) {
+      _replaceVariableAllocation(slot, capacity, alignment);
+    }
+    slot.alignment = alignment;
+    return slot.allocation?.address ?? 0;
   }
 
   ScratchAllocation _allocate({required int length, required int alignment}) {
@@ -134,15 +112,14 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
     return allocation;
   }
 
-  int _capacityFor(_VariableScratchSlot slot, int length, int alignment) {
+  int _capacityFor(_VariableScratchSlot slot, int length) {
     final maxLength = _pool.maxVariableLength;
     if (length > maxLength) {
       throw RangeError.range(length, 0, maxLength, 'length');
     }
-    if (length <= slot.capacity && alignment == slot.alignment) {
+    if (length <= slot.capacity) {
       return slot.capacity;
     }
-    if (length == 0 && slot.capacity == 0) return 0;
 
     var capacity = slot.capacity == 0 ? 1 : slot.capacity;
     while (capacity < length) {
@@ -152,9 +129,6 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
       }
       capacity *= 2;
     }
-    if (capacity < length) {
-      throw RangeError.range(length, 0, maxLength, 'length');
-    }
     return capacity;
   }
 
@@ -162,81 +136,12 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
     if (!_active) throw StateError('Scratch frame is not active');
   }
 
-  void _configure(List<ScratchSlotSpec> specs) {
-    if (specs.isEmpty && _fixedSlots.isEmpty) return;
-    final replacements = <ScratchAllocation>[];
-    final configured = <_FixedScratchSlot>[];
-    try {
-      for (var index = 0; index < specs.length; index++) {
-        final spec = specs[index];
-        _validateSpec(spec, index);
-        final existing = index < _fixedSlots.length ? _fixedSlots[index] : null;
-        if (existing != null &&
-            existing.size == spec.size &&
-            existing.alignment == spec.alignment) {
-          configured.add(existing);
-        } else {
-          configured.add(_FixedScratchSlot._allocate(_pool._allocator, spec));
-          if (existing?.allocation case final allocation?) {
-            replacements.add(allocation);
-          }
-        }
-      }
-    } catch (_) {
-      for (final slot in configured) {
-        if (slot.allocation case final allocation?) {
-          final isExisting = _fixedSlots.contains(slot);
-          if (!isExisting) _pool._allocator.free(allocation);
-        }
-      }
-      rethrow;
-    }
-
-    for (var index = specs.length; index < _fixedSlots.length; index++) {
-      if (_fixedSlots[index].allocation case final allocation?) {
-        replacements.add(allocation);
-      }
-    }
-    _fixedSlots
-      ..clear()
-      ..addAll(configured);
-    for (final allocation in replacements) {
-      _pool._allocator.free(allocation);
-    }
-  }
-
-  _VariableScratchSlot _configureVariable(
-    int index,
-    int length,
-    int alignment,
-  ) {
-    _checkActive();
-    _validateIndex(index);
-    if (length < 0) throw RangeError.range(length, 0, null, 'length');
-    if (alignment < 1) {
-      throw RangeError.range(alignment, 1, null, 'alignment');
-    }
-    final slot = _variableSlot(index);
-    final capacity = _capacityFor(slot, length, alignment);
-    if (capacity != slot.capacity || alignment != slot.alignment) {
-      _replaceVariableAllocation(slot, capacity, alignment);
-    }
-    slot.length = length;
-    return slot;
-  }
-
   void _disposeAllocations() {
-    for (final slot in _fixedSlots) {
-      if (slot.allocation case final allocation?) {
-        _pool._allocator.free(allocation);
-      }
-    }
     for (final slot in _variableSlots) {
       if (slot.allocation case final allocation?) {
         _pool._allocator.free(allocation);
       }
     }
-    _fixedSlots.clear();
     _variableSlots.clear();
   }
 
@@ -249,9 +154,7 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
         if (slot.allocation case final allocation?) {
           _pool._allocator.free(allocation);
         }
-        slot
-          ..allocation = null
-          ..length = 0;
+        slot.allocation = null;
       }
     }
     if (_variableSlots.length > _pool.maxRetainedVariableSlots) {
@@ -260,37 +163,17 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
     _needsTrim = false;
   }
 
-  _FixedScratchSlot _fixedSlot(int index) {
-    _checkActive();
-    if (index < 0 || index >= _fixedSlots.length) {
-      throw RangeError.index(index, _fixedSlots, 'index');
-    }
-    return _fixedSlots[index];
-  }
-
   void _replaceVariableAllocation(
     _VariableScratchSlot slot,
     int capacity,
     int alignment,
   ) {
-    if (capacity == 0) {
-      if (slot.allocation case final allocation?) {
-        _pool._allocator.free(allocation);
-      }
-      slot
-        ..allocation = null
-        ..alignment = alignment
-        ..length = 0;
-      return;
-    }
     final allocation = _allocate(length: capacity, alignment: alignment);
     if (allocation.capacity > _pool.maxRetainedVariableLength) {
       _needsTrim = true;
     }
     final old = slot.allocation;
-    slot
-      ..allocation = allocation
-      ..alignment = alignment;
+    slot.allocation = allocation;
     if (old case final oldAllocation?) {
       _pool._allocator.free(oldAllocation);
     }
@@ -309,37 +192,12 @@ final class WasmScratchFrame._(final WasmScratchPool _pool) {
     }
     return _variableSlots[index];
   }
-
-  static void _validateSpec(ScratchSlotSpec spec, int index) {
-    if (spec.size < 0) {
-      throw RangeError.range(spec.size, 0, null, 'fixedSlots[$index].size');
-    }
-    if (spec.alignment < 1) {
-      throw RangeError.range(
-        spec.alignment,
-        1,
-        null,
-        'fixedSlots[$index].alignment',
-      );
-    }
-  }
 }
 
 /// Reusable, reentrant WebAssembly scratch storage.
 ///
-/// The pool retains allocations between calls and creates a distinct frame
-/// for every active nesting depth. Acquire a frame around one ABI operation
-/// and always release it in a `finally` clause:
-///
-/// ```dart
-/// final frame = pool.acquire(layoutSlots);
-/// try {
-///   final output = frame.fixed(0);
-///   // Invoke the ABI and refresh the memory view before reading output.
-/// } finally {
-///   frame.release();
-/// }
-/// ```
+/// Nested calls use separate frames. Release each frame in a `finally`
+/// block so the next call can reuse its allocations.
 final class WasmScratchPool(
   final ScratchAllocator _allocator, {
   required final int maxVariableLength,
@@ -349,12 +207,10 @@ final class WasmScratchPool(
   static const defaultMaxVariableLength = 1 << 30;
 
   final _frames = <WasmScratchFrame>[];
-  late int _activeDepth;
-  late bool _disposed;
+  var _activeDepth = 0;
+  var _disposed = false;
 
   this {
-    _activeDepth = 0;
-    _disposed = false;
     if (maxVariableLength < 0) {
       throw RangeError.range(maxVariableLength, 0, null, 'maxVariableLength');
     }
@@ -369,18 +225,13 @@ final class WasmScratchPool(
   }
 
   /// Acquires the frame at the current nesting depth.
-  ///
-  /// [fixedSlots] must contain sizes and alignments read from validated
-  /// runtime metadata. The list is consumed during acquisition and is not
-  /// retained by the pool.
-  WasmScratchFrame acquire(List<ScratchSlotSpec> fixedSlots) {
-    _checkUsable();
+  WasmScratchFrame acquire() {
+    if (_disposed) throw StateError('Scratch pool is disposed');
     final frame = _activeDepth < _frames.length
         ? _frames[_activeDepth]
         : WasmScratchFrame._(this);
     if (_activeDepth == _frames.length) _frames.add(frame);
 
-    frame._configure(fixedSlots);
     frame._active = true;
     _activeDepth++;
     return frame;
@@ -397,16 +248,8 @@ final class WasmScratchPool(
     }
   }
 
-  void _checkUsable() {
-    if (_disposed) throw StateError('Scratch pool is disposed');
-  }
-
   void _release(WasmScratchFrame frame) {
     if (!frame._active) return;
-    if (_disposed) {
-      frame._active = false;
-      return;
-    }
     if (_activeDepth == 0 || !identical(frame, _frames[_activeDepth - 1])) {
       throw StateError('Scratch frames must be released in reverse order');
     }
@@ -416,50 +259,9 @@ final class WasmScratchPool(
   }
 }
 
-final class const _FixedScratchSlot._(
-  final int size,
-  final int alignment,
-  final ScratchAllocation? allocation,
-) {
-  factory _allocate(ScratchAllocator allocator, ScratchSlotSpec spec) {
-    if (spec.size == 0) return _FixedScratchSlot._(0, spec.alignment, null);
-    final allocation = allocator.allocate(
-      length: spec.size,
-      alignment: spec.alignment,
-    );
-    if (allocation.capacity < spec.size ||
-        allocation.address < 0 ||
-        allocation.address % spec.alignment != 0) {
-      allocator.free(allocation);
-      throw StateError('Scratch allocator returned an invalid allocation');
-    }
-    return _FixedScratchSlot._(spec.size, spec.alignment, allocation);
-  }
-
-  ScratchRegion get region => ScratchRegion(
-    address: allocation?.address ?? 0,
-    length: size,
-    capacity: allocation?.capacity ?? 0,
-    alignment: alignment,
-  );
-}
-
 final class _VariableScratchSlot() {
   ScratchAllocation? allocation;
-  late int alignment;
-  late int length;
-
-  this {
-    alignment = 1;
-    length = 0;
-  }
+  var alignment = 1;
 
   int get capacity => allocation?.capacity ?? 0;
-
-  ScratchRegion get region => ScratchRegion(
-    address: allocation?.address ?? 0,
-    length: length,
-    capacity: capacity,
-    alignment: alignment,
-  );
 }

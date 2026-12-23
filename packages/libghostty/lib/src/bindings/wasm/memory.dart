@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:meta/meta.dart';
+import 'package:web/web.dart' as web;
 
 import '../../generated/libghostty_wasm.g.dart';
 
@@ -12,18 +11,20 @@ extension _ExactDataView on JSDataView {
 }
 
 extension _ByteCopy on JSUint8Array {
-  external void set(JSUint8Array source);
+  external void set(JSUint8Array source, [int offset]);
 }
 
-final class Memory(final GhosttyExports _exports) {
+final class Memory(GhosttyExports exports) {
+  // JavaScript uses doubles for integers and lacks ByteData.getInt64.
+  static const _supportsInt64 = !identical(0, 0.0);
+  static final _dartUint8ListType = Uint8List(0).runtimeType;
+
+  // The memory object is stable. Its buffer can change on every grow.
+  final _memory = exports.memory as web.Memory;
   JSArrayBuffer? _bufferObject;
-  late ByteBuffer _buffer;
+  ByteBuffer? _unsharedBuffer;
   late ByteData _byteData;
   late Uint8List _bytes;
-  var _refreshCount = 0;
-
-  @visibleForTesting
-  int get refreshCount => _refreshCount;
 
   ByteData get view {
     _refresh();
@@ -34,6 +35,10 @@ final class Memory(final GhosttyExports _exports) {
     _refresh();
     _checkRange(addr, len);
     return _bytes.buffer.asUint8List(addr, len);
+  }
+
+  void copyInto(int addr, JSUint8Array destination) {
+    destination.set(readBytes(addr, destination.toDart.length).toJS);
   }
 
   String readCString(int addr) {
@@ -85,11 +90,30 @@ final class Memory(final GhosttyExports _exports) {
   void writeBytes(int addr, List<int> bytes) {
     _refresh();
     _checkRange(addr, bytes.length);
-    final destination = _bytes.buffer.asUint8List(addr, bytes.length);
     if (bytes is Uint8List) {
-      destination.toJS.set(bytes.toJS);
+      if (bytes.length == 1) {
+        _bytes[addr] = bytes[0];
+      } else if (_supportsInt64 &&
+          bytes.length >= 256 &&
+          bytes.runtimeType == _dartUint8ListType) {
+        // On dart2wasm, toJS copies Dart bytes one at a time. Copy eight
+        // bytes per step instead. Browser views can overlap the destination,
+        // so they still use TypedArray.set.
+        final source = ByteData.sublistView(bytes);
+        final target = _byteData;
+        final end = bytes.length & ~7;
+        var i = 0;
+        for (; i < end; i += 8) {
+          target.setInt64(addr + i, source.getInt64(i, .little), .little);
+        }
+        for (; i < bytes.length; i++) {
+          target.setUint8(addr + i, bytes[i]);
+        }
+      } else {
+        _bytes.toJS.set(bytes.toJS, addr);
+      }
     } else {
-      destination.setAll(0, bytes);
+      _bytes.buffer.asUint8List(addr, bytes.length).setAll(0, bytes);
     }
   }
 
@@ -122,15 +146,19 @@ final class Memory(final GhosttyExports _exports) {
   }
 
   void _refresh() {
-    final bufferObject = _exports.memory['buffer']! as JSArrayBuffer;
+    // Even grow(0) detaches an unshared buffer and sets its length to zero.
+    // Shared buffers stay attached, so compare their identity on every read.
+    final cached = _unsharedBuffer;
+    if (cached != null && cached.lengthInBytes != 0) return;
+    final bufferObject = _memory.buffer;
     // Compare in JavaScript because Dart can wrap one buffer more than once.
     if (bufferObject == _bufferObject) return;
-    // WebAssembly.Memory.grow replaces and detaches the old ArrayBuffer. Never
-    // retain a typed view across that identity change.
+    final buffer = bufferObject.toDart;
+    final view = JSDataView(bufferObject).toDart;
+    final bytes = buffer.asUint8List();
     _bufferObject = bufferObject;
-    _buffer = bufferObject.toDart;
-    _byteData = JSDataView(bufferObject).toDart;
-    _bytes = _buffer.asUint8List();
-    _refreshCount++;
+    _unsharedBuffer = bufferObject.isA<JSArrayBuffer>() ? buffer : null;
+    _byteData = view;
+    _bytes = bytes;
   }
 }

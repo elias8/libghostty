@@ -22,33 +22,19 @@ final class WasmKittyGraphicsBindings._(
     WasmExportScratchAllocator(_exports),
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
-  late final int _keys;
-  late final int _values;
-  late final int _multi;
-  late final int _written;
+  final _keys = owner.allocate(12 * 4);
+  final _values = owner.allocate(12 * 4);
+  final _multi = owner.allocate(12 * _wasmOutputSlotSize);
+  final _written = owner.allocate(4);
 
-  factory(GhosttyExports exports, Layouts layout) {
-    final owner = WasmAllocationOwner(exports);
-    try {
-      final bindings = WasmKittyGraphicsBindings._(exports, layout, owner);
-      owner.commit();
-      return bindings;
-    } on Object {
-      owner.rollback();
-      rethrow;
-    }
-  }
-
-  this {
-    _keys = _allocate(owner, 12 * 4, alignment: 4);
-    _values = _allocate(owner, 12 * 4, alignment: 4);
-    _multi = _allocate(owner, 12 * _wasmOutputSlotSize, alignment: 8);
-    _written = _allocate(owner, 4, alignment: 4);
-  }
+  factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
+    exports,
+    (owner) => WasmKittyGraphicsBindings._(exports, layout, owner),
+  );
 
   @override
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,
@@ -74,7 +60,7 @@ final class WasmKittyGraphicsBindings._(
   @override
   int kittyGraphicsGetGeneration(LibGhosttyHandle graphics) {
     if (graphics.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(0, 8, alignment: 8);
       final result = Result.fromValue(
@@ -99,7 +85,7 @@ final class WasmKittyGraphicsBindings._(
     if (graphics.value == 0 || iterator.value == 0) {
       throw const InvalidValueException();
     }
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,
@@ -244,7 +230,7 @@ final class WasmKittyGraphicsBindings._(
 
   @override
   LibGhosttyHandle kittyGraphicsPlacementIteratorNew() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,
@@ -270,7 +256,7 @@ final class WasmKittyGraphicsBindings._(
     ImageLayer layer,
   ) {
     if (iterator.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final value = frame.variableAddress(
         0,
@@ -309,7 +295,7 @@ final class WasmKittyGraphicsBindings._(
       throw const InvalidValueException();
     }
     final size = _layout.kittyRenderInfoSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(0, size, alignment: wasm32PointerSize);
       _memory.writeU32(out, size);
@@ -347,17 +333,9 @@ final class WasmKittyGraphicsBindings._(
     }
   }
 
-  int _allocate(WasmAllocationOwner owner, int size, {int alignment = 1}) {
-    final pointer = owner.allocate(size);
-    if (pointer % alignment != 0) {
-      throw StateError('libghostty WASM allocator returned misaligned memory.');
-    }
-    return pointer;
-  }
-
   int _imageGetU32(LibGhosttyHandle image, KittyGraphicsImageData data) {
     if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,
@@ -376,7 +354,7 @@ final class WasmKittyGraphicsBindings._(
 
   int _imageGetU64(LibGhosttyHandle image, KittyGraphicsImageData data) {
     if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(0, 8, alignment: 8);
       final result = Result.fromValue(
@@ -391,7 +369,7 @@ final class WasmKittyGraphicsBindings._(
 
   Uint8List _imagePixelDataView(LibGhosttyHandle image) {
     if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,

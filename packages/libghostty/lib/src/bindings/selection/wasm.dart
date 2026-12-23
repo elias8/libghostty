@@ -34,17 +34,10 @@ final class WasmSelectionBindings._(
   late final int _multiOut;
   late final int _multiGridRef;
 
-  factory(GhosttyExports exports, Layouts layout) {
-    final owner = WasmAllocationOwner(exports);
-    try {
-      final bindings = WasmSelectionBindings._(exports, layout, owner);
-      owner.commit();
-      return bindings;
-    } on Object {
-      owner.rollback();
-      rethrow;
-    }
-  }
+  factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
+    exports,
+    (owner) => WasmSelectionBindings._(exports, layout, owner),
+  );
 
   this {
     _outSize = _allocatePersistentSize(owner);
@@ -218,7 +211,7 @@ final class WasmSelectionBindings._(
     LibGhosttyHandle event,
     List<int> codepoints,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final values = frame.variableAddress(
         0,
@@ -428,7 +421,7 @@ final class WasmSelectionBindings._(
     PointTag pointTag,
     Position position,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final sel = frame.variableAddress(0, _layout.selectionSize);
       final point = frame.variableAddress(1, _layout.pointSize);
@@ -457,7 +450,7 @@ final class WasmSelectionBindings._(
     RawSelection a,
     RawSelection b,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final first = frame.variableAddress(0, _layout.selectionSize);
       final second = frame.variableAddress(1, _layout.selectionSize);
@@ -510,7 +503,7 @@ final class WasmSelectionBindings._(
     LibGhosttyHandle terminal,
     RawSelection selection,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final sel = frame.variableAddress(0, _layout.selectionSize);
       final out = frame.variableAddress(1, 4);
@@ -532,7 +525,7 @@ final class WasmSelectionBindings._(
     RawSelection selection,
     SelectionOrder desired,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final sel = frame.variableAddress(0, _layout.selectionSize);
       final out = frame.variableAddress(1, _layout.selectionSize);
@@ -562,7 +555,7 @@ final class WasmSelectionBindings._(
     bool semanticPromptBoundary = false,
   }) {
     final codepoints = whitespace ?? const <int>[];
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final options = frame.variableAddress(0, _layout.selectLineSize);
       final out = frame.variableAddress(1, _layout.selectionSize);
@@ -625,7 +618,7 @@ final class WasmSelectionBindings._(
     List<int>? boundaryCodepoints,
   }) {
     final boundaries = boundaryCodepoints ?? const <int>[];
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final options = frame.variableAddress(0, _layout.selectWordSize);
       final out = frame.variableAddress(1, _layout.selectionSize);
@@ -668,7 +661,7 @@ final class WasmSelectionBindings._(
     List<int>? boundaryCodepoints,
   }) {
     final boundaries = boundaryCodepoints ?? const <int>[];
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final options = frame.variableAddress(0, _layout.selectWordBetweenSize);
       final out = frame.variableAddress(1, _layout.selectionSize);
@@ -785,7 +778,7 @@ final class WasmSelectionBindings._(
     LibGhosttyHandle terminal,
     SelectionGestureData data,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptr = frame.variableAddress(0, 1);
       final result = Result.fromValue(
@@ -808,7 +801,7 @@ final class WasmSelectionBindings._(
     LibGhosttyHandle terminal,
     SelectionGestureData data,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptr = frame.variableAddress(
         0,
@@ -847,7 +840,7 @@ final class WasmSelectionBindings._(
     SelectionGestureEventOption option,
     int value,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptr = frame.variableAddress(0, 1);
       _memory.writeU8(ptr, value);
@@ -881,7 +874,7 @@ final class WasmSelectionBindings._(
     required bool integer,
   }) {
     const size = 8;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final ptr = frame.variableAddress(0, size, alignment: 8);
       if (integer) {

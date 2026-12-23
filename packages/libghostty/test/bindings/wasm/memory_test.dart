@@ -6,7 +6,6 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:test/test.dart';
@@ -22,7 +21,7 @@ void main() {
 
     setUp(() {
       wasmMemory = web.Memory(web.MemoryDescriptor(initial: 1, maximum: 2));
-      final exports = newJsObject()..['memory'] = wasmMemory;
+      final exports = JSObject()..['memory'] = wasmMemory;
       memory = Memory(GhosttyExports(exports));
     });
 
@@ -40,34 +39,45 @@ void main() {
       expect(() => memory.readU64BigInt(131065), throwsStateError);
     });
 
-    test('reuses typed views while the buffer is stable', () {
-      final first = memory.view;
+    test('refreshes an initially empty memory when its first page arrives', () {
+      final empty = web.Memory(web.MemoryDescriptor(initial: 0, maximum: 1));
+      final exports = JSObject()..['memory'] = empty;
+      final storage = Memory(GhosttyExports(exports));
+      final before = storage.view;
+      expect(before.lengthInBytes, 0);
+      expect(storage.view, same(before));
 
-      final second = memory.view;
-
-      expect(identical(second, first), isTrue);
-      expect(memory.refreshCount, 1);
+      empty.grow(1);
+      storage.writeU8(65535, 42);
+      expect(storage.readU8(65535), 42);
+      expect(storage.view, isNot(same(before)));
     });
 
-    test('refreshes typed views after memory growth', () {
+    test('refreshes a replaced buffer even if its size is unchanged', () {
+      memory.writeU32(0, 0x10203040);
       final before = memory.view;
-      wasmMemory.grow(1);
+      final length = before.lengthInBytes;
 
+      wasmMemory.grow(0);
       final after = memory.view;
 
-      expect(identical(after, before), isFalse);
-      expect(memory.refreshCount, 2);
+      expect(after, isNot(same(before)));
+      expect(after.lengthInBytes, length);
+      expect(memory.readU32(0), 0x10203040);
+      expect(memory.view, same(after));
     });
 
-    test('reads and writes through the refreshed buffer', () {
+    test('reuses typed views until memory grows', () {
+      final before = memory.view;
       memory.writeU32(0, 0x10203040);
-      wasmMemory.grow(1);
+      expect(memory.view, same(before));
 
+      wasmMemory.grow(1);
       memory.writeU32(65536, 0x50607080);
+      expect(memory.view, isNot(same(before)));
 
       expect(memory.readU32(0), 0x10203040);
       expect(memory.readU32(65536), 0x50607080);
-      expect(memory.refreshCount, 2);
     });
 
     for (final typed in [false, true]) {
@@ -85,6 +95,22 @@ void main() {
         expect(() => memory.writeBytes(65537, empty), throwsStateError);
       });
     }
+
+    test('large unaligned writes preserve every byte and both edges', () {
+      final data = Uint8List(264);
+      for (var i = 0; i < data.length; i++) {
+        data[i] = i * 37;
+      }
+      for (var length = 255; length <= 263; length++) {
+        final input = Uint8List.sublistView(data, 1, length + 1);
+        memory.writeU8(2, 0xaa);
+        memory.writeU8(3 + length, 0xbb);
+        memory.writeBytes(3, input);
+        expect(memory.readBytes(2, length + 2), [0xaa, ...input, 0xbb]);
+      }
+      memory.writeBytes(4, memory.readBytes(3, 263));
+      expect(memory.readBytes(4, 263), data.skip(1));
+    });
 
     for (final destination in [1, 3]) {
       test('copies overlapping typed views to $destination', () {
@@ -110,7 +136,6 @@ void main() {
       memory.writeBytes(65536, Uint8List.fromList([4, 5, 6]));
       expect(memory.readBytes(16, 3), [1, 2, 3]);
       expect(memory.readBytes(65536, 3), [4, 5, 6]);
-      expect(memory.refreshCount, 2);
     });
 
     test('rejects a typed write before changing memory', () {
