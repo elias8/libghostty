@@ -3,9 +3,11 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-import '../../generated/libghostty.g.dart' hide Allocator, String;
 import '../../generated/libghostty.g.dart' as native show String;
+import '../../generated/libghostty.g.dart' hide Allocator, String;
 import '../../generated/libghostty_enums.g.dart';
+import '../borrowed_utf8.dart';
+import '../native_scratch.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'key.dart';
@@ -16,44 +18,23 @@ final class FfiKeyBindings({final Allocator _textAllocator = calloc})
 
   @override
   String keyEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {
-    final lengthBytes = sizeOf<Size>();
-    var capacity = 128;
-    var allocation = calloc<Uint8>(lengthBytes + capacity);
-    try {
-      var length = allocation.cast<Size>();
-      var buffer = (allocation + lengthBytes).cast<Uint8>();
-      var result = ghostty_key_encoder_encode(
-        Pointer.fromAddress(encoder.value),
-        Pointer.fromAddress(event.value),
+    return encodeReport(
+      (buffer, capacity, length) => ghostty_key_encoder_encode(
+        .fromAddress(encoder.value),
+        .fromAddress(event.value),
         buffer,
         capacity,
         length,
-      );
-      if (result == .outOfSpace) {
-        capacity = length.value;
-        calloc.free(allocation);
-        allocation = nullptr;
-        allocation = calloc<Uint8>(lengthBytes + capacity);
-        length = allocation.cast<Size>();
-        buffer = (allocation + lengthBytes).cast<Uint8>();
-        result = ghostty_key_encoder_encode(
-          Pointer.fromAddress(encoder.value),
-          Pointer.fromAddress(event.value),
-          buffer,
-          capacity,
-          length,
-        );
-      }
-      checkResultCode(result.value, operation: 'ghostty_key_encoder_encode');
-      return utf8.decode(buffer.cast<Uint8>().asTypedList(length.value));
-    } finally {
-      calloc.free(allocation);
-    }
+      ),
+      decodeBorrowedUtf8,
+      'ghostty_key_encoder_encode',
+    );
   }
 
   @override
   void keyEncoderFree(LibGhosttyHandle encoder) {
     ghostty_key_encoder_free(Pointer.fromAddress(encoder.value));
+    encoderScratch.release();
   }
 
   @override
@@ -62,6 +43,7 @@ final class FfiKeyBindings({final Allocator _textAllocator = calloc})
       final out = arena<Pointer<KeyEncoderImpl>>();
       final result = ghostty_key_encoder_new(nullptr, out);
       checkRequiredCode(result.value, operation: 'ghostty_key_encoder_new');
+      encoderScratch.retain();
       return .fromAddress(out.value.address);
     });
   }
@@ -174,7 +156,7 @@ final class FfiKeyBindings({final Allocator _textAllocator = calloc})
   String? keyEventGetUtf8(LibGhosttyHandle event) {
     final text = ghostty_key_event_get_utf8(Pointer.fromAddress(event.value));
     if (text.ptr == nullptr || text.len == 0) return null;
-    return utf8.decode(text.ptr.asTypedList(text.len));
+    return decodeBorrowedUtf8(text.ptr.asTypedList(text.len));
   }
 
   @override

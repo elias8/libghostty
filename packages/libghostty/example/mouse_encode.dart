@@ -1,9 +1,10 @@
+import 'dart:convert';
+
 import 'package:libghostty/libghostty.dart';
 
 void main() {
+  final terminal = Terminal(cols: 80, rows: 24);
   final encoder = MouseEncoder()
-    ..setTrackingMode(.normal)
-    ..setFormat(.sgr)
     ..setSize(
       const MouseEncoderSize(
         screenWidth: 640,
@@ -12,19 +13,23 @@ void main() {
         cellHeight: 16,
       ),
     );
-
   final event = MouseEvent()
     ..action = .press
     ..button = .left
-    ..setPosition(x: 100.0, y: 200.0);
+    ..setPosition(x: 100, y: 200);
+  try {
+    // The program requests button reports in SGR format.
+    terminal.write(utf8.encode('\x1b[?1000h\x1b[?1006h'));
+    encoder.sync(terminal);
+    print('Press: ${encoder.encodeBytes(event)}');
 
-  final press = encoder.encode(event);
-  print('Press: $press');
-
-  event.action = .release;
-  final release = encoder.encode(event);
-  print('Release: $release');
-
-  event.dispose();
-  encoder.dispose();
+    // Forward reports as bytes. Some mouse formats can contain invalid UTF-8.
+    event.action = .release;
+    encoder.sync(terminal);
+    print('Release: ${encoder.encodeBytes(event)}');
+  } finally {
+    event.dispose();
+    encoder.dispose();
+    terminal.dispose();
+  }
 }

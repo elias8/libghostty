@@ -1,8 +1,9 @@
-import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocator.dart';
@@ -17,7 +18,20 @@ final class WasmMouseBindings(
   final _memory = Memory(_exports);
 
   @override
-  String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {
+  String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) =>
+      _encode(encoder, event, decodeBorrowedUtf8);
+
+  @override
+  Uint8List mouseEncoderEncodeBytes(
+    LibGhosttyHandle encoder,
+    LibGhosttyHandle event,
+  ) => _encode(encoder, event, Uint8List.fromList);
+
+  T _encode<T>(
+    LibGhosttyHandle encoder,
+    LibGhosttyHandle event,
+    T Function(Uint8List) read,
+  ) {
     final lengthPointer = _requirePointer(_exports.allocateBytes(4));
     var capacity = 128;
     var allocationLength = capacity;
@@ -46,9 +60,7 @@ final class WasmMouseBindings(
         );
       }
       checkResultCode(result, operation: 'ghostty_mouse_encoder_encode');
-      return utf8.decode(
-        _memory.readBytes(buffer, _memory.readU32(lengthPointer)),
-      );
+      return read(_memory.readBytes(buffer, _memory.readU32(lengthPointer)));
     } finally {
       if (buffer != 0) _exports.freeBytes(buffer, allocationLength);
       _exports.freeBytes(lengthPointer, 4);

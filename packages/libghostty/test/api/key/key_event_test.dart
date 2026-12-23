@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('KeyEvent', () {
     late KeyEvent event;
@@ -12,6 +12,12 @@ void main() {
     setUp(() => event = KeyEvent());
 
     tearDown(() => event.dispose());
+
+    test('invalid codepoints cannot wrap into a key', () {
+      event.unshiftedCodepoint = 65;
+      expect(() => event.unshiftedCodepoint = 0x100000061, throwsRangeError);
+      expect(event.unshiftedCodepoint, 65);
+    });
 
     group('constructor', () {
       test('initializes default state', () {

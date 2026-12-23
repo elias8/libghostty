@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocator.dart';
@@ -44,7 +45,7 @@ final class WasmKeyBindings(final GhosttyExports _exports)
         );
       }
       checkResultCode(result, operation: 'ghostty_key_encoder_encode');
-      return utf8.decode(
+      return decodeBorrowedUtf8(
         _memory.readBytes(buffer, _memory.readU32(lengthPointer)),
       );
     } finally {
@@ -185,7 +186,7 @@ final class WasmKeyBindings(final GhosttyExports _exports)
       final pointer = _memory.readU32(value);
       final length = _memory.readU32(value + 4);
       if (pointer == 0 || length == 0) return null;
-      return utf8.decode(_memory.readBytes(pointer, length));
+      return decodeBorrowedUtf8(_memory.readBytes(pointer, length));
     } finally {
       _exports.freeBytes(value, 8);
     }

@@ -1,27 +1,13 @@
 part of '../terminal/terminal.dart';
 
-/// A normalized mouse input event containing action, button, modifiers, and
-/// surface-space position for terminal mouse encoding.
+/// A mouse press, release, or movement over a terminal.
 ///
-/// Set the event properties and pass it to [MouseEncoder.encode] to produce a
-/// terminal escape sequence. Events can be reused across multiple
-/// [MouseEncoder.encode] calls by changing their properties between calls.
+/// Use [setPosition] to specify the pointer's position in pixels relative
+/// to the terminal surface. Pass the event to [MouseEncoder.encodeBytes]
+/// to produce a report for the running program.
 ///
-/// Throws [OutOfMemoryException] if the native allocation fails during
-/// construction.
-///
-/// ```dart
-/// final event = MouseEvent()
-///   ..action = MouseAction.press
-///   ..button = MouseButton.left
-///   ..mods = Mods.none()
-///   ..setPosition(x: 10.0, y: 20.0);
-///
-/// final seq = encoder.encode(event);
-/// if (seq.isNotEmpty) pty.write(utf8.encode(seq));
-///
-/// event.dispose();
-/// ```
+/// You can reuse the event by updating its properties between calls.
+/// Call [dispose] when you finish using it.
 final class MouseEvent() {
   static final _finalizer = Finalizer(bindings.mouse.mouseEventFree);
 
@@ -31,7 +17,7 @@ final class MouseEvent() {
   /// Creates a new mouse event with default values.
   ///
   /// Set the event properties ([action], [button], [mods], position via
-  /// [setPosition]) before passing to [MouseEncoder.encode].
+  /// [setPosition]) before passing to [MouseEncoder.encodeBytes].
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
   this : _handle = bindings.mouse.mouseEventNew() {
@@ -107,9 +93,16 @@ final class MouseEvent() {
     _disposed = true;
   }
 
-  /// Sets the event position in surface-space pixels.
+  /// Sets the pointer position in pixels relative to the terminal surface.
+  ///
+  /// Throws [RangeError] if either coordinate is infinite, is NaN, or
+  /// exceeds the range of a 32-bit floating-point number.
   void setPosition({required double x, required double y}) {
     final handle = _requireHandle();
+    // Coordinates are transported as finite 32-bit floats.
+    const max = 3.4028234663852886e38;
+    if (!(x.abs() <= max)) throw RangeError.value(x, 'x');
+    if (!(y.abs() <= max)) throw RangeError.value(y, 'y');
     bindings.mouse.mouseEventSetPosition(handle, x, y);
   }
 

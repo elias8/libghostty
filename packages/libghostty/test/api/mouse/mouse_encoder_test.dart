@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('MouseEncoder', () {
     late MouseEncoder encoder;
@@ -24,6 +24,65 @@ void main() {
     });
 
     group('encode', () {
+      test(
+        'preserves legacy report bytes and independent buffer ownership',
+        () {
+          encoder
+            ..setTrackingMode(MouseTrackingMode.normal)
+            ..setFormat(MouseFormat.x10)
+            ..setSize(
+              const MouseEncoderSize(
+                screenWidth: 2048,
+                screenHeight: 2048,
+                cellWidth: 8,
+                cellHeight: 8,
+              ),
+            );
+          for (final col in [94, 95, 96, 222, 223]) {
+            event.setPosition(x: col * 8.0, y: 0);
+            expect(
+              encoder.encodeBytes(event),
+              col == 223 ? isEmpty : [27, 91, 77, 32, 33 + col, 33],
+            );
+          }
+          event.setPosition(x: 0, y: 95 * 8);
+          final prior = encoder.encodeBytes(event);
+          expect(prior, [27, 91, 77, 32, 33, 128]);
+          expect(() => encoder.encode(event), throwsFormatException);
+          event.setPosition(x: 95 * 8, y: 0);
+          final next = encoder.encodeBytes(event)..[3] = 0;
+          expect(next, [27, 91, 77, 0, 128, 33]);
+          expect(prior, [27, 91, 77, 32, 33, 128]);
+          encoder.dispose();
+          expect(() => encoder.encodeBytes(event), throwsStateError);
+          expect(prior.last, 128);
+        },
+      );
+
+      test('byte and text encoders preserve UTF-8 and SGR reports', () {
+        encoder
+          ..setTrackingMode(MouseTrackingMode.normal)
+          ..setSize(
+            const MouseEncoderSize(
+              screenWidth: 960,
+              screenHeight: 160,
+              cellWidth: 8,
+              cellHeight: 16,
+            ),
+          );
+        event.setPosition(x: 760, y: 0);
+        encoder.setFormat(MouseFormat.utf8);
+        expect(encoder.encodeBytes(event), [27, 91, 77, 32, 194, 128, 33]);
+        expect(encoder.encode(event), '\x1b[M \u0080!');
+        encoder.setFormat(MouseFormat.sgr);
+        expect(encoder.encodeBytes(event), '\x1b[<0;96;1M'.codeUnits);
+        expect(encoder.encode(event), '\x1b[<0;96;1M');
+        encoder.setTrackingMode(MouseTrackingMode.none);
+        expect(encoder.encodeBytes(event), isEmpty);
+        event.dispose();
+        expect(() => encoder.encodeBytes(event), throwsStateError);
+      });
+
       test('returns empty without tracking mode', () {
         expect(encoder.encode(event), isEmpty);
       });
@@ -95,12 +154,29 @@ void main() {
 
         expect(encoder.encode(event), '\x1b[<35;4;3M');
         encoder.sync(terminal);
-        expect(encoder.encode(event), isEmpty);
+        expect(encoder.encodeBytes(event), isEmpty);
         encoder.setSize(size);
         expect(encoder.encode(event), isEmpty);
         event.setPosition(x: 32.0, y: 32.0);
-        expect(encoder.encode(event), '\x1b[<35;5;3M');
+        expect(encoder.encodeBytes(event), '\x1b[<35;5;3M'.codeUnits);
+        expect(encoder.encode(event), isEmpty);
       });
+    });
+
+    test('rejects zero and overflowing cell sizes', () {
+      for (final width in [0, 0x100000001]) {
+        expect(
+          () => encoder.setSize(
+            MouseEncoderSize(
+              screenWidth: 800,
+              screenHeight: 600,
+              cellWidth: width,
+              cellHeight: 16,
+            ),
+          ),
+          throwsRangeError,
+        );
+      }
     });
 
     group('setSize', () {
