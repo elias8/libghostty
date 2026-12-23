@@ -1,0 +1,19 @@
+name: Set up Flutter workspace
+description: Install Flutter and resolve the Dart workspace
+inputs:
+  version:
+    description: Optional SDK pin for golden tests
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      with:
+        channel: stable
+        flutter-version: ${{ inputs.version }}
+        cache: true
+        # The workspace intentionally ignores pubspec.lock.
+        pub-cache-key: flutter-pub-:os:-:version:-:arch:-${{ hashFiles('pubspec.yaml', 'packages/**/pubspec.yaml') }}
+    - shell: bash
+      run: flutter pub get

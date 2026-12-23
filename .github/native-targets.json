@@ -12,5 +12,6 @@
   {"target": "aarch64-linux-android", "runner": "ubuntu-latest", "ext": "so"},
   {"target": "x86_64-linux-android", "runner": "ubuntu-latest", "ext": "so"},
   {"target": "arm-linux-androideabi", "runner": "ubuntu-latest", "ext": "so"},
+  {"target": "wasm32-wasi", "runner": "ubuntu-latest", "ext": "wasm"},
   {"target": "wasm32-freestanding", "runner": "ubuntu-latest", "ext": "wasm"}
 ]

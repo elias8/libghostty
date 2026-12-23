@@ -1,13 +1,10 @@
-@Tags(['ffi'])
-library;
-
 import 'package:libghostty/libghostty.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('Terminal', () {
     late Terminal terminal;

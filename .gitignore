@@ -3,4 +3,5 @@
 .idea/
 *.iml
 build/
+packages/libghostty/lib/src/wasm/*.wasm
 pubspec.lock

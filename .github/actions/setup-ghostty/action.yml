@@ -1,0 +1,32 @@
+name: Set up Ghostty
+description: Install Zig and extract a clean copy of the pinned Ghostty source
+runs:
+  using: composite
+  steps:
+    - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      with:
+        version: "0.17.0"
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        cache="$(pwd -W)/.zig-cache"
+        echo "ZIG_GLOBAL_CACHE_DIR=$cache" >> "$GITHUB_ENV"
+        echo "ZIG_LOCAL_CACHE_DIR=$cache" >> "$GITHUB_ENV"
+    # Cache only the archive. Zig writes target-specific outputs into the source tree.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: archive
+      with:
+        path: ghostty.tar.gz
+        key: ghostty-tar-${{ hashFiles('packages/libghostty/ghostty.version') }}
+    - if: steps.archive.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        commit=$(tr -d '\r\n' < packages/libghostty/ghostty.version)
+        [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+        curl -fsSL --retry 3 "https://github.com/ghostty-org/ghostty/archive/$commit.tar.gz" -o ghostty.tar.gz
+    - shell: bash
+      run: |
+        mkdir ghostty
+        tar xzf ghostty.tar.gz -C ghostty --strip-components=1
+        # Keep upstream version detection out of the enclosing repository.
+        touch ghostty/.git

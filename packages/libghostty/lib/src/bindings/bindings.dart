@@ -11,10 +11,23 @@ import 'snapshot/snapshot.dart';
 import 'system/sys.dart';
 import 'terminal/terminal.dart';
 import 'utility/utility.dart';
-
-export 'wasm/bootstrap.dart'
+import 'wasm/bootstrap.dart'
     if (dart.library.ffi) 'wasm/bootstrap_stub.dart'
-    show initializeForWeb;
+    as bootstrap;
+
+/// Loads the WebAssembly module at [wasmUri] for this isolate.
+///
+/// Await this before creating a terminal on the web. Calls with the same
+/// URI share the download. You can retry after a failed load. On native
+/// platforms this returns immediately.
+///
+/// Throws [StateError] for a conflicting URI, an unsuccessful HTTP response,
+/// or a missing memory export. Invalid layout data throws [FormatException].
+///
+/// ```dart
+/// await initializeForWeb(Uri.parse('libghostty.wasm'));
+/// ```
+Future<void> initializeForWeb(Uri wasmUri) => bootstrap.loadModule(wasmUri);
 
 /// The bindings for the active platform.
 Bindings get bindings => platform.bindings;

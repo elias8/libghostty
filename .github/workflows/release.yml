@@ -57,7 +57,10 @@ jobs:
       - name: Verify packaged asset hashes
         if: steps.package.outputs.name == 'libghostty'
         working-directory: packages/libghostty
-        run: tar -xOzf "$RUNNER_TEMP/package.tar.gz" lib/src/hook/asset_hashes.dart | cmp - lib/src/hook/asset_hashes.dart
+        run: |
+          for file in ghostty.version hook/build.dart lib/src/hook/asset_hashes.dart; do
+            tar -xOzf "$RUNNER_TEMP/package.tar.gz" "$file" | cmp - "$file"
+          done
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
