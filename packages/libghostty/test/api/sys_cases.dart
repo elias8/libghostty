@@ -1,7 +1,6 @@
 @Tags(['ffi'])
 library;
 
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:libghostty/libghostty.dart';
@@ -10,7 +9,7 @@ import 'package:test/test.dart';
 import '../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('LibGhostty', () {
     late Terminal terminal;
@@ -23,44 +22,38 @@ void main() {
     });
 
     group('setLogger', () {
-      test(
-        'receives validation logs outside terminal input processing',
-        () async {
-          final delivered = Completer<String>();
-          LibGhostty.setLogger((_, _, message) => delivered.complete(message));
-          final parser = SgrParser();
-          addTearDown(parser.dispose);
+      test('receives validation logs outside terminal input processing', () {
+        final delivered = <String>[];
+        LibGhostty.setLogger((_, _, message) => delivered.add(message));
+        final parser = SgrParser();
+        addTearDown(parser.dispose);
 
-          expect(
-            () => parser.parse(
-              List<int>.filled(1000, 1),
-              separators: List<String>.filled(1000, ';'),
-            ),
-            throwsA(isA<InvalidValueException>()),
-          );
-          expect(
-            await delivered.future,
-            contains('exceeds max supported length'),
-          );
-          expect(parser.parse([1]).single.tag, SgrAttributeTag.bold);
-        },
-      );
+        expect(
+          () => parser.parse(
+            List<int>.filled(1000, 1),
+            separators: List<String>.filled(1000, ';'),
+          ),
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(delivered.single, contains('exceeds max supported length'));
+        expect(parser.parse([1]).single.tag, SgrAttributeTag.bold);
+      });
 
-      test('receives decoded log emissions from current logger', () async {
+      test('receives decoded log emissions from current logger', () {
         final replaced = <String>[];
-        final delivered = Completer<_LogEntry>();
+        final delivered = <_LogEntry>[];
         LibGhostty.setLogger((_, _, msg) => replaced.add(msg));
         LibGhostty.setLogger((level, scope, message) {
-          delivered.complete((level: level, scope: scope, message: message));
+          delivered.add((level: level, scope: scope, message: message));
         });
 
         terminal.write(_logTrigger);
-        final captured = await delivered.future;
+        final captured = delivered.single;
 
         expect(replaced, isEmpty);
         expect(captured.level, SysLogLevel.warning);
         expect(captured.scope, 'stream');
-        expect(captured.message, contains('invalid C0 character'));
+        expect(captured.message, contains('invalid erase line command'));
       });
     });
 
@@ -99,6 +92,7 @@ void main() {
   });
 }
 
-final _logTrigger = Uint8List.fromList([0x03]);
+// Invalid erase modes log on every write. Unsupported C0s only log once.
+final _logTrigger = Uint8List.fromList('\x1b[9K'.codeUnits);
 
 typedef _LogEntry = ({SysLogLevel level, String scope, String message});

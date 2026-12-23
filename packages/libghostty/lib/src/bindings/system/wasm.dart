@@ -8,6 +8,7 @@ import 'package:web/web.dart' as web;
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../result_helpers.dart';
 import '../wasm/adapter.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
@@ -30,7 +31,7 @@ final class WasmSystemBindings(
 
   @override
   void sysClearLogCallback() {
-    _exports.ghostty_sys_set(SysOption.log.value, 0);
+    _set(SysOption.log, 0);
     if (_sysLogIndex case final index?) {
       _releaseTableIndex(index);
       _sysLogIndex = null;
@@ -39,7 +40,7 @@ final class WasmSystemBindings(
 
   @override
   void sysClearPngDecoder() {
-    _exports.ghostty_sys_set(SysOption.decodePng.value, 0);
+    _set(SysOption.decodePng, 0);
     if (_sysDecodePngIndex case final index?) {
       _releaseTableIndex(index);
       _sysDecodePngIndex = null;
@@ -48,7 +49,7 @@ final class WasmSystemBindings(
 
   @override
   void sysClearRandomSecure() {
-    _exports.ghostty_sys_set(SysOption.randomSecure.value, 0);
+    _set(SysOption.randomSecure, 0);
     if (_sysRandomSecureIndex case final index?) {
       _releaseTableIndex(index);
       _sysRandomSecureIndex = null;
@@ -86,15 +87,20 @@ final class WasmSystemBindings(
       try {
         final bytes = Uint8List.fromList(_memory.readBytes(pngData, pngLen));
         final decoded = decoder(bytes);
-        if (decoded == null) return 0;
+        if (decoded == null || !validImage(decoded)) return 0;
         final rgba = decoded.rgba;
         final buffer = _exports.ghostty_alloc(allocator, rgba.length);
         if (buffer == 0) return 0;
-        _memory.writeBytes(buffer, rgba);
-        _memory.writeU32(out + _layout.sysImageWidth, decoded.width);
-        _memory.writeU32(out + _layout.sysImageHeight, decoded.height);
-        _memory.writePtr(out + _layout.sysImageData, buffer);
-        _memory.writeU32(out + _layout.sysImageDataLen, rgba.length);
+        try {
+          _memory.writeBytes(buffer, rgba);
+          _memory.writeU32(out + _layout.sysImageWidth, decoded.width);
+          _memory.writeU32(out + _layout.sysImageHeight, decoded.height);
+          _memory.writePtr(out + _layout.sysImageData, buffer);
+          _memory.writeU32(out + _layout.sysImageDataLen, rgba.length);
+        } on Object {
+          _exports.ghostty_free(allocator, buffer, rgba.length);
+          rethrow;
+        }
         return 1;
       } on Object catch (_) {
         return 0;
@@ -105,10 +111,10 @@ final class WasmSystemBindings(
       trampoline.toJS,
       ['i32', 'i32', 'i32', 'i32', 'i32'],
       results: ['i32'],
-      reuseIndex: _sysDecodePngIndex,
+      option: SysOption.decodePng,
+      previous: _sysDecodePngIndex,
     );
     _sysDecodePngIndex = index;
-    _exports.ghostty_sys_set(SysOption.decodePng.value, index);
   }
 
   @override
@@ -126,39 +132,50 @@ final class WasmSystemBindings(
       }).toJS,
       ['i32', 'i32', 'i32'],
       results: ['i32'],
-      reuseIndex: _sysRandomSecureIndex,
+      option: SysOption.randomSecure,
+      previous: _sysRandomSecureIndex,
     );
     _sysRandomSecureIndex = index;
-    _exports.ghostty_sys_set(SysOption.randomSecure.value, index);
   }
 
   void _installSysLog(void Function(int, int, int, int, int, int) callback) {
-    final index = _registerCallback(callback.toJS, [
-      'i32',
-      'i32',
-      'i32',
-      'i32',
-      'i32',
-      'i32',
-    ], reuseIndex: _sysLogIndex);
+    final index = _registerCallback(
+      callback.toJS,
+      ['i32', 'i32', 'i32', 'i32', 'i32', 'i32'],
+      option: SysOption.log,
+      previous: _sysLogIndex,
+    );
     _sysLogIndex = index;
-    _exports.ghostty_sys_set(SysOption.log.value, index);
   }
 
   int _registerCallback(
     JSFunction jsFunction,
     List<String> params, {
     List<String> results = const [],
-    int? reuseIndex,
+    required SysOption option,
+    required int? previous,
   }) {
     final wasmFunction = wrapJsAsWasmFunction(jsFunction, params, results);
-    final index =
-        reuseIndex ??
-        (_freeTableIndices.isEmpty
-            ? _table.grow(1)
-            : _freeTableIndices.removeLast());
-    _table.set(index, wasmFunction);
+    // Keep the old entry live until Ghostty accepts its replacement.
+    final index = _freeTableIndices.isEmpty
+        ? _table.grow(1)
+        : _freeTableIndices.removeLast();
+    try {
+      _table.set(index, wasmFunction);
+      _set(option, index);
+    } on Object {
+      _releaseTableIndex(index);
+      rethrow;
+    }
+    if (previous != null) _releaseTableIndex(previous);
     return index;
+  }
+
+  void _set(SysOption option, int index) {
+    checkResultCode(
+      _exports.ghostty_sys_set(option.value, index),
+      operation: 'ghostty_sys_set',
+    );
   }
 
   void _releaseTableIndex(int index) {

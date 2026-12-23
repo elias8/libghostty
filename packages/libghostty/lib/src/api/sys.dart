@@ -1,33 +1,30 @@
 import '../bindings/bindings.dart';
 import '../types/aliases.dart';
 
-/// Callback invoked by libghostty to emit an internal log message.
+/// Receives diagnostics such as unknown control sequences and image errors.
 ///
-/// Messages originate from the native library's Zig side and cover events
-/// like unknown control sequences, kitty graphics decoding errors, and
-/// other diagnostics. The debug level is only emitted by debug builds of
-/// the native library; release builds compile those calls out entirely.
-///
-/// Byte slices received from the C ABI are already decoded into Dart
-/// strings before this callback runs. Native log delivery may originate on any
-/// thread and is dispatched asynchronously to the isolate that registered the
-/// callback. A queued message is delivered to whichever logger is installed
-/// when it reaches the Dart event loop. User errors are reported through that
-/// registration zone's uncaught error handler.
+/// Only debug builds of the library emit debug messages. On native platforms
+/// the callback runs synchronously on the isolate that registered it. Errors
+/// thrown by the callback go to the registration zone's uncaught error handler.
 typedef LogCallback = SysLogCallback;
 
-/// Process-global configuration hooks for the native libghostty library.
+/// Settings shared by all terminals using the same library.
 ///
-/// These settings are installed once at startup and affect every
-/// [Terminal] instance in the process. Install them before creating any
-/// terminal that relies on them.
+/// Set up callbacks before creating terminals that need them. On native
+/// platforms the settings apply to the entire process. Use one long-lived
+/// isolate to register and clear callbacks and to run operations that may
+/// invoke them. Clearing a callback stops delivery to Dart, but native calls
+/// may still be in progress. Clear callbacks before leaving that isolate.
+/// Registered callbacks keep it running until cleared.
 ///
 /// ```dart
-/// void main() {
-///   LibGhostty.setLogger((level, scope, message) {
-///     debugPrint('[$level]$scope: $message');
-///   });
-///   runApp(const MyApp());
+/// LibGhostty.setLogger((level, scope, message) {
+///   print('[$level] $scope: $message');
+/// });
+/// try {
+///   await runTerminalSession();
+/// } finally {
+///   LibGhostty.clearLogger();
 /// }
 /// ```
 abstract final class LibGhostty() {
@@ -35,65 +32,46 @@ abstract final class LibGhostty() {
   /// suffix.
   static String get version => bindings.utility.version();
 
-  /// Clears the installed logger and stops delivering messages to Dart.
+  /// Stops forwarding log messages until another logger is installed.
   ///
-  /// Safe to call multiple times. The process-global native transport remains
-  /// alive so a native thread cannot call a closed function pointer. After
-  /// this, log output is silently discarded until another logger is installed.
+  /// Calling this more than once is safe.
   static void clearLogger() => bindings.system.sysClearLogCallback();
 
-  /// Clears the installed PNG decoder.
+  /// Removes the PNG decoder installed by [setPngDecoder].
   ///
-  /// Safe to call multiple times. After this, PNG payloads are
-  /// rejected until another decoder is installed. On WebAssembly, the
-  /// callback-table slot is released after the C option is cleared. Native
-  /// keeps its callback trampoline alive for the binding lifetime because the
-  /// C ABI does not provide a quiescence operation for in-flight callbacks.
+  /// The library rejects PNG images until you install another decoder.
+  /// Calling this more than once is safe.
   static void clearPngDecoder() => bindings.system.sysClearPngDecoder();
 
   /// Restores the platform-provided secure random source.
   static void clearRandomSecure() => bindings.system.sysClearRandomSecure();
 
-  /// Installs [logger] as the sink for internal libghostty log messages.
+  /// Sends internal log messages to [logger].
   ///
-  /// Replaces any previously installed logger (including the one set by
-  /// [useStderrLogger]). Use [clearLogger] to stop receiving log messages;
-  /// with no logger installed, log output is silently discarded.
+  /// Replaces any previous logger, including one installed by
+  /// [useStderrLogger]. Call [clearLogger] to stop receiving messages.
   static void setLogger(LogCallback logger) {
     bindings.system.sysSetLogCallback(logger);
   }
 
-  /// Installs [decoder] as the PNG decoder invoked by libghostty when a
-  /// Kitty graphics payload arrives in PNG form.
+  /// Registers [decoder] for PNG images sent via Kitty graphics.
   ///
-  /// Replaces any previously installed decoder. Use [clearPngDecoder]
-  /// to stop accepting PNG payloads; with no decoder installed, PNG
-  /// data is rejected by the native library and no image is stored.
-  /// The callback returns null to signal a decode failure, which is
-  /// treated the same as having no decoder installed for that payload.
+  /// This replaces the decoder for all terminals using this library. Register
+  /// it before the first image arrives. On the web, call `initializeForWeb`
+  /// first and use a Wasm build that supports Kitty graphics.
   ///
-  /// The `DecodedImage.rgba` buffer is copied into a library-owned
-  /// allocation before the callback returns, so the caller's buffer
-  /// lifetime is not a concern. PNG decoding runs synchronously on the thread
-  /// that is processing the terminal operation. Serialize decoder
-  /// registration, terminal use, and decoder clearing with that operation.
+  /// The decoder runs synchronously. Returning null or throwing an exception
+  /// rejects the image. A valid image has positive dimensions and exactly
+  /// four bytes per pixel.
   ///
-  /// ```dart
-  /// LibGhostty.setPngDecoder((pngBytes) {
-  ///   final decoded = decodePngToRgba(pngBytes);
-  ///   if (decoded == null) return null;
-  ///   return DecodedImage(
-  ///     width: decoded.w,
-  ///     height: decoded.h,
-  ///     rgba: decoded.pixels,
-  ///   );
-  /// });
-  /// ```
+  /// Call [clearPngDecoder] to remove the decoder. On native platforms,
+  /// do this before shutting down the isolate that registered it.
   static void setPngDecoder(PngDecoder decoder) =>
       bindings.system.sysSetPngDecoder(decoder);
 
   /// Installs [callback] as libghostty's cryptographically secure random
-  /// source. The callback must fill the supplied buffer completely.
+  /// source. Fill the Dart-owned buffer completely and return true on
+  /// success. Returning false discards the bytes.
   static void setRandomSecure(SysRandomSecureCallback callback) {
     bindings.system.sysSetRandomSecure(callback);
   }

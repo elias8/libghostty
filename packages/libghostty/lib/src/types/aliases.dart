@@ -3,8 +3,13 @@ import 'dart:typed_data';
 import '../generated/libghostty_enums.g.dart';
 import 'terminal.dart';
 
+/// Returns a value on request.
 typedef ValueGetter<T> = T Function();
+
+/// Receives a value of type [T].
 typedef ValueSetter<T> = void Function(T value);
+
+/// Receives a notification without additional data.
 typedef VoidCallback = void Function();
 
 /// Accepts one Dart-owned continuation chunk and returns whether it was fully
@@ -32,7 +37,11 @@ typedef DesktopNotificationCallback = void Function(DesktopNotification value);
 
 /// Handles a progress report requested synchronously by terminal content.
 typedef TerminalProgressCallback = void Function(TerminalProgress value);
+
+/// Receives a status update from the running program.
 typedef TerminalProgramStatusCallback = ValueSetter<TerminalProgramStatus>;
+
+/// Receives a shell prompt or command boundary.
 typedef TerminalSemanticPromptCallback = ValueSetter<TerminalSemanticPrompt>;
 
 /// Handles an unsupported terminal string sequence synchronously.
@@ -47,8 +56,9 @@ typedef SysLogCallback = void Function(
   String message,
 );
 
-/// Callback that decodes PNG bytes to RGBA pixels.
+/// Decodes PNG bytes into RGBA pixels, or returns null to reject the image.
 ///
-/// Returning null rejects the image. The input bytes are Dart-owned, and the
-/// returned pixel bytes are copied before the callback returns.
+/// The decoder receives its own copy of the input bytes. The library copies
+/// the pixels from the returned [DecodedImage], so the decoder does not need
+/// to retain them.
 typedef PngDecoder = DecodedImage? Function(Uint8List pngBytes);

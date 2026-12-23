@@ -173,6 +173,14 @@ void main() {
         LibGhostty.clearPngDecoder();
       });
 
+      test('rejects mismatched pixel dimensions before installation', () {
+        LibGhostty.setPngDecoder(
+          (_) => DecodedImage(width: 2, height: 1, rgba: Uint8List(4)),
+        );
+        terminal.write(transmitPng(55, payload: twoPixelPng));
+        expect(KittyGraphics.of(terminal)!.image(55), isNull);
+      });
+
       test('uses callback result for PNG payload', () {
         final pngBytesSeen = <Uint8List>[];
         LibGhostty.setPngDecoder((bytes) {
@@ -202,6 +210,23 @@ void main() {
         expect(image.height, 1);
         expect(image.format, KittyImageFormat.rgba);
         expect(image.copyPixelDataInto(Uint8List(8)), 8);
+      });
+
+      test('setting a new decoder replaces the previous callback', () {
+        var ownerCalls = 0;
+        var replacementCalls = 0;
+        LibGhostty.setPngDecoder((_) {
+          ownerCalls++;
+          return null;
+        });
+        LibGhostty.setPngDecoder((_) {
+          replacementCalls++;
+          return null;
+        });
+
+        terminal.write(transmitPng(55));
+        expect(ownerCalls, 0);
+        expect(replacementCalls, 1);
       });
 
       test('rejects payload when callback returns null', () {
