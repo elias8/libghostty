@@ -7,6 +7,8 @@ import 'package:ffi/ffi.dart';
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
+import '../native_style.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'utility.dart';
@@ -39,7 +41,7 @@ final class const FfiUtilityBindings() implements UtilityBindings {
       final result = native.ghostty_build_info(data, output.cast());
       checkResultCode(result.value, operation: 'ghostty_build_info');
       if (output.ref.ptr == nullptr || output.ref.len == 0) return '';
-      return utf8.decode(output.ref.ptr.asTypedList(output.ref.len));
+      return decodeBorrowedUtf8(output.ref.ptr.asTypedList(output.ref.len));
     });
   }
 
@@ -225,7 +227,9 @@ final class const FfiUtilityBindings() implements UtilityBindings {
         result.value,
         operation: 'ghostty_color_scheme_report_encode',
       );
-      return utf8.decode(buffer.cast<Uint8>().asTypedList(written.value));
+      return decodeBorrowedUtf8(
+        buffer.cast<Uint8>().asTypedList(written.value),
+      );
     });
   }
 
@@ -249,7 +253,9 @@ final class const FfiUtilityBindings() implements UtilityBindings {
       final output = arena<Uint8>(8);
       final result = native.ghostty_focus_encode(event, output, 8, written);
       checkResultCode(result.value, operation: 'ghostty_focus_encode');
-      return utf8.decode(output.cast<Uint8>().asTypedList(written.value));
+      return decodeBorrowedUtf8(
+        output.cast<Uint8>().asTypedList(written.value),
+      );
     });
   }
 
@@ -266,7 +272,9 @@ final class const FfiUtilityBindings() implements UtilityBindings {
         written,
       );
       checkResultCode(result.value, operation: 'ghostty_mode_report_encode');
-      return utf8.decode(output.cast<Uint8>().asTypedList(written.value));
+      return decodeBorrowedUtf8(
+        output.cast<Uint8>().asTypedList(written.value),
+      );
     });
   }
 
@@ -342,7 +350,9 @@ final class const FfiUtilityBindings() implements UtilityBindings {
         written,
       );
       checkResultCode(result.value, operation: 'ghostty_size_report_encode');
-      return utf8.decode(output.cast<Uint8>().asTypedList(written.value));
+      return decodeBorrowedUtf8(
+        output.cast<Uint8>().asTypedList(written.value),
+      );
     });
   }
 
@@ -351,7 +361,7 @@ final class const FfiUtilityBindings() implements UtilityBindings {
     return using((arena) {
       final style = arena<native.Style>();
       native.ghostty_style_default(style);
-      return _readStyle(style.ref);
+      return readNativeStyle(style);
     });
   }
 
@@ -399,39 +409,10 @@ final class const FfiUtilityBindings() implements UtilityBindings {
   @override
   String version() => native.ghostty_version().cast<Utf8>().toDartString();
 
-  static RawColor _readColor(native.StyleColor color) => (
-    tag: StyleColorTag.fromValue(color.tag),
-    palette: color.value.palette,
-    r: color.value.rgb.r,
-    g: color.value.rgb.g,
-    b: color.value.rgb.b,
-  );
-
   static List<RgbColor> _readPalette(Pointer<native.ColorRgb> pointer) => [
     for (var i = 0; i < 256; i++)
       RgbColor(pointer[i].r, pointer[i].g, pointer[i].b),
   ];
-
-  static Style _readStyle(native.Style style) {
-    final underline = _readColor(style.underline_color);
-    return Style(
-      foreground: cellColorFromRaw(_readColor(style.fg_color)),
-      background: cellColorFromRaw(_readColor(style.bg_color)),
-      underlineColor: switch (underline.tag) {
-        .rgb || .palette => cellColorFromRaw(underline),
-        .none => null,
-      },
-      bold: style.flags & (1 << 0) != 0,
-      italic: style.flags & (1 << 1) != 0,
-      faint: style.flags & (1 << 2) != 0,
-      blink: style.flags & (1 << 3) != 0,
-      inverse: style.flags & (1 << 4) != 0,
-      invisible: style.flags & (1 << 5) != 0,
-      strikethrough: style.flags & (1 << 6) != 0,
-      overline: style.flags & (1 << 7) != 0,
-      underline: .fromValue((style.flags >> 8) & 7),
-    );
-  }
 
   static RawColor _toRaw(CellColor color) => switch (color) {
     DefaultColor() => defaultRawColor,

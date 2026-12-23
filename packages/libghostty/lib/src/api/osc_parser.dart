@@ -58,7 +58,7 @@ final class const OscCommand({
 final class OscParser({int unknownMaxBytes = 0}) {
   static final _finalizer = Finalizer(bindings.parser.oscFree);
 
-  final LibGhosttyHandle _handle = bindings.parser.oscNew(
+  final _handle = bindings.parser.oscNew(
     unknownMaxBytes: _checkUnknownMaxBytes(unknownMaxBytes),
   );
   var _disposed = false;
@@ -101,8 +101,11 @@ final class OscParser({int unknownMaxBytes = 0}) {
   ///
   /// Always returns a result. Invalid or unrecognized sequences produce a
   /// command with type [OscCommandType.invalid].
+  ///
+  /// Throws [RangeError] if [terminator] is outside 0 through 255.
   OscCommand end(int terminator) {
     final handle = _requireHandle();
+    RangeError.checkValueInInterval(terminator, 0, 255, 'terminator');
     final command = bindings.parser.oscEnd(handle, terminator);
     final type = bindings.parser.oscCommandType(command);
     final windowTitle = switch (type) {
@@ -125,18 +128,30 @@ final class OscParser({int unknownMaxBytes = 0}) {
   ///
   /// Call for each byte in the OSC sequence body, after the opening ESC ]
   /// and before the terminator.
+  ///
+  /// Throws [RangeError] if [byte] is outside 0 through 255.
   void feedByte(int byte) {
     final handle = _requireHandle();
+    RangeError.checkValueInInterval(byte, 0, 255, 'byte');
     bindings.parser.oscFeedByte(handle, byte);
   }
 
   /// Feeds multiple bytes to the parser.
   ///
   /// This is equivalent to calling [feedByte] for each byte in [bytes].
+  ///
+  /// Throws [RangeError] at the first value outside 0 through 255.
+  /// The parser keeps the bytes it has already read.
   void feedBytes(List<int> bytes) {
     final handle = _requireHandle();
+    if (bytes is Uint8List) {
+      for (var i = 0; i < bytes.length; i++) {
+        bindings.parser.oscFeedByte(handle, bytes[i]);
+      }
+      return;
+    }
     for (final byte in bytes) {
-      bindings.parser.oscFeedByte(handle, byte);
+      feedByte(byte);
     }
   }
 

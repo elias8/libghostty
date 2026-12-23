@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocator.dart';
@@ -28,7 +29,7 @@ final class WasmParserBindings(
 
   @override
   String? oscCommandWindowTitle(LibGhosttyHandle command) {
-    final out = _requirePointer(_exports.allocateOpaque());
+    final out = _requirePointer(_exports.allocateBytes(_layout.stringSize));
     try {
       final present = _exports.ghostty_osc_command_data(
         command.value,
@@ -37,11 +38,12 @@ final class WasmParserBindings(
       );
       if (present == Result.noValue.value) return null;
       checkResultCode(present, operation: 'ghostty_osc_command_data');
-      final pointer = _exports.ghostty_wasm_take_opaque(out);
-      if (pointer == 0) return null;
-      return _memory.readCString(pointer);
+      final data = _memory.readPtr(out);
+      final length = _memory.readU32(out + _layout.stringLen);
+      // The parser owns the length-delimited bytes.
+      return decodeBorrowedUtf8(_memory.readBytes(data, length));
     } finally {
-      _exports.freeOpaque(out);
+      _exports.freeBytes(out, _layout.stringSize);
     }
   }
 

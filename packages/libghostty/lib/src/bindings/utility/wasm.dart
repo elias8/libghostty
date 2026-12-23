@@ -4,12 +4,13 @@ import 'dart:typed_data';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
-import '../types.dart';
 import '../wasm/allocator.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
+import '../wasm/style.dart';
 import 'utility.dart';
 
 final class WasmUtilityBindings(
@@ -62,7 +63,7 @@ final class WasmUtilityBindings(
       final pointer = _memory.readPtr(output);
       final length = _memory.readU32(output + _layout.stringLen);
       if (pointer == 0 || length == 0) return '';
-      return utf8.decode(_memory.readBytes(pointer, length));
+      return decodeBorrowedUtf8(_memory.readBytes(pointer, length));
     } finally {
       frame.release();
     }
@@ -263,7 +264,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_color_scheme_report_encode');
-      return utf8.decode(_memory.readBytes(buffer, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(buffer, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -306,7 +309,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_focus_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -331,7 +336,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_mode_report_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -425,7 +432,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_size_report_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -437,7 +446,7 @@ final class WasmUtilityBindings(
     try {
       final pointer = frame.variableAddress(0, 16);
       _exports.ghostty_style_default(pointer);
-      return _readStyle(pointer);
+      return readWasmStyle(_memory.view, _layout, pointer);
     } finally {
       frame.release();
     }
@@ -499,40 +508,11 @@ final class WasmUtilityBindings(
     for (var i = 0; i < 256; i++) _readRgb(pointer + i * _layout.colorRgbSize),
   ];
 
-  RawColor _readRawColor(int address) => (
-    tag: StyleColorTag.fromValue(_memory.readU8(address)),
-    palette: _memory.readU8(address + 1),
-    r: _memory.readU8(address + 1),
-    g: _memory.readU8(address + 2),
-    b: _memory.readU8(address + 3),
-  );
-
   RgbColor _readRgb(int pointer) => RgbColor(
     _memory.readU8(pointer + _layout.colorRgbR),
     _memory.readU8(pointer + _layout.colorRgbG),
     _memory.readU8(pointer + _layout.colorRgbB),
   );
-
-  Style _readStyle(int pointer) {
-    final underline = _readRawColor(pointer + 8);
-    return Style(
-      foreground: cellColorFromRaw(_readRawColor(pointer)),
-      background: cellColorFromRaw(_readRawColor(pointer + 4)),
-      underlineColor: switch (underline.tag) {
-        .rgb || .palette => cellColorFromRaw(underline),
-        .none => null,
-      },
-      bold: _memory.readU16(pointer + 12) & (1 << 0) != 0,
-      italic: _memory.readU16(pointer + 12) & (1 << 1) != 0,
-      faint: _memory.readU16(pointer + 12) & (1 << 2) != 0,
-      blink: _memory.readU16(pointer + 12) & (1 << 3) != 0,
-      inverse: _memory.readU16(pointer + 12) & (1 << 4) != 0,
-      invisible: _memory.readU16(pointer + 12) & (1 << 5) != 0,
-      strikethrough: _memory.readU16(pointer + 12) & (1 << 6) != 0,
-      overline: _memory.readU16(pointer + 12) & (1 << 7) != 0,
-      underline: .fromValue((_memory.readU16(pointer + 12) >> 8) & 7),
-    );
-  }
 
   int _requirePointer(int pointer) {
     if (pointer == 0) throw const OutOfMemoryException();

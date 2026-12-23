@@ -4,9 +4,15 @@ import 'package:test/test.dart';
 import '../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('unicode utilities', () {
+    test('out of range values cannot wrap to controls or combining marks', () {
+      expect(unicodeCodepointWidth(0x100000000), 1);
+      expect(unicodeGraphemeWidth([0x100000301]), (consumed: 1, width: 1));
+      expect(unicodeGraphemeWidth([65, 0x100000301]), (consumed: 1, width: 1));
+    });
+
     group('unicodeCodepointWidth', () {
       test('returns zero for combining marks', () {
         final width = unicodeCodepointWidth(0x0301);

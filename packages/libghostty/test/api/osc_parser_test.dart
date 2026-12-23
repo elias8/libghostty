@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 import '../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('OscParser', () {
     late OscParser parser;
@@ -15,6 +15,14 @@ void main() {
     setUp(() => parser = OscParser());
 
     tearDown(() => parser.dispose());
+
+    test('invalid bytes cannot alias a command or terminator', () {
+      expect(() => parser.feedByte(256), throwsRangeError);
+      expect(() => parser.feedBytes([-1]), throwsRangeError);
+      parser.feedBytes(utf8.encode('0;valid'));
+      expect(() => parser.end(263), throwsRangeError);
+      expect(parser.end(7).windowTitle, 'valid');
+    });
 
     group('feedBytes', () {
       final bytes = utf8.encode('0;Terminal λ');
