@@ -1306,5 +1306,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     }
   }
 
+  void _notifyContentChanged() => notifyListeners();
+
   void _notifyListenersFromSearch() => notifyListeners();
 }

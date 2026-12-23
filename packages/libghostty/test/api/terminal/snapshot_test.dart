@@ -6,10 +6,44 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
+
+  String plainText(Terminal terminal) {
+    final formatter = Formatter(
+      terminal: terminal,
+      format: FormatterFormat.plain,
+    );
+    addTearDown(formatter.dispose);
+    return formatter.format();
+  }
 
   group('Terminal', () {
     group('encodeSnapshot', () {
+      test('keeps earlier snapshot bytes after encoding and disposal', () {
+        final source = Terminal(cols: 8, rows: 2);
+        addTearDown(source.dispose);
+        source.write(Uint8List.fromList('ab'.codeUnits));
+        final first = source.encodeSnapshot();
+        final original = Uint8List.fromList(first);
+
+        source.write(Uint8List.fromList('cd'.codeUnits));
+        final second = source.encodeSnapshot();
+        expect(first, orderedEquals(original));
+        source.dispose();
+        expect(first, orderedEquals(original));
+
+        String restoreText(Uint8List snapshot) {
+          final decoder = SnapshotDecoder(snapshot);
+          addTearDown(decoder.dispose);
+          final terminal = decoder.decode();
+          addTearDown(terminal.dispose);
+          return plainText(terminal).trimRight();
+        }
+
+        expect(restoreText(first), 'ab');
+        expect(restoreText(second), 'abcd');
+      });
+
       test('rejects unfinished input without continuation tracking', () {
         final terminal = Terminal(cols: 8, rows: 2);
         addTearDown(terminal.dispose);
@@ -23,15 +57,6 @@ void main() {
   });
 
   group('SnapshotDecoder', () {
-    String plainText(Terminal terminal) {
-      final formatter = Formatter(
-        terminal: terminal,
-        format: FormatterFormat.plain,
-      );
-      addTearDown(formatter.dispose);
-      return formatter.format();
-    }
-
     Terminal terminalWithHistory() {
       final terminal = Terminal(cols: 6, rows: 2);
       terminal.scrollbackMaxLines = 20000;
@@ -118,6 +143,34 @@ void main() {
         expect(plainText(restored), startsWith('hello'));
       });
 
+      test('preserves the working directory and primary modes', () {
+        final source = Terminal(cols: 16, rows: 2)..pwd = 'file:///tmp/session';
+        addTearDown(source.dispose);
+        source.write(Uint8List.fromList('\x1b[?7l\x1b[?1049h'.codeUnits));
+        final decoder = SnapshotDecoder(source.encodeSnapshot());
+        addTearDown(decoder.dispose);
+        final restored = decoder.decode();
+        addTearDown(restored.dispose);
+
+        expect(restored.pwd, source.pwd);
+        restored.write(Uint8List.fromList('\x1b[?1049l'.codeUnits));
+        expect(restored.modeGet(const .autoWrap()), isFalse);
+      });
+
+      test('resumes split UTF-8 without retaining continuation by default', () {
+        final source = Terminal(cols: 8, rows: 2)..continuationMaxBytes = 1024;
+        addTearDown(source.dispose);
+        source.write(Uint8List.fromList([0xe7, 0x95]));
+        final decoder = SnapshotDecoder(source.encodeSnapshot());
+        addTearDown(decoder.dispose);
+        final restored = decoder.decode();
+        addTearDown(restored.dispose);
+
+        expect(restored.encodeSnapshot, throwsA(isA<InvalidValueException>()));
+        restored.write(Uint8List.fromList([0x8c]));
+        expect(plainText(restored), startsWith('界'));
+      });
+
       test('rejects reuse after successful decoding', () {
         final source = Terminal(cols: 4, rows: 1);
         addTearDown(source.dispose);
@@ -187,7 +240,7 @@ void main() {
     });
 
     group('ready', () {
-      test('returns a renderable terminal before history pages', () {
+      test('returns a snapshot of the grid before history pages', () {
         final source = terminalWithHistory();
         addTearDown(source.dispose);
         final decoder = SnapshotDecoder(source.encodeSnapshot());
@@ -197,6 +250,12 @@ void main() {
         addTearDown(restored.dispose);
 
         expect(restored.geometry, source.geometry);
+        final partial = SnapshotDecoder(restored.encodeSnapshot());
+        addTearDown(partial.dispose);
+        final copy = partial.decode();
+        addTearDown(copy.dispose);
+        expect(copy.scrollbackRows, restored.scrollbackRows);
+        expect(copy.scrollbackRows, lessThan(source.scrollbackRows));
       });
 
       test('rejects restoration after the returned terminal is disposed', () {
@@ -233,9 +292,13 @@ void main() {
         addTearDown(restored.dispose);
 
         final initialRows = restored.scrollbackRows;
+        final notifiedRows = <int>[];
+        restored.addListener(() => notifiedRows.add(restored.scrollbackRows));
         final pages = drainProgress(decoder);
 
         expect(pages, isNotEmpty);
+        expect(notifiedRows, hasLength(pages.length));
+        expect(notifiedRows.last, source.scrollbackRows);
         expect(pages.every((page) => page is SnapshotPageProgress), isTrue);
         final historyPages = pages.cast<SnapshotPageProgress>();
         expect(historyPages.last.remaining, 0);
@@ -380,21 +443,6 @@ void main() {
         expect(progress, isNull);
       });
 
-      test('reports malformed history as an invalid-value failure', () {
-        final source = terminalWithHistory();
-        addTearDown(source.dispose);
-        final snapshot = source.encodeSnapshot();
-        snapshot[snapshot.length - 1] ^= 0xff;
-        final decoder = SnapshotDecoder(snapshot);
-        addTearDown(decoder.dispose);
-        final restored = decoder.ready();
-        addTearDown(restored.dispose);
-
-        List<SnapshotProgress> restore() => drainProgress(decoder);
-
-        expect(restore, throwsA(isA<InvalidValueException>()));
-      });
-
       test('preserves primary history metadata after history failure', () {
         final source = terminalWithHistory();
         addTearDown(source.dispose);
@@ -413,6 +461,10 @@ void main() {
         final metadata = decoder.primaryHistoryRows;
 
         expect(metadata, historyRows);
+        expect(decoder.next, throwsStateError);
+        decoder.dispose();
+        restored.write(Uint8List.fromList('\r\nafter'.codeUnits));
+        expect(plainText(restored), contains('after'));
       });
     });
 

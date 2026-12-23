@@ -4,6 +4,7 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/exceptions.dart';
 import '../../types/snapshot_progress.dart';
+import '../output_size.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocation_owner.dart';
@@ -15,23 +16,17 @@ final class WasmSnapshotBindings._(
   final GhosttyExports _exports,
   WasmAllocationOwner owner,
 ) implements SnapshotBindings {
-  static const _initialEncodeCapacity = 4096;
-  static const _progressKeys = 0;
-  static const _progressValues = 16;
-  static const _progressScreen = 32;
-  static const _progressRows = 36;
-  static const _progressRemaining = 40;
-  static const _progressFrame = 44;
-  static const _progressKind = 48;
-  static const _progressWritten = 52;
-  static const _progressStorageLength = 56;
-
   final _memory = Memory(_exports);
   final Map<int, (int, int)> _sources = {};
-  var _encodeBuffer = owner.allocate(_initialEncodeCapacity);
-  var _encodeCapacity = _initialEncodeCapacity;
-  final _written = owner.allocate(4);
-  final _progressStorage = owner.allocate(_progressStorageLength);
+  final _outputSize = OutputSize();
+  final _encodeBuffer = owner.allocate(OutputSize.scratchCapacity);
+  // Snapshot calls are synchronous. Copy out each scalar before the next call.
+  // The largest is a 64-bit history row count.
+  final _scalar = owner.allocate(8);
+  // Four wasm32 keys, four output pointers and four 32-bit results.
+  final _progressKeys = owner.allocate(48);
+  int get _progressPointers => _progressKeys + 16;
+  int get _progressValues => _progressKeys + 32;
 
   factory(GhosttyExports exports) => WasmAllocationOwner.create(
     exports,
@@ -39,33 +34,31 @@ final class WasmSnapshotBindings._(
   );
 
   this {
-    _memory
-      ..writePtr(
-        _progressStorage + _progressValues,
-        _progressStorage + _progressScreen,
-      )
-      ..writePtr(
-        _progressStorage + _progressValues + 4,
-        _progressStorage + _progressRows,
-      )
-      ..writePtr(
-        _progressStorage + _progressValues + 8,
-        _progressStorage + _progressRemaining,
-      )
-      ..writePtr(
-        _progressStorage + _progressValues + 12,
-        _progressStorage + _progressFrame,
-      );
+    for (var i = 0; i < 4; i++) {
+      _memory.writePtr(_progressPointers + 4 * i, _progressValues + 4 * i);
+    }
+    _memory.writeU32(_progressKeys, SnapshotDecoderData.progressScreen.value);
+    _memory.writeU32(
+      _progressKeys + 12,
+      SnapshotDecoderData.progressImageFrame.value,
+    );
   }
 
   @override
   LibGhosttyHandle snapshotDecoderDecode(LibGhosttyHandle decoder) {
-    return _decodeTerminal(decoder, ready: false);
+    final terminal = _decodeTerminal(decoder, ready: false);
+    _releaseSource(decoder);
+    return terminal;
   }
 
   @override
   void snapshotDecoderFree(LibGhosttyHandle decoder) {
     _exports.ghostty_snapshot_decoder_free(decoder.value);
+    _releaseSource(decoder);
+  }
+
+  // Keep the source alive until decoding finishes or the decoder is freed.
+  void _releaseSource(LibGhosttyHandle decoder) {
     final source = _sources.remove(decoder.value);
     if (source != null) _exports.freeBytes(source.$1, source.$2);
   }
@@ -74,10 +67,14 @@ final class WasmSnapshotBindings._(
   int? snapshotDecoderHistoryRows(
     LibGhosttyHandle decoder,
     TerminalScreen screen,
-  ) => _getOptionalU64(
-    decoder,
-    screen == .primary ? .historyRowsPrimary : .historyRowsAlternate,
-  );
+  ) {
+    final field = screen == .primary
+        ? SnapshotDecoderData.historyRowsPrimary
+        : SnapshotDecoderData.historyRowsAlternate;
+    return _get(decoder, field, optional: true)
+        ? _memory.readU64(_scalar)
+        : null;
+  }
 
   @override
   LibGhosttyHandle snapshotDecoderNew(
@@ -87,109 +84,88 @@ final class WasmSnapshotBindings._(
     bool compressHistory = false,
   }) {
     final allocationLength = bytes.isEmpty ? 1 : bytes.length;
-    var source = 0;
-    var out = 0;
+    final source = _allocate(allocationLength);
     LibGhosttyHandle? handle;
     try {
-      source = _allocate(allocationLength);
       _memory.writeBytes(source, bytes);
-      out = _allocate(4);
       final result = _exports.ghostty_snapshot_decoder_new_buf(
         0,
-        out,
+        _scalar,
         source,
         bytes.length,
       );
       checkResultCode(result, operation: 'ghostty_snapshot_decoder_new_buf');
-      handle = LibGhosttyHandle.fromAddress(_memory.readPtr(out));
+      handle = LibGhosttyHandle.fromAddress(_memory.readPtr(_scalar));
       _sources[handle.value] = (source, allocationLength);
-      _setOptions(
-        handle,
-        maxContinuationBytes: maxContinuationBytes,
-        retainContinuation: retainContinuation,
-        compressHistory: compressHistory,
-      );
+      if (maxContinuationBytes != null) {
+        _memory.writeU32(_scalar, maxContinuationBytes);
+        _set(handle, .maxContinuationBytes);
+      }
+      if (retainContinuation || compressHistory) {
+        _memory.writeU8(_scalar, 1);
+        if (retainContinuation) _set(handle, .retainContinuation);
+        if (compressHistory) _set(handle, .compressHistory);
+      }
       return handle;
     } catch (_) {
       final created = handle;
       if (created == null) {
-        if (source != 0) _exports.freeBytes(source, allocationLength);
+        _exports.freeBytes(source, allocationLength);
       } else {
         snapshotDecoderFree(created);
       }
       rethrow;
-    } finally {
-      if (out != 0) _exports.freeBytes(out, 4);
     }
   }
 
   @override
   SnapshotProgress? snapshotDecoderNext(LibGhosttyHandle decoder) {
     final result = _exports.ghostty_snapshot_decoder_next(decoder.value);
-    if (result == Result.noValue.value) return null;
-    checkResultCode(result, operation: 'ghostty_snapshot_decoder_next');
-    _get(
-      decoder,
-      SnapshotDecoderData.progressKind,
-      _progressStorage + _progressKind,
-    );
-    final kind = SnapshotDecoderProgressKind.fromValue(
-      _memory.readU32(_progressStorage + _progressKind),
-    );
-    _memory.writeU32(
-      _progressStorage + _progressKeys,
-      SnapshotDecoderData.progressScreen.value,
-    );
-    switch (kind) {
-      case .page:
-        _memory
-          ..writeU32(
-            _progressStorage + _progressKeys + 4,
-            SnapshotDecoderData.progressRows.value,
-          )
-          ..writeU32(
-            _progressStorage + _progressKeys + 8,
-            SnapshotDecoderData.progressRemaining.value,
-          );
-      case .image:
-        _memory
-          ..writeU32(
-            _progressStorage + _progressKeys + 4,
-            SnapshotDecoderData.progressImageBytes.value,
-          )
-          ..writeU32(
-            _progressStorage + _progressKeys + 8,
-            SnapshotDecoderData.progressImageId.value,
-          )
-          ..writeU32(
-            _progressStorage + _progressKeys + 12,
-            SnapshotDecoderData.progressImageFrame.value,
-          );
+    if (result == Result.noValue.value) {
+      _releaseSource(decoder);
+      return null;
     }
+    checkResultCode(result, operation: 'ghostty_snapshot_decoder_next');
+    _get(decoder, .progressKind);
+    final kind = SnapshotDecoderProgressKind.fromValue(
+      _memory.readU32(_scalar),
+    );
+    final isPage = kind == .page;
+    _memory
+      ..writeU32(
+        _progressKeys + 4,
+        isPage
+            ? SnapshotDecoderData.progressRows.value
+            : SnapshotDecoderData.progressImageBytes.value,
+      )
+      ..writeU32(
+        _progressKeys + 8,
+        isPage
+            ? SnapshotDecoderData.progressRemaining.value
+            : SnapshotDecoderData.progressImageId.value,
+      );
     checkResultCode(
       _exports.ghostty_snapshot_decoder_get_multi(
         decoder.value,
-        kind == .page ? 3 : 4,
-        _progressStorage + _progressKeys,
-        _progressStorage + _progressValues,
-        _progressStorage + _progressWritten,
+        isPage ? 3 : 4,
+        _progressKeys,
+        _progressPointers,
+        _scalar,
       ),
       operation: 'ghostty_snapshot_decoder_get_multi',
     );
-    final screen = TerminalScreen.fromValue(
-      _memory.readU32(_progressStorage + _progressScreen),
-    );
+    final screen = TerminalScreen.fromValue(_memory.readU32(_progressValues));
     return switch (kind) {
       .page => SnapshotPageProgress(
         screen: screen,
-        rows: _memory.readU32(_progressStorage + _progressRows),
-        remaining: _memory.readU32(_progressStorage + _progressRemaining),
+        rows: _memory.readU32(_progressValues + 4),
+        remaining: _memory.readU32(_progressValues + 8),
       ),
       .image => SnapshotImageProgress(
         screen: screen,
-        imageId: _memory.readU32(_progressStorage + _progressRemaining),
-        frame: _memory.readU32(_progressStorage + _progressFrame),
-        bytes: _memory.readU32(_progressStorage + _progressRows),
+        imageId: _memory.readU32(_progressValues + 8),
+        frame: _memory.readU32(_progressValues + 12),
+        bytes: _memory.readU32(_progressValues + 4),
       ),
     };
   }
@@ -211,30 +187,42 @@ final class WasmSnapshotBindings._(
 
   @override
   int snapshotDecoderSourceOffset(LibGhosttyHandle decoder) {
-    return _getU32(decoder, SnapshotDecoderData.sourceOffset);
+    _get(decoder, .sourceOffset);
+    return _memory.readU32(_scalar);
   }
 
   @override
   Uint8List snapshotEncode(LibGhosttyHandle terminal) {
-    var result = _exports.ghostty_snapshot_encode_buf(
-      terminal.value,
-      _encodeBuffer,
-      _encodeCapacity,
-      _written,
-    );
-    if (result == Result.outOfSpace.value) {
-      _growEncodeBuffer(_memory.readU32(_written));
-      result = _exports.ghostty_snapshot_encode_buf(
-        terminal.value,
-        _encodeBuffer,
-        _encodeCapacity,
-        _written,
-      );
+    final handle = terminal.value;
+    int? requiredCapacity;
+    while (true) {
+      final capacity = requiredCapacity ?? _outputSize.capacity;
+      final useTemporaryBuffer = capacity > OutputSize.scratchCapacity;
+      final buffer = useTemporaryBuffer ? _allocate(capacity) : _encodeBuffer;
+      try {
+        final result = _exports.ghostty_snapshot_encode_buf(
+          handle,
+          buffer,
+          capacity,
+          _scalar,
+        );
+        if (requiredCapacity == null && result == Result.outOfSpace.value) {
+          requiredCapacity = _memory.readU32(_scalar);
+          continue;
+        }
+        checkResultCode(result, operation: 'ghostty_snapshot_encode_buf');
+        final length = _memory.readU32(_scalar);
+        if (length > capacity) {
+          throw StateError(
+            'ghostty_snapshot_encode_buf returned an invalid length: $length',
+          );
+        }
+        _outputSize.recordLength(length);
+        return Uint8List.fromList(_memory.readBytes(buffer, length));
+      } finally {
+        if (useTemporaryBuffer) _exports.freeBytes(buffer, capacity);
+      }
     }
-    checkResultCode(result, operation: 'ghostty_snapshot_encode_buf');
-    return Uint8List.fromList(
-      _memory.readBytes(_encodeBuffer, _memory.readU32(_written)),
-    );
   }
 
   int _allocate(int length) {
@@ -247,33 +235,27 @@ final class WasmSnapshotBindings._(
     LibGhosttyHandle decoder, {
     required bool ready,
   }) {
-    final out = _allocate(4);
-    try {
-      final result = ready
-          ? _exports.ghostty_snapshot_decoder_ready(decoder.value, out)
-          : _exports.ghostty_snapshot_decoder_decode(decoder.value, out);
-      checkResultCode(
-        result,
-        operation: ready
-            ? 'ghostty_snapshot_decoder_ready'
-            : 'ghostty_snapshot_decoder_decode',
-      );
-      return LibGhosttyHandle.fromAddress(_memory.readPtr(out));
-    } finally {
-      _exports.freeBytes(out, 4);
-    }
+    final result = ready
+        ? _exports.ghostty_snapshot_decoder_ready(decoder.value, _scalar)
+        : _exports.ghostty_snapshot_decoder_decode(decoder.value, _scalar);
+    checkResultCode(
+      result,
+      operation: ready
+          ? 'ghostty_snapshot_decoder_ready'
+          : 'ghostty_snapshot_decoder_decode',
+    );
+    return LibGhosttyHandle.fromAddress(_memory.readPtr(_scalar));
   }
 
   bool _get(
     LibGhosttyHandle decoder,
-    SnapshotDecoderData data,
-    int out, {
+    SnapshotDecoderData data, {
     bool optional = false,
   }) {
     final result = _exports.ghostty_snapshot_decoder_get(
       decoder.value,
       data.value,
-      out,
+      _scalar,
     );
     return optional
         ? checkOptionalCode(result, operation: 'ghostty_snapshot_decoder_get')
@@ -281,83 +263,18 @@ final class WasmSnapshotBindings._(
   }
 
   bool _getBool(LibGhosttyHandle decoder, SnapshotDecoderData data) {
-    final out = _allocate(1);
-    try {
-      _get(decoder, data, out);
-      return _memory.readU8(out) != 0;
-    } finally {
-      _exports.freeBytes(out, 1);
-    }
+    _get(decoder, data);
+    return _memory.readU8(_scalar) != 0;
   }
 
-  int? _getOptionalU64(LibGhosttyHandle decoder, SnapshotDecoderData data) {
-    final out = _allocate(8);
-    try {
-      return _get(decoder, data, out, optional: true)
-          ? _memory.readU64(out)
-          : null;
-    } finally {
-      _exports.freeBytes(out, 8);
-    }
-  }
-
-  int _getU32(LibGhosttyHandle decoder, SnapshotDecoderData data) {
-    final out = _allocate(4);
-    try {
-      _get(decoder, data, out);
-      return _memory.readU32(out);
-    } finally {
-      _exports.freeBytes(out, 4);
-    }
-  }
-
-  void _growEncodeBuffer(int required) {
-    if (required <= _encodeCapacity) return;
-    final replacement = _allocate(required);
-    _exports.freeBytes(_encodeBuffer, _encodeCapacity);
-    _encodeBuffer = replacement;
-    _encodeCapacity = required;
-  }
-
-  void _set(LibGhosttyHandle decoder, SnapshotDecoderOption option, int value) {
+  void _set(LibGhosttyHandle decoder, SnapshotDecoderOption option) {
     checkResultCode(
-      _exports.ghostty_snapshot_decoder_set(decoder.value, option.value, value),
+      _exports.ghostty_snapshot_decoder_set(
+        decoder.value,
+        option.value,
+        _scalar,
+      ),
       operation: 'ghostty_snapshot_decoder_set',
     );
-  }
-
-  void _setOptions(
-    LibGhosttyHandle decoder, {
-    required int? maxContinuationBytes,
-    required bool retainContinuation,
-    required bool compressHistory,
-  }) {
-    if (maxContinuationBytes != null) {
-      final value = _allocate(4);
-      try {
-        _memory.writeU32(value, maxContinuationBytes);
-        _set(decoder, SnapshotDecoderOption.maxContinuationBytes, value);
-      } finally {
-        _exports.freeBytes(value, 4);
-      }
-    }
-    if (retainContinuation) {
-      final value = _allocate(1);
-      try {
-        _memory.writeU8(value, 1);
-        _set(decoder, SnapshotDecoderOption.retainContinuation, value);
-      } finally {
-        _exports.freeBytes(value, 1);
-      }
-    }
-    if (compressHistory) {
-      final value = _allocate(1);
-      try {
-        _memory.writeU8(value, 1);
-        _set(decoder, SnapshotDecoderOption.compressHistory, value);
-      } finally {
-        _exports.freeBytes(value, 1);
-      }
-    }
   }
 }
