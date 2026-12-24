@@ -109,7 +109,8 @@ void main() {
         expect(callbacks, isEmpty);
 
         while (decoder.next() != null) {}
-        final completed = graphics.image(7)!;
+        expect(() => graphics.image(7), throwsStateError);
+        final completed = KittyGraphics.of(restored)!.image(7)!;
         expect(completed.generation, generation);
         expect(cache.lookup(completed), isA<KittyImagePending>());
         expect(callbacks, hasLength(1));

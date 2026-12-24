@@ -9,7 +9,7 @@ import 'helpers/cell_reader.dart';
 import 'helpers/terminal_dump.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('Terminal', () {
     late Terminal terminal;
@@ -20,6 +20,180 @@ void main() {
 
     tearDown(() {
       terminal.dispose();
+    });
+
+    test('short writes isolate nested input and recover after errors', () {
+      final other = Terminal(cols: 80, rows: 2);
+      addTearDown(other.dispose);
+      final bytes = Uint8List.fromList([0, 65, 7, 66, 0]);
+      final single = Uint8List.sublistView(bytes, 1, 2);
+      final failure = StateError('bell');
+      terminal.onBell = () {
+        // A shared scratch buffer would overwrite the unread B.
+        other.write(utf8.encode('xyz'));
+        bytes[3] = 90;
+        throw failure;
+      };
+      expect(
+        () => terminal.write(Uint8List.sublistView(bytes, 1, 4)),
+        throwsA(same(failure)),
+      );
+      terminal.write(single);
+      expect(readCellAt(terminal, 0, 1).content, 'B');
+      expect(readCellAt(terminal, 0, 2).content, 'A');
+      expect(readCellAt(other, 0, 2).content, 'z');
+    });
+
+    test('rejects dimensions and limits that would wrap', () {
+      expect(() => Terminal(cols: 65537, rows: 1), throwsRangeError);
+      expect(() => terminal.resize(cols: 65537, rows: 1), throwsRangeError);
+      expect(
+        () => terminal.resize(cols: 2, rows: 1, cellWidthPx: 1 << 31),
+        throwsRangeError,
+      );
+      expect(terminal.geometry.cols, 80);
+      for (final limit in [-1, if (isBrowser) 0x100000000]) {
+        expect(() => terminal.scrollbackMaxLines = limit, throwsRangeError);
+        expect(() => terminal.scrollbackMaxBytes = limit, throwsRangeError);
+        expect(() => terminal.clipboardWriteMaxBytes = limit, throwsRangeError);
+        expect(() => terminal.continuationMaxBytes = limit, throwsRangeError);
+        expect(
+          () => terminal.unknownSequenceMaxBytes = limit,
+          throwsRangeError,
+        );
+        expect(() => terminal.setApcBufferLimit(limit), throwsRangeError);
+        expect(() => terminal.setKittyApcBufferLimit(limit), throwsRangeError);
+      }
+    });
+
+    test('scrollback reserves the platform sentinel for null', () {
+      if (isBrowser) {
+        expect(
+          () => terminal.scrollbackMaxBytes = 0xffffffff,
+          throwsRangeError,
+        );
+      }
+      terminal.scrollbackMaxBytes = null;
+      expect(terminal.scrollbackMaxBytes, isNull);
+    });
+
+    test('large viewport moves saturate at either end', () {
+      terminal.write(utf8.encode('line\r\n' * 100));
+      terminal.scrollViewport(-0x100000000);
+      expect(terminal.scrollbar.offset, 0);
+      terminal.scrollToRow(0x100000000);
+      expect(terminal.scrollbar.offset, greaterThan(0));
+      terminal.scrollToTop();
+      terminal.scrollViewport(0x100000000);
+      expect(terminal.scrollbar.offset, greaterThan(0));
+    });
+
+    test('a successful nested resize leaves the outer error alone', () {
+      final failure = StateError('bell failed');
+      var resized = false;
+      terminal.onBell = () => throw failure;
+      terminal.onTitleChanged = () {
+        terminal.resize(cols: 40, rows: 2);
+        resized = true;
+      };
+      expect(
+        () => terminal.write(utf8.encode('\x07\x1b]2;nested\x07')),
+        throwsA(same(failure)),
+      );
+      expect(resized, isTrue);
+      terminal.write(utf8.encode('ok'));
+    });
+
+    test(
+      'disposal and recursive writes fail without poisoning later writes',
+      () {
+        final bell = Uint8List.fromList([7]);
+        for (final action in <void Function()>[
+          terminal.dispose,
+          () => terminal.write(utf8.encode('bad')),
+          () => terminal.writeUntilGround(utf8.encode('bad')),
+        ]) {
+          terminal.onBell = action;
+          expect(() => terminal.write(bell), throwsStateError);
+          terminal.onBell = null;
+          terminal.write(utf8.encode('a'));
+        }
+        expect(terminal.cursorPosition.col, 3);
+      },
+    );
+
+    test('paste and continuation callbacks keep the handle live', () {
+      terminal.onWritePty = (_) => terminal.dispose();
+      expect(
+        () => terminal.paste(PasteRequest.text('hello')),
+        throwsStateError,
+      );
+      terminal.continuationMaxBytes = 100;
+      terminal.write(utf8.encode('\x1b['));
+      expect(
+        () => terminal.writeContinuation((_) {
+          terminal.dispose();
+          return true;
+        }),
+        throwsStateError,
+      );
+      expect(
+        () => terminal.writeContinuation((_) {
+          terminal.reset();
+          return true;
+        }),
+        throwsStateError,
+      );
+      expect(terminal.continuation, [27, 91]);
+    });
+
+    test('grid borrows expire between callbacks in a single write', () {
+      GridRef? cell;
+      var delivered = 0;
+      terminal.onBell = () {
+        delivered++;
+        if (cell == null) {
+          cell = GridRef.at(terminal, const Position(row: 0, col: 0));
+          expect(cell!.content, 'a');
+        } else {
+          expect(() => cell!.content, throwsStateError);
+        }
+      };
+      terminal.write(utf8.encode('a\x07more\x07'));
+      expect(delivered, 2);
+      expect(() => cell!.content, throwsStateError);
+    });
+
+    test('stale grid, selection and gesture handles fail before reuse', () {
+      terminal.write(utf8.encode('text'));
+      final ref = GridRef.at(terminal, const Position(row: 0, col: 0));
+      final selection = Selection.fromRefs(start: ref, end: ref);
+      final gesture = SelectionGesture(terminal);
+      final press = SelectionGestureEvent.press()..setRef(ref);
+      addTearDown(gesture.dispose);
+      addTearDown(press.dispose);
+      final hash = ref.hashCode;
+      terminal.resize(cols: 40, rows: 2);
+      expect(ref.hashCode, hash);
+      expect(() => ref.content, throwsStateError);
+      expect(() => ref.positionIn(.active), throwsStateError);
+      expect(() => terminal.selectWord(ref), throwsStateError);
+      expect(selection.format, throwsStateError);
+      expect(() => terminal.selection = selection, throwsStateError);
+      expect(() => gesture.apply(press), throwsStateError);
+      for (final position in [
+        const Position(row: 0, col: 65536),
+        const Position(row: 0x100000000, col: 0),
+      ]) {
+        expect(
+          () => GridRef.at(terminal, position),
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(
+          () => TrackedGridRef.at(terminal, position),
+          throwsA(isA<InvalidValueException>()),
+        );
+      }
     });
 
     group('dispose', () {
@@ -254,9 +428,7 @@ void main() {
 
       test('returns false without retained prompt markers', () {
         terminal.resize(cols: 80, rows: 2);
-        terminal.write(
-          Uint8List.fromList(utf8.encode('one\r\ntwo\r\nthree\r\nfour')),
-        );
+        terminal.write(utf8.encode('one\r\ntwo\r\nthree\r\nfour'));
         terminal.scrollToRow(0);
 
         expect(terminal.scrollToPrompt(1), isFalse);
@@ -455,10 +627,7 @@ void main() {
       });
 
       test('rejects negative values', () {
-        expect(
-          () => terminal.continuationMaxBytes = -1,
-          throwsA(isA<RangeError>()),
-        );
+        expect(() => terminal.continuationMaxBytes = -1, throwsRangeError);
       });
     });
 
@@ -648,6 +817,14 @@ void main() {
     });
 
     group('onRenderHold', () {
+      test('direct mode changes emit no render hold callbacks', () {
+        final events = <bool>[];
+        terminal.onRenderHold = events.add;
+        terminal.modeSet(const .syncOutput(), value: true);
+        terminal.modeSet(const .syncOutput(), value: false);
+        expect(events, isEmpty);
+      });
+
       test('rethrows release callback failures during explicit reset', () {
         final error = StateError('hold release failed');
         final events = <bool>[];
@@ -1149,6 +1326,24 @@ void main() {
         expect(terminal.modeGet(const .bracketedPaste()), isTrue);
       });
 
+      test(
+        'publishes changed current defaults without notifying on no-ops',
+        () async {
+          var notifications = 0;
+          terminal.addListener(() => notifications++);
+          final initial = terminal.modeGet(const .cursorKeys());
+          terminal.modeSetDefault(const .cursorKeys(), value: initial);
+          await Future<void>.value();
+          expect(notifications, 0);
+
+          terminal.modeSetDefault(const .cursorKeys(), value: !initial);
+          terminal.modeSetDefault(const .bracketedPaste(), value: true);
+          expect(terminal.modeGet(const .cursorKeys()), !initial);
+          await Future<void>.value();
+          expect(notifications, 1);
+        },
+      );
+
       group('mouseTracking', () {
         test('default is none', () {
           expect(terminal.mouseTracking, MouseTrackingMode.none);
@@ -1263,6 +1458,61 @@ void main() {
     });
 
     group('compress', () {
+      test('incremental storage maintenance preserves terminal state', () {
+        terminal.scrollbackMaxBytes = null;
+        final history = List.filled(4000, 'compressible history\r\n').join();
+        terminal.write(Uint8List.fromList(history.codeUnits));
+        terminal.scrollToRow(3);
+        terminal.selection = Selection.fromRefs(
+          start: GridRef.at(
+            terminal,
+            const Position(row: 0, col: 0),
+            pointTag: .viewport,
+          ),
+          end: GridRef.at(
+            terminal,
+            const Position(row: 0, col: 11),
+            pointTag: .viewport,
+          ),
+        );
+        final formatter = Formatter(terminal: terminal, format: .plain);
+        addTearDown(formatter.dispose);
+        final text = formatter.format();
+        final viewport = terminal.scrollbar;
+        final selection = terminal.formatSelection();
+        final activity = terminal.compressionActivity;
+        final before = terminal.memoryUsage;
+        expect(before.primaryPages, greaterThan(1));
+        expect(selection, 'compressible');
+        var notifications = 0;
+        terminal.addListener(() => notifications++);
+
+        var result = terminal.compress();
+        for (
+          var step = 0;
+          result == .pending && step < before.primaryPages * 2;
+          step++
+        ) {
+          result = terminal.compress();
+        }
+
+        if (before.compressionSupported) {
+          expect(result, TerminalCompressionResult.complete);
+          final after = terminal.memoryUsage;
+          expect(
+            after.primaryCompressedPages,
+            greaterThan(before.primaryCompressedPages),
+          );
+        } else {
+          expect(result, TerminalCompressionResult.unsupported);
+        }
+        expect(terminal.scrollbar, viewport);
+        expect(terminal.formatSelection(), selection);
+        expect(formatter.format(), text);
+        expect(terminal.compressionActivity, activity);
+        expect(notifications, 0);
+      });
+
       test('reports the compression result for the target', () {
         final result = terminal.compress(mode: .full);
 
@@ -2267,16 +2517,23 @@ void main() {
         expect(text, isNull);
       });
 
-      test('formats an explicit selection', () {
+      test('an explicit selection leaves the active one intact', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
         final selection = Selection.fromRefs(
           start: GridRef.at(terminal, const Position(row: 0, col: 1)),
           end: GridRef.at(terminal, const Position(row: 0, col: 3)),
         );
 
-        final text = terminal.formatSelection(selection: selection);
+        terminal.selection = terminal.selectAll();
+        expect(terminal.formatSelection(selection: selection), 'BCD');
+        expect(terminal.formatSelection(), 'ABCDE');
 
-        expect(text, 'BCD');
+        final other = Terminal(cols: 8, rows: 1)..write(utf8.encode('XYZ'));
+        addTearDown(other.dispose);
+        expect(other.formatSelection(selection: other.selectAll()), 'XYZ');
+        expect(terminal.formatSelection(selection: selection), 'BCD');
+        terminal.selection = null;
+        expect(terminal.formatSelection(), isNull);
       });
     });
 

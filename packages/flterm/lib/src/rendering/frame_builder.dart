@@ -28,6 +28,45 @@ final class CapturedFrame(
   final RgbColor? cursorColor,
 );
 
+/// Visible search ranges for one viewport.
+///
+/// Layout can resize the terminal between build and paint. Resolve the
+/// selections while they are valid so a frame never retains grid references.
+final class const SearchSnapshot._(
+  final int _rows,
+  final int _cols,
+  final int _offset,
+  final List<ViewportSelection> _matches,
+  final ViewportSelection? _selected,
+) {
+  static const empty = SearchSnapshot._(0, 0, 0, [], null);
+
+  factory capture(
+    Terminal terminal,
+    List<Selection> matches, [
+    Selection? selected,
+  ]) {
+    if (matches.isEmpty && selected == null) return empty;
+    final grid = terminal.geometry;
+    final offset = terminal.scrollbar.offset;
+    ViewportSelection? resolve(Selection match) => ViewportSelection.resolve(
+      match,
+      rows: grid.rows,
+      cols: grid.cols,
+      viewportOffset: offset,
+    );
+
+    final ranges = [for (final match in matches) ?resolve(match)];
+    return SearchSnapshot._(
+      grid.rows,
+      grid.cols,
+      offset,
+      ranges,
+      selected == null ? null : resolve(selected),
+    );
+  }
+}
+
 /// Builds terminal visual layers for the current frame.
 ///
 /// Reads terminal cells and writes [SpriteBuffer] channels for text, emoji,
@@ -112,23 +151,12 @@ class FrameBuilder(
   void sync(
     Terminal terminal, {
     required bool terminalDirty,
-    bool searchDirty = false,
-    List<Selection> searchMatches = const [],
-    Selection? selectedSearchMatch,
+    SearchSnapshot search = .empty,
     String preeditText = '',
     LinkSnapshot linkSnapshot = .empty,
   }) {
     var dirty = DirtyState.clean;
     final terminalChanged = _bindTerminal(terminal);
-
-    if (searchDirty) {
-      _rowBuilder.updateSearch(
-        searchMatches,
-        selectedSearchMatch,
-        viewportOffset: terminal.scrollbar.offset,
-        dirtyRows: _dirtyRows,
-      );
-    }
 
     if (terminalDirty || terminalChanged) {
       dirty = _renderState.update(terminal);
@@ -149,6 +177,8 @@ class FrameBuilder(
 
       _applyCursor(_captureCursor(terminal, scrollbar));
     }
+
+    _rowBuilder.updateSearch(search, _dirtyRows);
 
     // Preedit text is render-only state. It can dirty rows even when the
     // terminal render state is unchanged, such as a composing update over a
@@ -202,20 +232,14 @@ class FrameBuilder(
   /// Builds the retained snapshot using only its copied presentation inputs.
   void buildCaptured(
     CapturedFrame frame, {
-    required List<Selection> searchMatches,
-    required Selection? selectedSearchMatch,
+    required SearchSnapshot search,
     required String preeditText,
     required LinkSnapshot links,
   }) {
     _state.updateTerminalColors(_renderState.colors);
     _state.viewportOffset = frame.scrollbar.offset;
     _applyCursor(frame);
-    _rowBuilder.updateSearch(
-      searchMatches,
-      selectedSearchMatch,
-      viewportOffset: frame.scrollbar.offset,
-      dirtyRows: _dirtyRows,
-    );
+    _rowBuilder.updateSearch(search, _dirtyRows);
     final preedit = _rowBuilder.updatePreedit(
       preeditText,
       cursor: _state.cursor,

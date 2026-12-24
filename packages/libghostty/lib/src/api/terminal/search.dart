@@ -1,111 +1,196 @@
 part of 'terminal.dart';
 
-/// Searches terminal contents, including scrollback on the primary screen.
+/// Searches the active screen, including scrollback on the primary screen.
 ///
-/// A search borrows its [Terminal], which must remain alive until this object
-/// is disposed. Search work is incremental: call [feed] after terminal
-/// mutations and [tick] until [status] is no longer [SearchStatus.running].
+/// For a one-time search, set the text with [setNeedle] and call [run].
+///
+/// ```dart
+/// final search = Search(terminal);
+/// try {
+///   search.setNeedle('error');
+///   search.run();
+///   print(search.totalMatches);
+/// } finally {
+///   search.dispose();
+/// }
+/// ```
+///
+/// To spread the work over several frames, check [status] before each step.
+/// Call [feed] for [SearchStatus.feedRequired] and [tick] for
+/// [SearchStatus.running]. Stop at [SearchStatus.complete].
+///
+/// Terminal output can invalidate match locations. After the contents change,
+/// call [feed] or [run] before reading match ranges. Reading a stale range
+/// throws [StateError].
+///
+/// [selectNext] and [selectPrevious] refresh results before selecting a
+/// match and notify the terminal's listeners synchronously. If the viewport
+/// scrolls, call [feed] to refresh [viewportMatches].
+///
+/// Wait for terminal callbacks to finish before changing the query,
+/// refreshing results, navigating, or reading match locations. These
+/// operations require exclusive access to the terminal.
 final class Search(Terminal terminal) {
   static final _finalizer = Finalizer(bindings.search.searchFree);
 
   Terminal? _terminal = terminal;
-  final LibGhosttyHandle _handle = bindings.search.searchNew(
-    terminal._requireHandle(),
-  );
+  int? _searchRevision;
+  final _handle = bindings.search.searchNew(terminal._requireHandle());
 
-  /// Creates a search bound to [terminal].
+  /// Creates a search with no query for [terminal].
+  ///
+  /// Call [dispose] when you finish searching. The terminal stays usable.
   this {
     _finalizer.attach(this, _handle, detach: this);
   }
 
-  /// All discovered matches, ordered newest to oldest.
+  /// Matches found so far on the active screen, from newest to oldest.
+  ///
+  /// Each [Selection] refers to the current terminal contents. Read the list
+  /// again after refreshing the search.
   List<Selection> get matches => _mapSelections(
-    bindings.search.searchGetMatches(_requireHandle(), viewport: false),
+    bindings.search.searchGetMatches(_requireCurrentResults(), viewport: false),
   );
 
-  /// Current search needle, or null when no needle is set.
+  /// The text to search for, or null if no query is set.
   String? get needle => bindings.search.searchGetNeedle(_requireHandle());
 
-  /// Selected match index, ordered from newest to oldest, or null.
-  int? get selectedIndex {
-    return bindings.search.searchGetSelectedIndex(_requireHandle());
-  }
+  /// The index of [selectedMatch] in [matches], or null if none is selected.
+  ///
+  /// Like [totalMatches], this reflects the last search until you refresh it.
+  int? get selectedIndex =>
+      bindings.search.searchGetSelectedIndex(_requireHandle());
 
   /// The selected match, or null when no match is selected.
   Selection? get selectedMatch {
-    return _mapSelection(
-      bindings.search.searchGetSelectedMatch(_requireHandle()),
+    final value = bindings.search.searchGetSelectedMatch(
+      _requireCurrentResults(),
     );
+    return value == null ? null : Selection._fromRaw(_terminal!, value);
   }
 
-  /// Scroll policy used when selecting the next or previous match.
-  SearchScroll get selectScroll {
-    return bindings.search.searchGetSelectScroll(_requireHandle());
-  }
+  /// How [selectNext] and [selectPrevious] scroll the viewport.
+  ///
+  /// Defaults to [SearchScroll.ifNeeded].
+  SearchScroll get selectScroll =>
+      bindings.search.searchGetSelectScroll(_requireHandle());
 
   set selectScroll(SearchScroll value) {
     bindings.search.searchSetSelectScroll(_requireHandle(), value);
   }
 
-  /// Current search status.
-  SearchStatus get status => bindings.search.searchGetStatus(_requireHandle());
-
-  /// Number of matches on the active screen discovered so far.
-  int get totalMatches {
-    return bindings.search.searchGetTotalMatches(_requireHandle());
+  /// Progress of the current search.
+  ///
+  /// A new query or a change to the terminal contents makes the search
+  /// report [SearchStatus.feedRequired]. With no query, the search reports
+  /// [SearchStatus.complete].
+  SearchStatus get status {
+    final handle = _requireHandle();
+    return _resultsAreStale
+        ? .feedRequired
+        : bindings.search.searchGetStatus(handle);
   }
 
-  /// Matches covering the viewport, suitable for drawing highlights.
+  /// The number of matches found so far on the active screen.
+  ///
+  /// After new output, call [feed] or [run] to update the count.
+  int get totalMatches =>
+      bindings.search.searchGetTotalMatches(_requireHandle());
+
+  /// Matches in and around the viewport as of the last [feed] or [run].
+  ///
+  /// After scrolling, call [feed] before reading this list. When drawing
+  /// highlights, clip the results to the visible rows.
   List<Selection> get viewportMatches => _mapSelections(
-    bindings.search.searchGetMatches(_requireHandle(), viewport: true),
+    bindings.search.searchGetMatches(_requireCurrentResults(), viewport: true),
   );
+
+  // Ghostty reports completion as of the last feed. A later mutation
+  // can invalidate the grid references in that result.
+  bool get _resultsAreStale =>
+      _searchRevision != null && _searchRevision != _terminal!._contentRevision;
 
   /// Releases search resources. Calling this more than once is safe.
   void dispose() {
-    final terminal = _terminal;
-    if (terminal == null) return;
+    if (_terminal == null) return;
     bindings.search.searchFree(_handle);
     _finalizer.detach(this);
     _terminal = null;
   }
 
-  /// Reads terminal state into the search and returns the current status.
+  /// Refreshes matches from the terminal and returns the new [status].
+  ///
+  /// This updates [viewportMatches] and prepares the next part of the
+  /// scrollback for [tick].
   SearchStatus feed() {
     final handle = _requireHandle();
     bindings.search.searchFeed(handle);
-    return status;
+    _markCurrent();
+    return bindings.search.searchGetStatus(handle);
   }
 
-  /// Feeds and processes the search until it is complete.
-  void run() => bindings.search.searchRun(_requireHandle());
+  /// Searches the current contents synchronously until the search is complete.
+  ///
+  /// For a large scrollback, use [feed] and [tick] to keep the UI responsive.
+  void run() {
+    bindings.search.searchRun(_requireHandle());
+    _markCurrent();
+  }
 
-  /// Selects the next older match, wrapping at the oldest match.
+  /// Selects the next older match, wrapping from the oldest to the newest.
   void selectNext() {
     bindings.search.searchSelectNext(_requireHandle());
-    _terminal!._notifyListenersFromSearch();
+    _markCurrent();
+    _terminal!._notifySearchSelectionChanged();
   }
 
-  /// Selects the previous newer match, wrapping at the newest match.
+  /// Selects the next newer match, wrapping from the newest to the oldest.
   void selectPrevious() {
     bindings.search.searchSelectPrevious(_requireHandle());
-    _terminal!._notifyListenersFromSearch();
+    _markCurrent();
+    _terminal!._notifySearchSelectionChanged();
   }
 
-  /// Sets or clears the search needle.
+  /// Sets the literal text to find. ASCII letters match regardless of case.
+  ///
+  /// A different query clears the results. Repeating an equivalent query
+  /// preserves the results and selected match. Pass null or an empty string
+  /// to clear the search.
   void setNeedle(String? value) {
     bindings.search.searchSetNeedle(_requireHandle(), value);
+    if (value == null || value.isEmpty) {
+      _searchRevision = null;
+    } else {
+      _searchRevision ??= _terminal!._contentRevision;
+    }
   }
 
-  /// Performs one bounded unit of search work.
-  SearchStatus tick() => bindings.search.searchTick(_requireHandle());
-
-  Selection? _mapSelection(RawSelection? value) {
-    return value == null ? null : Selection._fromRaw(_terminal!, value);
+  /// Searches part of the scrollback and returns the new [status].
+  ///
+  /// If the result is [SearchStatus.feedRequired], call [feed] before
+  /// continuing.
+  SearchStatus tick() {
+    final handle = _requireHandle();
+    return _resultsAreStale
+        ? .feedRequired
+        : bindings.search.searchTick(handle);
   }
 
   List<Selection> _mapSelections(List<RawSelection> values) => [
     for (final value in values) Selection._fromRaw(_terminal!, value),
   ];
+
+  void _markCurrent() {
+    if (_searchRevision != null) _searchRevision = _terminal!._contentRevision;
+  }
+
+  LibGhosttyHandle _requireCurrentResults() {
+    final handle = _requireHandle();
+    if (_resultsAreStale) {
+      throw StateError('Call feed or run after the terminal contents change');
+    }
+    return handle;
+  }
 
   LibGhosttyHandle _requireHandle() {
     final terminal = _terminal;

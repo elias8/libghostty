@@ -38,8 +38,7 @@ enum _PresentationPhase() implements _PresentationState {
 
 final class _PendingHold({
   required final CapturedFrame frame,
-  required final List<Selection> searchMatches,
-  required final Selection? selectedSearchMatch,
+  required final SearchSnapshot search,
   required final String preeditText,
   required final LinkSnapshot links,
 }) implements _PresentationState;
@@ -59,8 +58,7 @@ final class TerminalSurface({
   required TerminalTheme theme,
   required CellMetrics metrics,
   required double devicePixelRatio,
-  List<Selection> searchMatches = const [],
-  var Selection? _selectedSearchMatch,
+  var SearchSnapshot _search = .empty,
   var String _preeditText = '',
   LinkSnapshot linkSnapshot = .empty,
   bool focused = true,
@@ -88,7 +86,6 @@ final class TerminalSurface({
   late TerminalTextPainter _textPainter;
   late UnderlinePainter _underlinePainter;
   late FrameBuilder _frameBuilder;
-  late List<Selection> _searchMatches;
   late LinkSnapshot _linkSnapshot;
   var _lastCellHeight = 0.0;
   var _lastCellWidth = 0.0;
@@ -98,7 +95,6 @@ final class TerminalSurface({
   var _lastSurfacePadding = EdgeInsets.zero;
   var _submitGeometry = false;
   var _needsTerminalSync = true;
-  var _searchDirty = true;
   var _graphicsParticipated = false;
   _PresentationState _presentation = _PresentationPhase.ready;
 
@@ -107,7 +103,6 @@ final class TerminalSurface({
       ..devicePixelRatio = devicePixelRatio
       ..cursorFocused = focused
       ..blinkVisible = blinkVisible;
-    _searchMatches = List.unmodifiable(searchMatches);
     _linkSnapshot = LinkSnapshot(
       List.unmodifiable(linkSnapshot.matches),
       highlighted: linkSnapshot.highlighted,
@@ -255,8 +250,7 @@ final class TerminalSurface({
         final frame = _frameBuilder.capture(terminal);
         _presentation = _PendingHold(
           frame: frame,
-          searchMatches: _searchMatches,
-          selectedSearchMatch: _selectedSearchMatch,
+          search: _search,
           preeditText: _preeditText,
           links: LinkSnapshot(
             List.unmodifiable(linkSnapshot.matches),
@@ -290,8 +284,7 @@ final class TerminalSurface({
     try {
       _frameBuilder.buildCaptured(
         pending.frame,
-        searchMatches: pending.searchMatches,
-        selectedSearchMatch: pending.selectedSearchMatch,
+        search: pending.search,
         preeditText: pending.preeditText,
         links: pending.links,
       );
@@ -318,7 +311,6 @@ final class TerminalSurface({
     _presentation = _PresentationPhase.awaitingFreshPaint;
     _frameBuilder.discardCaptured(frame);
     _needsTerminalSync = true;
-    if (frame == null) _searchDirty = true;
   }
 
   void _beforePresentationMutation() {
@@ -462,19 +454,10 @@ final class TerminalSurface({
     return true;
   }
 
-  bool updateSearchMatches(List<Selection> value) {
-    if (listEquals(_searchMatches, value)) return false;
+  bool updateSearch(SearchSnapshot value) {
+    if (identical(_search, value)) return false;
     _beforePresentationMutation();
-    _searchMatches = List.unmodifiable(value);
-    _searchDirty = true;
-    return true;
-  }
-
-  bool updateSelectedSearchMatch(Selection? value) {
-    if (_selectedSearchMatch == value) return false;
-    _beforePresentationMutation();
-    _selectedSearchMatch = value;
-    _searchDirty = true;
+    _search = value;
     return true;
   }
 
@@ -546,14 +529,10 @@ final class TerminalSurface({
     _updateLinkSnapshot(linkSnapshot);
     final terminalDirty = _needsTerminalSync;
     _needsTerminalSync = false;
-    final searchDirty = _searchDirty;
-    _searchDirty = false;
     _frameBuilder.sync(
       terminal,
       terminalDirty: terminalDirty,
-      searchDirty: searchDirty,
-      searchMatches: _searchMatches,
-      selectedSearchMatch: _selectedSearchMatch,
+      search: _search,
       preeditText: _preeditText,
       linkSnapshot: _linkSnapshot,
     );
@@ -597,7 +576,6 @@ final class TerminalSurface({
     previousBuilder.dispose();
     previousLease.release();
     _needsTerminalSync = true;
-    _searchDirty = true;
   }
 
   bool _updateGrid(int rows, int cols) {
@@ -610,7 +588,6 @@ final class TerminalSurface({
       ..configure(rows, cols)
       ..markAllRowsDirty();
     _needsTerminalSync = true;
-    _searchDirty = true;
     return true;
   }
 

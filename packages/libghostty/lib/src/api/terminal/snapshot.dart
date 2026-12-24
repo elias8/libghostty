@@ -113,7 +113,9 @@ final class SnapshotDecoder(
   /// [ready] synchronously and returns the progress for that step. Returns
   /// null when the decoder confirms the end of the snapshot.
   ///
-  /// Wait for terminal callbacks to finish before calling [next].
+  /// Look up [GridRef] and [KittyGraphics] references again after each
+  /// step, including the step that first returns null. Wait for terminal
+  /// callbacks to finish before calling [next].
   ///
   /// Throws [StateError] if you start incremental loading without calling
   /// [ready] or dispose the terminal before loading finishes.
@@ -129,6 +131,7 @@ final class SnapshotDecoder(
     }
     final SnapshotProgress? progress;
     try {
+      terminal._generation++;
       progress = bindings.snapshot.snapshotDecoderNext(_handle);
     } catch (_) {
       _fail();

@@ -168,20 +168,8 @@ final class _RowBuilder({
     return (previous: previous?.row, current: next?.row, active: next != null);
   }
 
-  void updateSearch(
-    List<Selection> matches,
-    Selection? selected, {
-    required int viewportOffset,
-    required RowDirtyTracker dirtyRows,
-  }) {
-    _searchHighlights.update(
-      matches,
-      selected,
-      rows: _state.rows,
-      cols: _state.cols,
-      viewportOffset: viewportOffset,
-      dirtyRows: dirtyRows,
-    );
+  void updateSearch(SearchSnapshot search, RowDirtyTracker dirtyRows) {
+    _searchHighlights.update(search, _state, dirtyRows);
   }
 
   int _cellBackgroundArgb(int argb, {required bool inverse}) {
@@ -682,17 +670,16 @@ final class _RowBuilder({
 /// Cell coverage precomputed when a search snapshot changes.
 final class _SearchHighlights() {
   var _cells = Uint8List(0);
-  var _active = false;
-  var _cols = 0;
-  var _rows = 0;
-  var _viewportOffset = 0;
+  var _snapshot = SearchSnapshot.empty;
 
   _CellHighlight at(int row, int col, {required bool selected}) {
-    if (!_active) return selected ? .selection : .none;
-    if (row < 0 || row >= _rows || col < 0 || col >= _cols) {
+    if (row < 0 ||
+        row >= _snapshot._rows ||
+        col < 0 ||
+        col >= _snapshot._cols) {
       return selected ? .selection : .none;
     }
-    return switch (_cells[row * _cols + col]) {
+    return switch (_cells[row * _snapshot._cols + col]) {
       2 => .selectedSearchMatch,
       1 when !selected => .searchMatch,
       _ when selected => .selection,
@@ -701,48 +688,44 @@ final class _SearchHighlights() {
   }
 
   void update(
-    List<Selection> matches,
-    Selection? selected, {
-    required int rows,
-    required int cols,
-    required int viewportOffset,
-    required RowDirtyTracker dirtyRows,
-  }) {
-    for (var index = 0; index < _cells.length; index++) {
-      if (_cells[index] != 0 && _cols > 0) {
-        dirtyRows.markRow(index ~/ _cols);
+    SearchSnapshot search,
+    PaintState state,
+    RowDirtyTracker dirtyRows,
+  ) {
+    // Reflow and scrolling can move the text before this frame is painted.
+    final current =
+        search._rows == state.rows &&
+            search._cols == state.cols &&
+            search._offset == state.viewportOffset
+        ? search
+        : SearchSnapshot.empty;
+    if (identical(current, _snapshot)) return;
+
+    if (_snapshot != SearchSnapshot.empty) {
+      for (var index = 0; index < _cells.length; index++) {
+        if (_cells[index] != 0) dirtyRows.markRow(index ~/ _snapshot._cols);
       }
     }
-    _rows = rows;
-    _cols = cols;
-    _viewportOffset = viewportOffset;
-    _active = matches.isNotEmpty || selected != null;
+    _snapshot = current;
+    if (current == SearchSnapshot.empty) return;
 
-    final length = rows * cols;
+    final length = state.rows * state.cols;
     if (_cells.length != length) {
       _cells = Uint8List(length);
     } else {
       _cells.fillRange(0, length, 0);
     }
-    if (!_active) return;
 
-    for (final match in matches) {
-      _mark(match, 1, dirtyRows);
+    for (final range in current._matches) {
+      _mark(range, 1, dirtyRows);
     }
     // The selected match overwrites ordinary matches at overlapping cells.
-    if (selected != null) _mark(selected, 2, dirtyRows);
+    if (current._selected case final selected?) _mark(selected, 2, dirtyRows);
   }
 
-  void _mark(Selection selection, int value, RowDirtyTracker dirtyRows) {
-    final range = ViewportSelection.resolve(
-      selection,
-      rows: _rows,
-      cols: _cols,
-      viewportOffset: _viewportOffset,
-    );
-    if (range == null) return;
+  void _mark(ViewportSelection range, int value, RowDirtyTracker dirtyRows) {
     for (var row = range.firstRow; row <= range.lastRow; row++) {
-      final offset = row * _cols;
+      final offset = row * _snapshot._cols;
       _cells.fillRange(
         offset + range.startColumn(row),
         offset + range.endColumn(row),

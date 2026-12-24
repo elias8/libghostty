@@ -22,6 +22,15 @@ void main() {
         terminal.dispose();
       });
 
+      test('storage and images expire when the terminal changes', () {
+        terminal.write(_transmitRedPixel());
+        final storage = KittyGraphics.of(terminal)!;
+        final image = storage.image(42)!;
+        terminal.reset();
+        expect(() => storage.generation, throwsStateError);
+        expect(() => image.width, throwsStateError);
+      });
+
       test('returns a handle when enabled at build time', () {
         expect(KittyGraphics.of(terminal), isNotNull);
       });

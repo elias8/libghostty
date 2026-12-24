@@ -15,6 +15,7 @@ import '../input/text_input_session.dart' show TextInputGeometryChanged;
 import '../links/link_interaction.dart';
 import '../view/terminal_scroll_controller.dart';
 import 'atlas_pool.dart';
+import 'frame_builder.dart' show SearchSnapshot;
 import 'terminal_surface.dart';
 
 /// Renders a terminal screen with cell backgrounds, styled text, cursors,
@@ -52,11 +53,8 @@ final class const TerminalRenderer({
   required final Listenable frameChanges,
   final ValueChanged<RenderSurfaceCallbacks?>? onRenderSurfaceCallbacksChanged,
 
-  /// Search matches intersecting the viewport.
-  final List<Selection> searchMatches = const [],
-
-  /// Search match selected by navigation, if any.
-  final Selection? selectedSearchMatch,
+  /// Search highlights resolved before layout can resize the terminal.
+  final SearchSnapshot search = .empty,
 
   /// Visual style applied to the terminal.
   ///
@@ -135,8 +133,7 @@ final class const TerminalRenderer({
       terminal: terminal,
       frameChanges: frameChanges,
       onRenderSurfaceCallbacksChanged: onRenderSurfaceCallbacksChanged,
-      searchMatches: searchMatches,
-      selectedSearchMatch: selectedSearchMatch,
+      search: search,
       atlasPool: atlasPool,
       devicePixelRatio: devicePixelRatio,
       onGeometryChanged: onGeometryChanged,
@@ -178,8 +175,7 @@ final class const TerminalRenderer({
       ..terminal = terminal
       ..frameChanges = frameChanges
       ..onRenderSurfaceCallbacksChanged = onRenderSurfaceCallbacksChanged
-      ..searchMatches = searchMatches
-      ..selectedSearchMatch = selectedSearchMatch
+      ..search = search
       ..theme = theme
       ..atlasPool = atlasPool
       ..offset = offset
@@ -220,8 +216,7 @@ final class TerminalRenderBox({
   required var Terminal _terminal,
   required var Listenable _frameChanges,
   var ValueChanged<RenderSurfaceCallbacks?>? _onRenderSurfaceCallbacksChanged,
-  List<Selection> searchMatches = const [],
-  Selection? selectedSearchMatch,
+  SearchSnapshot search = .empty,
   required TerminalTheme theme,
   required CellMetrics metrics,
   var EdgeInsets _surfacePadding = EdgeInsets.zero,
@@ -259,8 +254,7 @@ final class TerminalRenderBox({
       theme: theme,
       metrics: metrics,
       devicePixelRatio: devicePixelRatio,
-      searchMatches: searchMatches,
-      selectedSearchMatch: selectedSearchMatch,
+      search: search,
       preeditText: preeditText,
       focused: focused,
       blinkVisible: blinkVisible,
@@ -390,12 +384,8 @@ final class TerminalRenderBox({
     markNeedsLayout();
   }
 
-  set searchMatches(List<Selection> value) {
-    if (_surface.updateSearchMatches(value)) markNeedsPaint();
-  }
-
-  set selectedSearchMatch(Selection? value) {
-    if (_surface.updateSelectedSearchMatch(value)) markNeedsPaint();
+  set search(SearchSnapshot value) {
+    if (_surface.updateSearch(value)) markNeedsPaint();
   }
 
   set surfacePadding(EdgeInsets value) {

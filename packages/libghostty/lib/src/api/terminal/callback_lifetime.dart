@@ -1,12 +1,12 @@
 part of 'terminal.dart';
 
 VoidCallback _weakBell(WeakReference<_TerminalCallbacks> reference) =>
-    () => reference.target?._bell?.call();
+    () => reference.enter()?._bell?.call();
 
 ClipboardReadCallback _weakClipboardRead(
   WeakReference<_TerminalCallbacks> reference,
 ) => (request) {
-  final callback = reference.target?._clipboardRead;
+  final callback = reference.enter()?._clipboardRead;
   return callback == null
       ? const ClipboardReadReply(result: .denied)
       : callback(request);
@@ -15,85 +15,85 @@ ClipboardReadCallback _weakClipboardRead(
 ClipboardWriteCallback _weakClipboardWrite(
   WeakReference<_TerminalCallbacks> reference,
 ) => (request) {
-  final callback = reference.target?._clipboardWrite;
+  final callback = reference.enter()?._clipboardWrite;
   return callback == null ? ClipboardWriteResult.denied : callback(request);
 };
 
 ValueGetter<ColorScheme?> _weakColorScheme(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    () => reference.target?._colorScheme?.call();
+    () => reference.enter()?._colorScheme?.call();
 
 DesktopNotificationCallback _weakDesktopNotification(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
     (notification) =>
-        reference.target?._desktopNotification?.call(notification);
+        reference.enter()?._desktopNotification?.call(notification);
 
 ValueGetter<DeviceAttributesResponse?> _weakDeviceAttributes(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    () => reference.target?._deviceAttributes?.call();
+    () => reference.enter()?._deviceAttributes?.call();
 
 ValueGetter<Uint8List> _weakEnquiry(
   WeakReference<_TerminalCallbacks> reference,
 ) => () {
-  final callback = reference.target?._enquiry;
+  final callback = reference.enter()?._enquiry;
   return callback == null ? Uint8List(0) : callback();
 };
 
 TerminalProgramStatusCallback _weakProgramStatus(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (status) => reference.target?._programStatus?.call(status);
+    (status) => reference.enter()?._programStatus?.call(status);
 
 TerminalProgressCallback _weakProgressReport(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (progress) => reference.target?._progressReport?.call(progress);
+    (progress) => reference.enter()?._progressReport?.call(progress);
 
 VoidCallback _weakPwdChanged(WeakReference<_TerminalCallbacks> reference) =>
-    () => reference.target?._pwdChanged?.call();
+    () => reference.enter()?._pwdChanged?.call();
 
 ValueSetter<bool> _weakRenderHold(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (hold) => reference.target?._renderHold?.call(hold);
+    (hold) => reference.enter()?._renderHold?.call(hold);
 
 VoidCallback _weakReset(WeakReference<_TerminalCallbacks> reference) =>
-    () => reference.target?._reset?.call();
+    () => reference.enter()?._reset?.call();
 
 TerminalSemanticPromptCallback _weakSemanticPrompt(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (prompt) => reference.target?._semanticPrompt?.call(prompt);
+    (prompt) => reference.enter()?._semanticPrompt?.call(prompt);
 
 ValueGetter<TerminalSizeInfo?> _weakSize(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    () => reference.target?._size?.call();
+    () => reference.enter()?._size?.call();
 
 VoidCallback _weakTitleChanged(WeakReference<_TerminalCallbacks> reference) =>
-    () => reference.target?._titleChanged?.call();
+    () => reference.enter()?._titleChanged?.call();
 
 TerminalUnknownSequenceCallback _weakUnknownSequence(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (sequence) => reference.target?._unknownSequence?.call(sequence);
+    (sequence) => reference.enter()?._unknownSequence?.call(sequence);
 
 ValueSetter<Uint8List> _weakWritePty(
   WeakReference<_TerminalCallbacks> reference,
 ) =>
-    (bytes) => reference.target?._writePty?.call(bytes);
+    (bytes) => reference.enter()?._writePty?.call(bytes);
 
 ValueGetter<String> _weakXtversion(
   WeakReference<_TerminalCallbacks> reference,
 ) => () {
-  final callback = reference.target?._xtversion;
+  final callback = reference.enter()?._xtversion;
   return callback == null ? '' : callback();
 };
 
-final class _TerminalCallbacks() {
+final class _TerminalCallbacks(final Terminal _owner) {
   VoidCallback? _bell;
   ClipboardReadCallback? _clipboardRead;
   ClipboardWriteCallback? _clipboardWrite;
@@ -155,178 +155,13 @@ final class _TerminalCallbacks() {
     _writePty = null;
     _xtversion = null;
   }
+}
 
-  void setBell(LibGhosttyHandle handle, VoidCallback? callback) {
-    bindings.terminal.terminalSetOnBell(
-      handle,
-      callback == null ? null : _bellTrampoline,
-    );
-    _bell = callback;
-  }
-
-  void setClipboardRead(
-    LibGhosttyHandle handle,
-    ClipboardReadCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnClipboardRead(
-      handle,
-      callback == null ? null : _clipboardReadTrampoline,
-    );
-    _clipboardRead = callback;
-  }
-
-  void setClipboardWrite(
-    LibGhosttyHandle handle,
-    ClipboardWriteCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnClipboardWrite(
-      handle,
-      callback == null ? null : _clipboardWriteTrampoline,
-    );
-    _clipboardWrite = callback;
-  }
-
-  void setColorScheme(
-    LibGhosttyHandle handle,
-    ValueGetter<ColorScheme?>? callback,
-  ) {
-    bindings.terminal.terminalSetOnColorScheme(
-      handle,
-      callback == null ? null : _colorSchemeTrampoline,
-    );
-    _colorScheme = callback;
-  }
-
-  void setDesktopNotification(
-    LibGhosttyHandle handle,
-    DesktopNotificationCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnDesktopNotification(
-      handle,
-      callback == null ? null : _desktopNotificationTrampoline,
-    );
-    _desktopNotification = callback;
-  }
-
-  void setDeviceAttributes(
-    LibGhosttyHandle handle,
-    ValueGetter<DeviceAttributesResponse?>? callback,
-  ) {
-    bindings.terminal.terminalSetOnDeviceAttributes(
-      handle,
-      callback == null ? null : _deviceAttributesTrampoline,
-    );
-    _deviceAttributes = callback;
-  }
-
-  void setEnquiry(LibGhosttyHandle handle, ValueGetter<Uint8List>? callback) {
-    bindings.terminal.terminalSetOnEnquiry(
-      handle,
-      callback == null ? null : _enquiryTrampoline,
-    );
-    _enquiry = callback;
-  }
-
-  void setProgramStatus(
-    LibGhosttyHandle handle,
-    TerminalProgramStatusCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnProgramStatus(
-      handle,
-      callback == null ? null : _programStatusTrampoline,
-    );
-    _programStatus = callback;
-  }
-
-  void setProgressReport(
-    LibGhosttyHandle handle,
-    TerminalProgressCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnProgressReport(
-      handle,
-      callback == null ? null : _progressReportTrampoline,
-    );
-    _progressReport = callback;
-  }
-
-  void setPwdChanged(LibGhosttyHandle handle, VoidCallback? callback) {
-    bindings.terminal.terminalSetOnPwdChanged(
-      handle,
-      callback == null ? null : _pwdChangedTrampoline,
-    );
-    _pwdChanged = callback;
-  }
-
-  void setRenderHold(LibGhosttyHandle handle, ValueSetter<bool>? callback) {
-    bindings.terminal.terminalSetOnRenderHold(
-      handle,
-      callback == null ? null : _renderHoldTrampoline,
-    );
-    _renderHold = callback;
-  }
-
-  void setReset(LibGhosttyHandle handle, VoidCallback? callback) {
-    bindings.terminal.terminalSetOnReset(
-      handle,
-      callback == null ? null : _resetTrampoline,
-    );
-    _reset = callback;
-  }
-
-  void setSemanticPrompt(
-    LibGhosttyHandle handle,
-    TerminalSemanticPromptCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnSemanticPrompt(
-      handle,
-      callback == null ? null : _semanticPromptTrampoline,
-    );
-    _semanticPrompt = callback;
-  }
-
-  void setSize(
-    LibGhosttyHandle handle,
-    ValueGetter<TerminalSizeInfo?>? callback,
-  ) {
-    bindings.terminal.terminalSetOnSize(
-      handle,
-      callback == null ? null : _sizeTrampoline,
-    );
-    _size = callback;
-  }
-
-  void setTitleChanged(LibGhosttyHandle handle, VoidCallback? callback) {
-    bindings.terminal.terminalSetOnTitleChanged(
-      handle,
-      callback == null ? null : _titleChangedTrampoline,
-    );
-    _titleChanged = callback;
-  }
-
-  void setUnknownSequence(
-    LibGhosttyHandle handle,
-    TerminalUnknownSequenceCallback? callback,
-  ) {
-    bindings.terminal.terminalSetOnUnknownSequence(
-      handle,
-      callback == null ? null : _unknownSequenceTrampoline,
-    );
-    _unknownSequence = callback;
-  }
-
-  void setWritePty(LibGhosttyHandle handle, ValueSetter<Uint8List>? callback) {
-    bindings.terminal.terminalSetOnWritePty(
-      handle,
-      callback == null ? null : _writePtyTrampoline,
-    );
-    _writePty = callback;
-  }
-
-  void setXtversion(LibGhosttyHandle handle, ValueGetter<String>? callback) {
-    bindings.terminal.terminalSetOnXtversion(
-      handle,
-      callback == null ? null : _xtversionTrampoline,
-    );
-    _xtversion = callback;
+// Ghostty can prune the grid between two callbacks in a single write.
+extension on WeakReference<_TerminalCallbacks> {
+  _TerminalCallbacks? enter() {
+    final callbacks = target;
+    if (callbacks != null) callbacks._owner._generation++;
+    return callbacks;
   }
 }

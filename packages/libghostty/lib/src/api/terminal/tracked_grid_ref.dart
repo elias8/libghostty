@@ -1,40 +1,38 @@
 part of 'terminal.dart';
 
-/// A tracked reference to a specific cell position in the terminal grid.
+/// Follows a cell as the terminal scrolls, prunes history, or wraps text
+/// after a resize.
 ///
-/// Created via [TrackedGridRef.at]. Unlike [GridRef], a tracked grid reference
-/// follows its cell as the terminal page list changes due to scrolling,
-/// pruning, resize/reflow, and similar mutations. Call [snapshot] immediately
-/// before reading cell data, and call [dispose] when done.
+/// Call [snapshot] just before reading the cell. If the cell is discarded
+/// or the terminal is disposed, [hasValue] becomes false and [snapshot]
+/// and [positionIn] return null.
 ///
-/// If the tracked cell is discarded by reset, screen replacement, or terminal
-/// disposal, [hasValue] becomes false and [snapshot] / [positionIn] return null.
-/// Calling [dispose] more than once is safe; every other member throws
-/// [StateError] after disposal.
-///
-/// Not intended for render loops. Use [RenderState] with [RowIterator] and
-/// [CellIterator] for performance-critical rendering.
+/// Call [dispose] when finished. Repeated calls are safe. Other operations
+/// throw [StateError] after disposal.
 ///
 /// ```dart
 /// final tracked = TrackedGridRef.at(
 ///   terminal,
 ///   const Position(row: 0, col: 0),
 /// );
-/// final ref = tracked.snapshot();
-/// print(ref?.content);
-/// tracked.dispose();
+/// try {
+///   terminal.write(moreOutput);
+///   print(tracked.snapshot()?.content);
+/// } finally {
+///   tracked.dispose();
+/// }
 /// ```
-final class TrackedGridRef._(
+final class TrackedGridRef.at(
   Terminal terminal,
   Position position, {
   PointTag pointTag = .active,
 }) {
   static final _finalizer = Finalizer(bindings.render.trackedGridRefFree);
 
-  final LibGhosttyHandle _handle = bindings.render.terminalGridRefTrack(
+  final _handle = bindings.render.terminalGridRefTrack(
     terminal._requireHandle(),
     pointTag,
-    position,
+    _checkedPosition(position),
   );
   Terminal? _terminal = terminal;
 
@@ -42,17 +40,11 @@ final class TrackedGridRef._(
   /// space identified by [pointTag].
   ///
   /// Throws [InvalidValueException] if the coordinates are out of range.
-  factory at(
-    Terminal terminal,
-    Position position, {
-    PointTag pointTag = .active,
-  }) => TrackedGridRef._(terminal, position, pointTag: pointTag);
-
   this {
     _finalizer.attach(this, _handle, detach: this);
   }
 
-  /// Whether this reference currently resolves to a meaningful grid position.
+  /// Whether the tracked cell still exists.
   bool get hasValue {
     return bindings.render.trackedGridRefHasValue(_requireHandle());
   }
@@ -86,14 +78,14 @@ final class TrackedGridRef._(
       _requireHandle(),
       _terminal!._requireHandle(),
       pointTag,
-      position,
+      _checkedPosition(position),
     );
   }
 
   /// Creates a short-lived [GridRef] snapshot for reading cell data.
   ///
-  /// The returned [GridRef] follows normal grid-reference lifetime rules.
-  /// Returns null if this tracked reference no longer has a meaningful value.
+  /// Read the result before changing the terminal again. Returns null if
+  /// the cell was discarded or the terminal was disposed.
   GridRef? snapshot() {
     final ref = bindings.render.trackedGridRefSnapshot(_requireHandle());
     return ref == null ? null : GridRef._fromValue(_terminal!, ref);

@@ -1,14 +1,23 @@
 part of 'terminal.dart';
 
-/// A resolved reference to a specific cell position in the terminal grid.
+Position _checkedPosition(Position position) {
+  if (position.col < 0 ||
+      position.col > 0xffff ||
+      position.row < 0 ||
+      position.row > 0xffffffff) {
+    throw const InvalidValueException();
+  }
+  return position;
+}
+
+/// A reference to one terminal cell.
 ///
-/// Created via [GridRef.at]. A grid reference is only valid until the next
-/// mutating operation on the terminal instance, including seemingly unrelated
-/// operations. Read or copy the needed information before mutating the
-/// terminal, then create a new reference afterward.
+/// Read the cell before changing the [Terminal]. Even an operation that
+/// leaves the screen unchanged, such as [Terminal.compress], can invalidate
+/// the reference. Reading a stale reference throws [StateError]. Use
+/// [TrackedGridRef] to follow a position across changes.
 ///
-/// Not intended for render loops. Use [RenderState] with [RowIterator] and
-/// [CellIterator] for performance-critical rendering.
+/// For a whole frame, use [RenderState], [RowIterator], and [CellIterator].
 ///
 /// ```dart
 /// final ref = GridRef.at(terminal, const Position(row: 0, col: 0));
@@ -17,56 +26,45 @@ part of 'terminal.dart';
 /// ```
 @immutable
 final class GridRef {
-  final RawGridRef _value;
   final Terminal _terminal;
+  final RawGridRef _raw;
+  final int _generation;
 
   /// Resolves the grid cell at [position] in the coordinate space
   /// identified by [pointTag].
   ///
-  /// [PointTag.active] and [PointTag.viewport] are fast lookups;
-  /// [PointTag.screen] and [PointTag.history] may be expensive for large
-  /// scrollback buffers because they traverse the full scrollback page
-  /// list.
+  /// [PointTag.active] and [PointTag.viewport] give direct access to cells.
+  /// Looking up a [PointTag.screen] or [PointTag.history] position can
+  /// require walking the entire scrollback.
   ///
   /// Throws [InvalidValueException] if the coordinates are out of range.
-  factory at(
-    Terminal terminal,
-    Position position, {
-    PointTag pointTag = .active,
-  }) => GridRef._(terminal, position, pointTag: pointTag);
-
-  new _(Terminal terminal, Position position, {PointTag pointTag = .active})
+  new at(Terminal terminal, Position position, {PointTag pointTag = .active})
     : _terminal = terminal,
-      _value = bindings.render.terminalGridRef(
+      _generation = terminal._generation,
+      _raw = bindings.render.terminalGridRef(
         terminal._requireHandle(),
         pointTag,
-        position,
+        _checkedPosition(position),
       );
 
-  const new _fromValue(this._terminal, this._value);
+  new _fromValue(this._terminal, this._raw)
+    : _generation = _terminal._generation;
 
   /// The cell's full grapheme cluster as a string, or empty if the cell
   /// has no text.
-  String get content {
-    final codepoints = graphemes;
-    return codepoints.isEmpty ? '' : String.fromCharCodes(codepoints);
-  }
+  String get content => String.fromCharCodes(graphemes);
 
-  /// The cell's grapheme cluster as a list of Unicode codepoints. The
-  /// primary codepoint is first, followed by any combining codepoints.
-  /// Empty if the cell has no text.
-  List<int> get graphemes {
-    _terminal._requireHandle();
-    return bindings.render.gridRefGraphemes(_value);
-  }
+  /// The Unicode code points that make up the cell's text, in order.
+  ///
+  /// Returns an empty list if the cell has no text.
+  List<int> get graphemes => bindings.render.gridRefGraphemes(_value);
 
   @override
-  int get hashCode => Object.hash(GridRef, _terminal, _value);
+  int get hashCode => Object.hash(GridRef, _terminal, _raw, _generation);
 
   /// The hyperlink URI at this position, or null if the cell has no
   /// hyperlink.
   String? get hyperlinkUri {
-    _terminal._requireHandle();
     final uri = bindings.render.gridRefHyperlinkUri(_value);
     return uri?.isEmpty ?? true ? null : uri;
   }
@@ -75,47 +73,43 @@ final class GridRef {
   bool get isWide => wide == CellWide.wide;
 
   /// Whether this row is soft-wrapped to the next row.
-  bool get rowWrap => bindings.render.rowGetWrap(_row);
+  bool get rowWrap =>
+      bindings.render.rowGetWrap(bindings.render.gridRefRow(_value));
 
   /// The [Style] of the cell at this position.
-  Style get style {
-    _terminal._requireHandle();
-    return bindings.render.gridRefStyle(_value);
-  }
+  Style get style => bindings.render.gridRefStyle(_value);
 
-  /// The cell's width: [CellWide.narrow], [CellWide.wide], or
-  /// [CellWide.spacerTail].
-  CellWide get wide => bindings.render.cellGetWide(_cell);
+  /// Whether this cell contains a narrow character, a wide one, or a spacer.
+  ///
+  /// [CellWide.spacerTail] follows a wide character. [CellWide.spacerHead]
+  /// fills the last column when a wide character wraps to the next row.
+  CellWide get wide =>
+      bindings.render.cellGetWide(bindings.render.gridRefCell(_value));
 
-  RawCell get _cell {
-    _terminal._requireHandle();
-    return bindings.render.gridRefCell(_value);
-  }
-
-  RawRow get _row {
-    _terminal._requireHandle();
-    return bindings.render.gridRefRow(_value);
+  RawGridRef get _value {
+    _terminal._checkGeneration(_generation);
+    return _raw;
   }
 
   @override
   bool operator ==(Object other) =>
       other is GridRef &&
       identical(other._terminal, _terminal) &&
-      other._value == _value;
+      other._generation == _generation &&
+      other._raw == _raw;
 
   /// Converts this grid reference to coordinates in the given coordinate
   /// space. Returns null if the reference falls outside the requested
   /// system (e.g. a scrollback row cannot be expressed in active
   /// coordinates).
   Position? positionIn(PointTag pointTag) {
-    final position = bindings.render.terminalPointFromGridRef(
-      _terminal._requireHandle(),
+    return bindings.render.terminalPointFromGridRef(
+      _terminal._handle,
       _value,
       pointTag,
     );
-    return position;
   }
 
   @override
-  String toString() => 'GridRef(${_value.x},${_value.y})';
+  String toString() => 'GridRef(${_raw.x},${_raw.y})';
 }

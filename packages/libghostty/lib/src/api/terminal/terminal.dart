@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:listen/listen.dart' show ChangeNotifier;
@@ -32,74 +33,71 @@ part 'selection_gesture.dart';
 part 'snapshot.dart';
 part 'tracked_grid_ref.dart';
 
-/// Complete terminal emulator managing screen state, scrollback, cursor,
-/// styles, modes, and VT stream processing.
+/// A terminal's screen, scrollback, cursor, and input modes.
 ///
-/// By default, VT sequence processing via [write] only handles sequences that
-/// directly affect terminal state. Sequences with side effects (bell, title
-/// changes, device queries) are silently ignored unless the corresponding
-/// callback is registered. See the "Effects" section below.
-///
-/// ## Companion types
-///
-/// [Terminal] is the VT state machine and effect dispatcher. Rendering,
-/// coordinate queries, encoding, and formatting are handled by independent,
-/// disposable companion types that take a [Terminal] when they need one:
-///
-/// - [RenderState] with [RowIterator] / [CellIterator] for rendering
-/// - [GridRef.at] for one-off cell lookups
-/// - [TrackedGridRef.at] for grid references that survive terminal mutations
-/// - [KittyGraphics.of] for Kitty graphics storage access
-/// - [Formatter] for extracting terminal content
-/// - [Search] for incremental content searches
-/// - [SnapshotDecoder] for restoring state encoded by [encodeSnapshot]
-/// - [KeyEncoder] / [MouseEncoder] for encoding input events
-///
-/// ## Effects
-///
-/// Effects are callbacks invoked synchronously by terminal operations. Most
-/// respond to VT sequences during [write] or [writeUntilGround], while
-/// [onWritePty] can also fire during a callback-emitting [resize]. Register
-/// them by assigning the callback setters ([onWritePty], [onBell],
-/// [onTitleChanged], etc.). Set to null to disable.
-///
-/// Callbacks run synchronously. An effect invoked while [write] or
-/// [writeUntilGround] is processing VT input must not call either method for
-/// the same terminal. The [onWritePty] callback emitted by an in-band [resize]
-/// report may call [write]. Callbacks should avoid blocking or expensive
-/// operations since they block further I/O processing. Callback exceptions do
-/// not interrupt terminal processing. After the initiating operation finishes,
-/// the first exception is rethrown with its original stack trace.
-///
-/// Title query responses are disabled by default. Enable them with
-/// [setTitleReports] in addition to registering [onWritePty].
-///
-/// ## Color Theme
-///
-/// The terminal maintains two color layers for foreground, background, cursor,
-/// and the 256-color palette: **defaults** set by the embedder and
-/// **overrides** set by programs running in the terminal via OSC sequences (OSC
-/// 10/11/12 for foreground/background/cursor, OSC 4 for palette entries).
-///
-/// The effective color getters ([foreground], [background], [cursorColor],
-/// [palette]) return the OSC override if one is active, otherwise the default.
-/// The default-only getters ([foregroundDefault], [backgroundDefault],
-/// [cursorColorDefault], [paletteDefault]) ignore OSC overrides.
-///
-/// Calling [dispose] more than once is safe. Every other member throws a
-/// [StateError] after disposal.
+/// Pass the running program's output to [write]. To answer queries from the
+/// program, forward bytes from [onWritePty] to its pseudoterminal (PTY).
+/// Use [KeyEncoder] and [MouseEncoder] to send user input to the same PTY.
 ///
 /// ```dart
 /// final terminal = Terminal(cols: 80, rows: 24);
-///
-/// terminal.onWritePty = (data) => pty.write(data);
-/// terminal.onBell = () => playSound();
-///
-/// terminal.write(vtData);
-/// terminal.resize(cols: 120, rows: 40, cellWidthPx: 8, cellHeightPx: 16);
-///
-/// terminal.dispose();
+/// try {
+///   terminal.onWritePty = pty.write;
+///   await for (final bytes in pty.output) {
+///     terminal.write(bytes);
+///   }
+/// } finally {
+///   terminal.dispose();
+/// }
 /// ```
+///
+/// Use [RenderState] to draw the viewport, [GridRef.at] to inspect a cell,
+/// [Formatter] to extract text, and [Search] to find matches in scrollback.
+/// Call [dispose] when you finish using the terminal.
+///
+/// ## Reading cells and images
+///
+/// Read a [GridRef], [Selection], [KittyGraphics], or [KittyImage] before
+/// changing the terminal. Writes, resets, resizes, changes to modes or
+/// storage limits, [compress], and incremental [SnapshotDecoder.next] calls
+/// can invalidate these references. This includes references obtained in a
+/// callback while the terminal is processing output.
+///
+/// Look up the data again after the operation finishes. Use [TrackedGridRef]
+/// to follow a position as the screen scrolls or text wraps.
+///
+/// ## Observing changes
+///
+/// Register a listener with [addListener] to refresh a view. Writes, resizes,
+/// resets, selection changes, and explicit scrolling notify listeners
+/// synchronously. Changes to appearance settings such as palette entries
+/// share one notification in a microtask.
+///
+/// ## Responding to the program
+///
+/// Assign callbacks such as [onBell] or [onTitleChanged] to handle requests
+/// from the program. Set a callback to null to stop handling that request.
+/// Title queries require both [setTitleReports] and [onWritePty].
+///
+/// Callbacks run synchronously. If a callback tries to write to or dispose
+/// this terminal during [write] or [writeUntilGround], it gets a [StateError].
+/// When [resize] sends a size report, [onWritePty] may call [write].
+/// If callbacks throw, processing finishes before the first error is
+/// rethrown with its original stack trace.
+///
+/// Byte and line limits for scrollback, clipboard writes, continuation,
+/// unknown sequences and APC buffers must fit the platform size type.
+/// On 32-bit targets, including WebAssembly, the maximum is 4294967295.
+/// Scrollback reserves that value for unlimited storage, expressed as null.
+/// Out-of-range values throw [RangeError].
+///
+/// ## Colors
+///
+/// Assign [foreground], [background], [cursorColor], and [palette] to set
+/// defaults. Reading these properties includes any overrides the program
+/// has made with escape sequences. To read the defaults alone, use
+/// [foregroundDefault], [backgroundDefault], [cursorColorDefault], and
+/// [paletteDefault].
 final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     with ChangeNotifier
     implements NativeFinalizable {
@@ -107,12 +105,22 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   _TerminalCallbacks? _callbackOwner;
 
-  _TerminalCallbacks get _callbacks => _callbackOwner ??= _TerminalCallbacks();
   var _disposed = false;
+  var _activeCalls = 0;
+  var _writing = false;
+  var _writingContinuation = false;
+  var _generation = 0;
+  var _appearanceNotificationPending = false;
+
+  var _contentRevision = 0;
+
+  this {
+    _finalizer.attach(this, _handle, detach: this);
+  }
 
   /// Creates a terminal with the given grid dimensions.
   ///
-  /// Both [cols] and [rows] must be greater than zero.
+  /// Throws [RangeError] unless [cols] and [rows] are between 1 and 65535.
   ///
   /// Throws [OutOfMemoryException] if the native allocation fails.
   ///
@@ -120,11 +128,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// final terminal = Terminal(cols: 80, rows: 24);
   /// ```
   new({required int cols, required int rows})
-    : this._fromHandle(bindings.terminal.terminalNew(cols, rows));
-
-  this {
-    _finalizer.attach(this, _handle, detach: this);
-  }
+    : this._fromHandle(
+        bindings.terminal.terminalNew(
+          RangeError.checkValueInInterval(cols, 1, 0xffff, 'cols'),
+          RangeError.checkValueInInterval(rows, 1, 0xffff, 'rows'),
+        ),
+      );
 
   /// The active screen buffer (primary or alternate).
   ///
@@ -148,6 +157,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// still override it via OSC 11.
   set background(RgbColor? color) {
     bindings.terminal.terminalSetColorBackground(_requireHandle(), color);
+    _scheduleAppearanceNotification();
   }
 
   /// Default background color, ignoring any OSC override.
@@ -169,6 +179,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   set clipboardWriteMaxBytes(int? value) {
+    _checkLimit(value);
     bindings.terminal.terminalSetClipboardWriteMaxBytes(
       _requireHandle(),
       value,
@@ -221,7 +232,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// make the current continuation unavailable. Enabling tracking after
   /// unfinished input has already been written does not recover it.
   set continuationMaxBytes(int value) {
-    RangeError.checkNotNegative(value, 'value');
+    _checkLimit(value);
     bindings.terminal.terminalSetContinuationMaxBytes(_requireHandle(), value);
   }
 
@@ -237,6 +248,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Programs running in the terminal can override this via OSC 12.
   set cursorColor(RgbColor? color) {
     bindings.terminal.terminalSetColorCursor(_requireHandle(), color);
+    _scheduleAppearanceNotification();
   }
 
   /// Default cursor color, ignoring any OSC override.
@@ -275,11 +287,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       _requireHandle(),
       blinking: value,
     );
+    _scheduleAppearanceNotification();
   }
 
   /// Sets the cursor shape restored by DECSCUSR reset (CSI 0 q).
   set defaultCursorShape(CursorStyle? value) {
     bindings.terminal.terminalSetDefaultCursorShape(_requireHandle(), value);
+    _scheduleAppearanceNotification();
   }
 
   /// Effective foreground color (OSC override if active, otherwise default).
@@ -295,6 +309,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Programs running in the terminal can override this via OSC 10.
   set foreground(RgbColor? color) {
     bindings.terminal.terminalSetColorForeground(_requireHandle(), color);
+    _scheduleAppearanceNotification();
   }
 
   /// Default foreground color, ignoring any OSC override.
@@ -361,14 +376,6 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   bool get isMouseTracking =>
       bindings.terminal.terminalGetMouseTracking(_requireHandle());
 
-  /// The application's XTSHIFTESCAPE preference for Shift-click reporting.
-  ///
-  /// True requests reporting and false requests local selection. Null means
-  /// the application has not set a preference or the loaded core predates it.
-  /// The host decides whether to honor this preference.
-  bool? get mouseShiftCapture =>
-      bindings.terminal.terminalGetMouseShiftCapture(_requireHandle());
-
   /// Whether the viewport is at the active terminal area instead of scrollback.
   bool get isViewportActive {
     return bindings.terminal.terminalGetViewportActive(_requireHandle());
@@ -381,23 +388,35 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   bool get isVtGround =>
       bindings.terminal.terminalGetVtGround(_requireHandle());
 
-  /// Kitty image storage limit in bytes for the active screen.
+  /// The active screen's Kitty image storage limit in bytes.
   ///
-  /// Zero means the Kitty graphics protocol is disabled. Returns null when
-  /// Kitty graphics support is not compiled into the library.
+  /// Set this to zero to disable Kitty graphics or null to restore the
+  /// default limit. If the new limit evicts images from the active screen,
+  /// listeners are notified in a microtask.
+  ///
+  /// Returns null if the library was built without Kitty graphics support.
   int? get kittyImageStorageLimit {
     return bindings.terminal.terminalGetKittyImageStorageLimit(
       _requireHandle(),
     );
   }
 
-  /// Sets the Kitty image storage limit in bytes. Zero or null disables
-  /// the Kitty graphics protocol entirely.
   set kittyImageStorageLimit(int? value) {
+    _checkLimit(value);
+    _generation++;
+    final previous = kittyImageStorageLimit;
+    final generation = previous != null && (value == null || value < previous)
+        ? KittyGraphics.of(this)?.generation
+        : null;
     bindings.terminal.terminalSetKittyImageStorageLimit(
       _requireHandle(),
       value,
     );
+    if (generation != null &&
+        generation != 0 &&
+        generation != KittyGraphics.of(this)?.generation) {
+      _scheduleAppearanceNotification();
+    }
   }
 
   /// Current Kitty keyboard protocol flags.
@@ -435,6 +454,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   MouseShape get mouseShape =>
       bindings.terminal.terminalGetMouseShape(_requireHandle());
 
+  /// The application's XTSHIFTESCAPE preference for Shift-click reporting.
+  ///
+  /// True requests reporting and false requests local selection. Null means
+  /// the application has not set a preference or the loaded core predates it.
+  /// The host decides whether to honor this preference.
+  bool? get mouseShiftCapture =>
+      bindings.terminal.terminalGetMouseShiftCapture(_requireHandle());
+
   /// Active mouse tracking mode derived from the current terminal modes.
   ///
   /// Returns [MouseTrackingMode.none] if no mouse tracking mode is enabled.
@@ -453,28 +480,36 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write]. Set to null to ignore bell events.
   set onBell(VoidCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setBell(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnBell(
+      handle,
+      value == null ? null : callbacks._bellTrampoline,
+    );
+    callbacks._bell = value;
   }
 
   /// Registers a callback for clipboard reads requested by terminal content.
   ///
-  /// The callback runs synchronously while [write]. Return a
-  /// [ClipboardReadReply] containing the permitted representations. Set to
-  /// null to refuse reads. Requests originate in untrusted terminal content,
-  /// so applications should apply an explicit permission policy. A reply is
-  /// required before the callback returns.
+  /// The callback runs synchronously during [write]. Check whether the
+  /// running program has permission to read the clipboard before returning
+  /// a [ClipboardReadReply]. Include only the formats it may read. Set the
+  /// callback to null to refuse all reads.
   set onClipboardRead(ClipboardReadCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setClipboardRead(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnClipboardRead(
+      handle,
+      value == null ? null : callbacks._clipboardReadTrampoline,
+    );
+    callbacks._clipboardRead = value;
   }
 
   /// Registers a callback for clipboard writes requested by terminal content.
   ///
-  /// OSC 52, iTerm2 OSC 1337 Copy, and Kitty OSC 5522 requests are decoded
-  /// into protocol-neutral, binary-safe [ClipboardWrite] values. The result
-  /// answers protocols with write acknowledgements and is ignored by
-  /// protocols without them. Fires synchronously during [write]. Set to null
-  /// to deny and ignore clipboard writes.
+  /// The callback receives a [ClipboardWrite] during [write] for OSC 52,
+  /// iTerm2 OSC 1337 Copy, and Kitty OSC 5522 requests. Ghostty sends the
+  /// result to the program if the protocol supports acknowledgements.
+  /// Set the callback to null to deny all writes.
   ///
   /// ```dart
   /// terminal.onClipboardWrite = (request) {
@@ -485,7 +520,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```
   set onClipboardWrite(ClipboardWriteCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setClipboardWrite(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnClipboardWrite(
+      handle,
+      value == null ? null : callbacks._clipboardWriteTrampoline,
+    );
+    callbacks._clipboardWrite = value;
   }
 
   /// Registers a callback for color scheme queries (CSI ? 996 n).
@@ -494,7 +534,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write].
   set onColorScheme(ValueGetter<ColorScheme?>? value) {
     final handle = _requireHandle();
-    _callbacks.setColorScheme(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnColorScheme(
+      handle,
+      value == null ? null : callbacks._colorSchemeTrampoline,
+    );
+    callbacks._colorScheme = value;
   }
 
   /// Registers a callback for OSC 9 and OSC 777 desktop notifications.
@@ -504,7 +549,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ignore notifications.
   set onDesktopNotification(DesktopNotificationCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setDesktopNotification(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnDesktopNotification(
+      handle,
+      value == null ? null : callbacks._desktopNotificationTrampoline,
+    );
+    callbacks._desktopNotification = value;
   }
 
   /// Registers a callback for device attributes queries (CSI c / > c / = c).
@@ -513,7 +563,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write].
   set onDeviceAttributes(ValueGetter<DeviceAttributesResponse?>? value) {
     final handle = _requireHandle();
-    _callbacks.setDeviceAttributes(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnDeviceAttributes(
+      handle,
+      value == null ? null : callbacks._deviceAttributesTrampoline,
+    );
+    callbacks._deviceAttributes = value;
   }
 
   /// Registers a callback for ENQ character (0x05).
@@ -522,7 +577,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// to send no response. Fires synchronously during [write].
   set onEnquiry(ValueGetter<Uint8List>? value) {
     final handle = _requireHandle();
-    _callbacks.setEnquiry(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnEnquiry(
+      handle,
+      value == null ? null : callbacks._enquiryTrampoline,
+    );
+    callbacks._enquiry = value;
   }
 
   /// Registers a callback for validated OSC 7501 program status reports.
@@ -531,7 +591,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// callback returns. Set to null to ignore reports.
   set onProgramStatus(TerminalProgramStatusCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setProgramStatus(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnProgramStatus(
+      handle,
+      value == null ? null : callbacks._programStatusTrampoline,
+    );
+    callbacks._programStatus = value;
   }
 
   /// Registers a callback for OSC 9;4 progress reports.
@@ -539,27 +604,43 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write]. Set to null to ignore reports.
   set onProgressReport(TerminalProgressCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setProgressReport(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnProgressReport(
+      handle,
+      value == null ? null : callbacks._progressReportTrampoline,
+    );
+    callbacks._progressReport = value;
   }
 
-  /// Registers a callback for working-directory changes via OSC 7/9/1337.
+  /// Called synchronously during [write] when the working directory changes.
   ///
-  /// Read the new [pwd] inside the callback. OSC 7 values remain raw URIs;
-  /// OSC 9 and OSC 1337 values are typically paths. Fires synchronously during
-  /// [write].
+  /// Read [pwd] in the callback. OSC 7 reports a URI. OSC 9 and OSC 1337
+  /// typically report a path.
   set onPwdChanged(VoidCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setPwdChanged(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnPwdChanged(
+      handle,
+      value == null ? null : callbacks._pwdChangedTrampoline,
+    );
+    callbacks._pwdChanged = value;
   }
 
-  /// Registers a callback when synchronized output starts or ends a render
-  /// hold.
+  /// Called when the program starts or ends synchronized output (mode 2026).
   ///
-  /// The callback receives true when a hold starts and false when it ends.
-  /// Set to null to ignore these events.
+  /// A value of `true` asks the renderer to keep the previous frame visible
+  /// while the program updates the screen. A value of `false` lets it draw
+  /// the updated screen. The terminal continues to process output throughout.
+  ///
+  /// Calling [modeSet] directly does not invoke this callback.
   set onRenderHold(ValueSetter<bool>? value) {
     final handle = _requireHandle();
-    _callbacks.setRenderHold(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnRenderHold(
+      handle,
+      value == null ? null : callbacks._renderHoldTrampoline,
+    );
+    callbacks._renderHold = value;
   }
 
   /// Registers a callback after the program performs a full terminal reset.
@@ -568,7 +649,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// It does not fire for [reset]. Set to null to ignore reset events.
   set onReset(VoidCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setReset(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnReset(
+      handle,
+      value == null ? null : callbacks._resetTrampoline,
+    );
+    callbacks._reset = value;
   }
 
   /// Registers a callback for shell integration events reported through
@@ -578,7 +664,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// returns. Set to null to ignore these events.
   set onSemanticPrompt(TerminalSemanticPromptCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setSemanticPrompt(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnSemanticPrompt(
+      handle,
+      value == null ? null : callbacks._semanticPromptTrampoline,
+    );
+    callbacks._semanticPrompt = value;
   }
 
   /// Registers a callback for XTWINOPS size queries (CSI 14/16/18 t).
@@ -587,7 +678,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// silently ignore the query. Fires synchronously during [write].
   set onSize(ValueGetter<TerminalSizeInfo?>? value) {
     final handle = _requireHandle();
-    _callbacks.setSize(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnSize(
+      handle,
+      value == null ? null : callbacks._sizeTrampoline,
+    );
+    callbacks._size = value;
   }
 
   /// Registers a callback for title changes via OSC 0 or OSC 2.
@@ -596,7 +692,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// [write].
   set onTitleChanged(VoidCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setTitleChanged(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnTitleChanged(
+      handle,
+      value == null ? null : callbacks._titleChangedTrampoline,
+    );
+    callbacks._titleChanged = value;
   }
 
   /// Registers a callback for unsupported string sequences.
@@ -619,19 +720,31 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```
   set onUnknownSequence(TerminalUnknownSequenceCallback? value) {
     final handle = _requireHandle();
-    _callbacks.setUnknownSequence(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnUnknownSequence(
+      handle,
+      value == null ? null : callbacks._unknownSequenceTrampoline,
+    );
+    callbacks._unknownSequence = value;
   }
 
-  /// Registers a callback for PTY write-back data.
+  /// Receives bytes to send back to the running program.
   ///
-  /// Invoked when the terminal needs to send data back to the PTY, for
-  /// example in response to device status reports or mode queries. The data is
-  /// owned by Dart and remains valid after the callback returns. Title query
-  /// responses also use this callback when [setTitleReports] is enabled. Fires
-  /// synchronously during [write].
+  /// Forward the bytes unchanged to the pseudoterminal. You can keep them
+  /// after the callback returns.
+  ///
+  /// This callback runs synchronously during [write], [writeUntilGround],
+  /// [paste], and [resize] when the terminal has data to send. For example,
+  /// the program can request a size report or query a mode. Title queries
+  /// also require [setTitleReports].
   set onWritePty(ValueSetter<Uint8List>? value) {
     final handle = _requireHandle();
-    _callbacks.setWritePty(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnWritePty(
+      handle,
+      value == null ? null : callbacks._writePtyTrampoline,
+    );
+    callbacks._writePty = value;
   }
 
   /// Registers a callback for XTVERSION queries (CSI > q).
@@ -641,7 +754,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// during [write].
   set onXtversion(ValueGetter<String>? value) {
     final handle = _requireHandle();
-    _callbacks.setXtversion(handle, value);
+    final callbacks = _callbacks;
+    bindings.terminal.terminalSetOnXtversion(
+      handle,
+      value == null ? null : callbacks._xtversionTrampoline,
+    );
+    callbacks._xtversion = value;
   }
 
   /// Current 256-color palette with any active OSC 4 overrides applied.
@@ -662,6 +780,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// exactly 256 entries.
   set palette(List<RgbColor>? colors) {
     bindings.terminal.terminalSetColorPalette(_requireHandle(), colors);
+    _scheduleAppearanceNotification();
   }
 
   /// Default 256-color palette, ignoring any OSC 4 overrides.
@@ -707,7 +826,10 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Set to null for no byte limit or zero to clear retained history and
   /// disable scrollback by bytes.
   set scrollbackMaxBytes(int? value) {
+    _checkLimit(value, scrollback: true);
+    _generation++;
     bindings.terminal.terminalSetScrollbackMaxBytes(_requireHandle(), value);
+    _notifyContentChanged();
   }
 
   /// Maximum physical lines retained for scrollback, or null when unlimited.
@@ -723,7 +845,10 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Set to null for no line limit or zero to clear retained history and
   /// disable scrollback by lines.
   set scrollbackMaxLines(int? value) {
+    _checkLimit(value, scrollback: true);
+    _generation++;
     bindings.terminal.terminalSetScrollbackMaxLines(_requireHandle(), value);
+    _notifyContentChanged();
   }
 
   /// Number of rows in the scrollback buffer (excluding the active grid).
@@ -793,7 +918,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// content. The callback reports truncation when the limit is exceeded or
   /// the complete content cannot be allocated.
   set unknownSequenceMaxBytes(int? value) {
-    if (value != null) RangeError.checkNotNegative(value, 'value');
+    _checkLimit(value);
     bindings.terminal.terminalSetUnknownSequenceMaxBytes(
       _requireHandle(),
       value,
@@ -825,45 +950,52 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     );
   }
 
-  LibGhosttyHandle? get _handleOrNull => _disposed ? null : _handle;
+  _TerminalCallbacks get _callbacks =>
+      _callbackOwner ??= _TerminalCallbacks(this);
 
-  LibGhosttyHandle _requireHandle() {
-    if (_disposed) throw StateError('Terminal has been disposed');
-    return _handle;
-  }
+  LibGhosttyHandle? get _handleOrNull => _disposed ? null : _handle;
 
   /// Compresses eligible scrollback storage without changing terminal data.
   ///
-  /// Incremental mode performs bounded work. Call it again while the result is
-  /// [TerminalCompressionResult.pending] and [compressionActivity] has not
-  /// changed. Full mode scans all currently eligible pages synchronously and
-  /// can stall on large histories. Unsupported targets return
-  /// [TerminalCompressionResult.unsupported].
+  /// The default mode compresses a limited amount of history per call.
+  /// If the result is [TerminalCompressionResult.pending], schedule another
+  /// call when idle, provided [compressionActivity] has not changed.
+  /// Full compression can pause the caller for large histories.
+  ///
+  /// Compression leaves the content unchanged and does not notify listeners.
+  /// It invalidates existing [GridRef] and [KittyGraphics] references.
+  /// Wait for terminal callbacks to finish before calling [compress].
+  /// Stop if the result is [TerminalCompressionResult.unsupported].
+  ///
+  /// Capture the activity when scheduling the first idle callback. Cancel
+  /// any pending callback before disposing the terminal.
   ///
   /// ```dart
-  /// void compressOnce() {
-  ///   final activity = terminal.compressionActivity;
-  ///   final result = terminal.compress();
-  ///   if (result == .pending && terminal.compressionActivity == activity) {
-  ///     scheduleIdle(compressOnce);
-  ///   }
+  /// final activity = terminal.compressionActivity;
+  /// void compressWhenIdle() {
+  ///   if (terminal.compressionActivity != activity) return;
+  ///   if (terminal.compress() == .pending) scheduleIdle(compressWhenIdle);
   /// }
+  /// scheduleIdle(compressWhenIdle);
   /// ```
   TerminalCompressionResult compress({
     TerminalCompressionMode mode = .incremental,
   }) {
-    final result = bindings.terminal.terminalCompress(_requireHandle(), mode);
-    return result;
+    _generation++;
+    return bindings.terminal.terminalCompress(_requireHandle(), mode);
   }
 
   /// Releases the native terminal handle and clears registered callbacks.
   ///
-  /// Calling [dispose] more than once is safe. Every other member throws a
-  /// [StateError] after disposal. Do not call [dispose] from an active terminal
-  /// callback.
+  /// Throws [StateError] during a write, resize, reset, paste, or continuation
+  /// callback. Repeated calls are safe. Operations that need the native
+  /// terminal throw [StateError] after disposal.
   @override
   void dispose() {
     if (_disposed) return;
+    if (_writing || _activeCalls != 0 || _writingContinuation) {
+      throw StateError('Cannot dispose a terminal during a callback');
+    }
     bindings.terminal.terminalFree(_handle);
     // JS keeps a dereferenced weak target alive until the current job ends.
     if (keepsDereferencedTargetsAliveForJob) _callbackOwner?.clear();
@@ -874,6 +1006,9 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   /// Encodes the complete terminal state into a portable snapshot.
+  ///
+  /// Returns a new, mutable byte list owned by the caller. Later calls to
+  /// [encodeSnapshot] and [dispose] do not change the returned bytes.
   ///
   /// The snapshot includes screen contents, scrollback, terminal modes, and
   /// any tracked unfinished VT input. Encoding unfinished input requires
@@ -917,13 +1052,27 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     return bindings.terminal.terminalModeGet(_requireHandle(), mode.value);
   }
 
-  /// Enables or disables the given terminal [mode].
+  /// Enables or disables [mode] and schedules a listener notification.
+  ///
+  /// Turning off synchronized output notifies terminal listeners immediately
+  /// so they can draw the completed frame before the next write. Other mode
+  /// changes share a notification in a microtask.
+  ///
+  /// This method never calls [onRenderHold].
   void modeSet(TerminalMode mode, {required bool value}) {
+    final releaseHold =
+        !value && mode == const TerminalMode.syncOutput() && modeGet(mode);
+    _generation++;
     bindings.terminal.terminalModeSet(
       _requireHandle(),
       mode.value,
       value: value,
     );
+    if (releaseHold) {
+      notifyListeners();
+      return;
+    }
+    _scheduleAppearanceNotification();
   }
 
   /// Sets the current and reset-default value of the given terminal [mode].
@@ -931,50 +1080,65 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Some transition or mirrored modes cannot be configured as reset defaults
   /// and throw [InvalidValueException].
   void modeSetDefault(TerminalMode mode, {required bool value}) {
+    final changed = modeGet(mode) != value;
+    _generation++;
     bindings.terminal.terminalModeSetDefault(
       _requireHandle(),
       mode.value,
       value: value,
     );
+    if (changed) _scheduleAppearanceNotification();
   }
 
   /// Pastes [request] according to the terminal's clipboard and text modes.
   ///
   /// Returns whether text or a paste event was written through [onWritePty].
   /// Returns false when no event or non-empty supported text was written.
-  /// A reader returning false throws [IoException].
-  /// Clipboard events advertise MIME names and defer content requests to
-  /// [onClipboardRead]. Otherwise Ghostty selects a supported text MIME and
-  /// applies safety checks, sanitization, and bracketed paste framing.
+  ///
+  /// Clipboard events advertise the available formats and defer requests
+  /// for their contents to [onClipboardRead]. Otherwise Ghostty selects a
+  /// supported text format, checks the text, replaces unsafe control bytes,
+  /// and adds bracketed paste markers when the program requests them.
+  ///
+  /// Throws [IoException] if the reader returns false or [RejectedException]
+  /// if the text fails the safety check. Set [PasteRequest.allowUnsafe] only
+  /// after the user approves the text.
   ///
   /// Reader and output callback exceptions are rethrown after the native call.
   /// A reader failure or safety rejection writes no paste payload. Output
   /// callback failures can occur after output has already been delivered.
   bool paste(PasteRequest request) {
-    final written = bindings.terminal.terminalPaste(_requireHandle(), request);
+    final handle = _requireHandle();
+    _activeCalls++;
+    final bool written;
+    try {
+      written = bindings.terminal.terminalPaste(handle, request);
+    } finally {
+      _activeCalls--;
+    }
     if (written) notifyListeners();
     return written;
   }
 
-  /// Performs a full reset (RIS): resets modes, scrollback, scrolling region,
-  /// and screen contents to defaults while preserving terminal dimensions.
-  void reset() {
-    bindings.terminal.terminalReset(_requireHandle());
-  }
+  /// Clears the screen and scrollback and restores the default modes and
+  /// scrolling region without changing the grid size.
+  ///
+  /// This full reset (RIS) notifies listeners synchronously.
+  void reset() => _changeContent(bindings.terminal.terminalReset);
 
   /// Resizes the terminal grid to the given cell dimensions.
   ///
-  /// The primary screen reflows content when autowrap is enabled; the
-  /// alternate screen does not reflow. A no-op if dimensions are unchanged.
-  ///
-  /// Side effects: disables synchronized output mode, and sends an in-band
-  /// size report if mode 2048 is enabled.
+  /// With autowrap enabled, text on the primary screen reflows to fit.
+  /// The alternate screen keeps its existing line breaks. Resizing ends
+  /// synchronized output and sends a size report through [onWritePty] if
+  /// mode 2048 is enabled.
   ///
   /// [cellWidthPx] and [cellHeightPx] set the pixel dimensions per cell,
   /// used to compute [widthPx] and [heightPx] and to respond to pixel-based
   /// size queries. Notifies listeners synchronously after the resize completes.
   ///
-  /// Throws [InvalidValueException] if [cols] or [rows] is zero.
+  /// Throws [RangeError] if either grid dimension is outside 1 to 65535
+  /// or either resulting pixel dimension exceeds an unsigned 32-bit value.
   /// Throws [OutOfMemoryException] if reflow allocation fails.
   /// If an effect callback throws, the resize completes and listeners are
   /// notified before the exception is rethrown.
@@ -984,41 +1148,34 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     int cellWidthPx = 0,
     int cellHeightPx = 0,
   }) {
-    try {
-      bindings.terminal.terminalResize(
-        _requireHandle(),
+    RangeError.checkValueInInterval(cols, 1, 0xffff, 'cols');
+    RangeError.checkValueInInterval(rows, 1, 0xffff, 'rows');
+    RangeError.checkValueInInterval(
+      cellWidthPx,
+      0,
+      0xffffffff ~/ cols,
+      'cellWidthPx',
+    );
+    RangeError.checkValueInInterval(
+      cellHeightPx,
+      0,
+      0xffffffff ~/ rows,
+      'cellHeightPx',
+    );
+    _changeContent(
+      (handle) => bindings.terminal.terminalResize(
+        handle,
         cols,
         rows,
         cellWidthPx,
         cellHeightPx,
-      );
-    } on Object catch (error, stackTrace) {
-      try {
-        notifyListeners();
-      } finally {
-        Error.throwWithStackTrace(error, stackTrace);
-      }
-    }
-    notifyListeners();
+      ),
+    );
   }
 
   /// Scrolls the viewport to the bottom (active area).
   void scrollToBottom() {
-    bindings.terminal.terminalScrollViewport(_requireHandle(), .bottom, 0);
-  }
-
-  /// Scrolls the viewport to an absolute row in the scrollable area.
-  ///
-  /// Row zero is the top of scrollback. The requested row becomes the first
-  /// visible viewport row and is clamped so the viewport never scrolls beyond
-  /// the active area. If the terminal has no scrollback, for example when the
-  /// alternate screen is active, the viewport remains on the active area.
-  ///
-  /// This uses the same row space as [Scrollbar.offset], so a scrollbar value
-  /// can be passed here to restore that viewport position.
-  void scrollToRow(int row) {
-    RangeError.checkNotNegative(row, 'row');
-    bindings.terminal.terminalScrollViewport(_requireHandle(), .row, row);
+    _scrollViewport(.bottom, 0);
   }
 
   /// Scrolls between retained shell prompts relative to the viewport top.
@@ -1033,26 +1190,34 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// scroll to the active area even when there is no newer prompt.
   ///
   /// Returns true only when the viewport offset changes.
-  bool scrollToPrompt(int delta) {
-    final handle = _requireHandle();
-    if (delta == 0) return false;
+  bool scrollToPrompt(int delta) => _scrollViewport(.deltaPrompt, delta);
 
-    final initialOffset = scrollbar.offset;
-    bindings.terminal.terminalScrollViewport(handle, .deltaPrompt, delta);
-    return scrollbar.offset != initialOffset;
+  /// Scrolls the viewport to an absolute row in the scrollable area.
+  ///
+  /// Row zero is the top of scrollback. The requested row becomes the first
+  /// visible viewport row and is clamped so the viewport never scrolls beyond
+  /// the active area. If the terminal has no scrollback, for example when the
+  /// alternate screen is active, the viewport remains on the active area.
+  ///
+  /// This uses the same row space as [Scrollbar.offset], so a scrollbar value
+  /// can be passed here to restore that viewport position.
+  void scrollToRow(int row) {
+    RangeError.checkNotNegative(row, 'row');
+    _scrollViewport(.row, has32BitSize ? row.clamp(0, 0xffffffff) : row);
   }
 
   /// Scrolls the viewport to the top of the scrollback history.
   void scrollToTop() {
-    bindings.terminal.terminalScrollViewport(_requireHandle(), .top, 0);
+    _scrollViewport(.top, 0);
   }
 
   /// Scrolls the viewport by [delta] rows. Positive values scroll down
   /// (toward the active area), negative values scroll up (toward history).
   void scrollViewport(int delta) {
-    final handle = _requireHandle();
-    if (delta == 0) return;
-    bindings.terminal.terminalScrollViewport(handle, .delta, delta);
+    _scrollViewport(
+      .delta,
+      has32BitSize ? delta.clamp(-0x7fffffff, 0x7fffffff) : delta,
+    );
   }
 
   /// Derives a selection snapshot covering all selectable terminal content.
@@ -1130,6 +1295,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// This replaces protocol-specific overrides. Pass null to remove all
   /// overrides and use the built-in defaults.
   void setApcBufferLimit(int? bytes) {
+    _checkLimit(bytes);
     bindings.terminal.terminalSetApcBufferLimit(_requireHandle(), bytes);
   }
 
@@ -1148,6 +1314,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Pass null to remove the Kitty-specific override and use the built-in
   /// Kitty graphics default.
   void setKittyApcBufferLimit(int? bytes) {
+    _checkLimit(bytes);
     bindings.terminal.terminalSetKittyApcBufferLimit(_requireHandle(), bytes);
   }
 
@@ -1200,34 +1367,22 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     );
   }
 
-  /// Feeds raw VT-encoded bytes into the terminal for processing.
+  /// Processes [data] as output from the running program.
   ///
-  /// Malformed input is logged internally but does not corrupt state or throw.
-  /// Callbacks fire synchronously during this call and must not call [write] or
-  /// [writeUntilGround] for this terminal. Writes to another terminal are
-  /// allowed when that terminal's own concurrency rules permit them. If one or
-  /// more callbacks
-  /// throw, processing finishes and listeners are notified before the first
-  /// exception is rethrown with its original stack trace.
+  /// You can split UTF-8 characters and escape sequences across writes.
+  /// Malformed input is logged internally. Queries that require a reply are
+  /// ignored unless you set [onWritePty].
   ///
-  /// Sequences requiring output (device status reports, mode queries) are
-  /// silently ignored unless [onWritePty] is registered. Notifies listeners
-  /// synchronously after processing completes.
+  /// Callbacks run during processing and must not call [write] or
+  /// [writeUntilGround] on this terminal. Listeners run synchronously after
+  /// processing finishes. If callbacks throw, the first error is rethrown
+  /// with its original stack trace after listeners run.
   ///
   /// ```dart
-  /// terminal.write(Uint8List.fromList(utf8.encode('Hello\r\n')));
+  /// terminal.write(utf8.encode('Hello\r\n'));
   /// ```
   void write(Uint8List data) {
-    try {
-      bindings.terminal.terminalVtWrite(_requireHandle(), data);
-    } on Object catch (error, stackTrace) {
-      try {
-        notifyListeners();
-      } finally {
-        Error.throwWithStackTrace(error, stackTrace);
-      }
-    }
-    notifyListeners();
+    _write(data, untilGround: false);
   }
 
   /// Writes the replay-safe continuation to [writer].
@@ -1235,7 +1390,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// The continuation is the exact byte suffix needed to reconstruct
   /// unfinished VT or UTF-8 input. [writer] is called synchronously and may
   /// receive more than one non-empty chunk. Return `true` only after the
-  /// complete chunk has been accepted; returning `false` aborts the operation
+  /// complete chunk has been accepted. Returning `false` aborts the operation
   /// with [IoException]. The callback must not call operations on this
   /// terminal, and this method must be serialized with [write] and other
   /// terminal operations.
@@ -1246,17 +1401,22 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// overflows. If [writer] throws, that exception is rethrown after the C
   /// operation completes.
   void writeContinuation(ContinuationWriter writer) {
-    bindings.terminal.terminalContinuationWrite(_requireHandle(), writer);
+    final handle = _requireHandle();
+    _writingContinuation = true;
+    try {
+      bindings.terminal.terminalContinuationWrite(handle, writer);
+    } finally {
+      _writingContinuation = false;
+    }
   }
 
-  /// Writes bytes until the parser reaches the ground state.
+  /// Processes [data] until the parser finishes the current sequence.
   ///
-  /// Returns the number of bytes consumed when ground is reached, including
-  /// zero when the parser was already in ground. When the returned count is
-  /// less than `data.length`, the remaining suffix was not processed. Returns
-  /// null when all bytes were consumed without reaching ground. Callbacks and
-  /// listener notifications follow the same rules as [write]. Callbacks must
-  /// not call [write] or [writeUntilGround] on this terminal.
+  /// Returns the number of bytes consumed, or zero if [isVtGround] was
+  /// already true. The remaining bytes are left for the caller to process.
+  /// Returns null if the parser needs more data after consuming all bytes.
+  ///
+  /// Callbacks and listeners follow the same rules as [write].
   ///
   /// ```dart
   /// final consumed = terminal.writeUntilGround(data);
@@ -1265,26 +1425,64 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///   terminal.write(Uint8List.sublistView(data, consumed));
   /// }
   /// ```
-  int? writeUntilGround(Uint8List data) {
-    late final int? consumed;
-    try {
-      consumed = bindings.terminal.terminalWriteUntilGround(
-        _requireHandle(),
-        data,
-      );
-    } on Object catch (error, stackTrace) {
-      try {
-        notifyListeners();
-      } finally {
-        Error.throwWithStackTrace(error, stackTrace);
-      }
+  int? writeUntilGround(Uint8List data) => _write(data, untilGround: true);
+
+  int? _write(Uint8List data, {required bool untilGround}) {
+    final handle = _requireHandle();
+    if (_writing) {
+      throw StateError('Cannot write recursively to the same terminal');
     }
-    notifyListeners();
+    _writing = true;
+    _generation++;
+    int? consumed;
+    try {
+      if (untilGround) {
+        consumed = bindings.terminal.terminalWriteUntilGround(handle, data);
+      } else {
+        bindings.terminal.terminalVtWrite(handle, data);
+      }
+    } on Object catch (error, stackTrace) {
+      _writing = false;
+      _contentChangeFailed(error, stackTrace);
+    }
+    _writing = false;
+    _finishContentChange();
     return consumed;
   }
 
+  void _changeContent(void Function(LibGhosttyHandle) operation) {
+    final handle = _requireHandle();
+    _activeCalls++;
+    _generation++;
+    try {
+      operation(handle);
+    } on Object catch (error, stackTrace) {
+      _activeCalls--;
+      _contentChangeFailed(error, stackTrace);
+    }
+    _activeCalls--;
+    _finishContentChange();
+  }
+
+  // References obtained in a callback may already be stale. Invalidate them
+  // before notifying listeners, which may themselves write.
+  void _finishContentChange() {
+    _generation++;
+    _notifyContentChanged();
+  }
+
+  Never _contentChangeFailed(Object error, StackTrace stackTrace) {
+    try {
+      _finishContentChange();
+    } finally {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
   RawGridRef _checkedRef(GridRef ref, [String name = 'ref']) {
-    _checkRefTerminal(ref, name);
+    if (!identical(ref._terminal, this)) {
+      throw ArgumentError.value(ref, name, 'must belong to this terminal');
+    }
     return ref._value;
   }
 
@@ -1300,13 +1498,59 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     return selection._raw;
   }
 
-  void _checkRefTerminal(GridRef ref, String name) {
-    if (!identical(ref._terminal, this)) {
-      throw ArgumentError.value(ref, name, 'must belong to this terminal');
+  void _checkGeneration(int generation) {
+    _requireHandle();
+    if (generation != _generation) {
+      throw StateError('Terminal data has been invalidated by a mutation');
     }
   }
 
-  void _notifyContentChanged() => notifyListeners();
+  void _notifyContentChanged() {
+    _contentRevision++;
+    if (hasListeners) notifyListeners();
+  }
 
-  void _notifyListenersFromSearch() => notifyListeners();
+  void _notifySearchSelectionChanged() => notifyListeners();
+
+  LibGhosttyHandle _requireHandle() {
+    if (_disposed) throw StateError('Terminal has been disposed');
+    if (_writingContinuation) {
+      throw StateError('Cannot use the terminal from its continuation writer');
+    }
+    return _handle;
+  }
+
+  // Coalesce changes to multiple defaults in one notification.
+  void _scheduleAppearanceNotification() {
+    if (_appearanceNotificationPending || !hasListeners) return;
+    _appearanceNotificationPending = true;
+    scheduleMicrotask(() {
+      _appearanceNotificationPending = false;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  bool _scrollViewport(TerminalScrollViewportTag target, int value) {
+    final handle = _requireHandle();
+    if (value == 0 && (target == .delta || target == .deltaPrompt)) {
+      return false;
+    }
+    final previous = bindings.terminal.terminalGetScrollbar(handle).offset;
+    bindings.terminal.terminalScrollViewport(handle, target, value);
+    if (bindings.terminal.terminalGetScrollbar(handle).offset == previous) {
+      return false;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  static void _checkLimit(int? value, {bool scrollback = false}) {
+    if (value == null) return;
+    if (has32BitSize) {
+      final max = scrollback ? 0xfffffffe : 0xffffffff;
+      RangeError.checkValueInInterval(value, 0, max, 'value');
+    } else {
+      RangeError.checkNotNegative(value, 'value');
+    }
+  }
 }
