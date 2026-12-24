@@ -1,23 +1,25 @@
 import 'dart:convert' show utf8;
 
-import 'dart:typed_data' show Uint8List;
-
 import 'package:libghostty/libghostty.dart'
     show
         CellIterator,
         CellSemanticContent,
         GridRef,
+        InvalidValueException,
+        PaletteColor,
         Position,
         RenderState,
+        RgbColor,
         RowIterator,
         Selection,
+        Style,
         Terminal;
 import 'package:test/test.dart';
 
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('CellIterator', () {
     late Terminal terminal;
@@ -54,6 +56,16 @@ void main() {
       cells.reset(rows);
     }
 
+    test('reads require a position and select cannot wrap', () {
+      bindSelectedRow();
+      expect(() => cells.col, throwsStateError);
+      expect(() => cells.isSelected, throwsStateError);
+      expect(() => cells.style, throwsStateError);
+      expect(() => cells.select(65536), throwsA(isA<InvalidValueException>()));
+      expect(cells.next(), isTrue);
+      expect(cells.col, 0);
+    });
+
     void bindFirstCell() {
       renderState.update(terminal);
       rows.reset(renderState);
@@ -62,6 +74,205 @@ void main() {
       cells.next();
     }
 
+    test('packed attributes follow the column and the bound row', () {
+      terminal.write(
+        utf8.encode(
+          '\x1b]133;A\x07\x1b[1"q\x1b[31m'
+          '\x1b]8;;https://example.com\x1b\\A\x1b]8;;\x1b\\'
+          '\x1b[0"q\x1b[0m\x1b]133;C\x07B\r\nC',
+        ),
+      );
+      bindFirstCell();
+
+      void expectPlain() {
+        expect(cells.hasHyperlink, isFalse);
+        expect(cells.isProtected, isFalse);
+        expect(cells.styleId, 0);
+        expect(cells.semanticContent, CellSemanticContent.output);
+      }
+
+      expect(cells.hasHyperlink, isTrue);
+      expect(cells.isProtected, isTrue);
+      expect(cells.styleId, isNot(0));
+      expect(cells.semanticContent, CellSemanticContent.prompt);
+      expect(cells.next(), isTrue);
+      expectPlain();
+      cells.select(0);
+      expect(cells.hasHyperlink, isTrue);
+      expect(rows.next(), isTrue);
+      expect(() => cells.hasHyperlink, throwsStateError);
+      cells.reset(rows);
+      expect(cells.next(), isTrue);
+      expectPlain();
+      expect(cells.content, 'C');
+    });
+
+    test('interleaved iterators keep independent style positions', () {
+      terminal.write(utf8.encode('\x1b[31mA\x1b[32mB\x1b[33mC\x1b[34mD'));
+      bindFirstCell();
+      final other = CellIterator();
+      try {
+        other.reset(rows);
+        expect(cells.style.foreground, const PaletteColor(1));
+        other.select(2);
+        expect(other.style.foreground, const PaletteColor(3));
+        expect(cells.next(), isTrue);
+        expect(cells.style.foreground, const PaletteColor(2));
+        expect(other.next(), isTrue);
+        expect(other.style.foreground, const PaletteColor(4));
+      } finally {
+        other.dispose();
+      }
+      cells.select(3);
+      expect(cells.style.foreground, const PaletteColor(4));
+    });
+
+    test('retained RGB styles survive other reads and a snapshot update', () {
+      terminal.write(
+        utf8.encode(
+          '\x1b[1;3;53m\x1b[4:3m\x1b[38;2;0;128;255m'
+          '\x1b[48;2;254;1;127m\x1b[58;2;255;0;192mA'
+          '\x1b[0;38;5;241mB',
+        ),
+      );
+      bindFirstCell();
+      final first = cells.style;
+      expect(cells.next(), isTrue);
+      expect(cells.style, const Style(foreground: PaletteColor(241)));
+
+      terminal.write(utf8.encode('\r\x1b[38;2;1;2;3mC'));
+      bindFirstCell();
+      expect(cells.style, const Style(foreground: RgbColor(1, 2, 3)));
+      expect(
+        first,
+        const Style(
+          bold: true,
+          italic: true,
+          overline: true,
+          underline: .curly,
+          foreground: RgbColor(0, 128, 255),
+          background: RgbColor(254, 1, 127),
+          underlineColor: RgbColor(255, 0, 192),
+        ),
+      );
+    });
+
+    test('styles survive many distinct colors and revisiting columns', () {
+      terminal.resize(cols: 80, rows: 1);
+      final line = List.generate(80, (i) => '\x1b[38;5;${i + 16}mX').join();
+      terminal.write(utf8.encode(line));
+      bindFirstCell();
+      for (var col = 0; col < 80; col++) {
+        expect(cells.style.foreground, PaletteColor(col + 16));
+        if (col < 79) expect(cells.next(), isTrue);
+      }
+      for (var col = 79; col >= 0; col--) {
+        cells.select(col);
+        expect(cells.style.foreground, PaletteColor(col + 16));
+      }
+    });
+
+    test('reusing a cell iterator never carries styles between terminals', () {
+      terminal.write(utf8.encode('\x1b[31mA\x1b[32mB\x1b[31mC'));
+      bindFirstCell();
+      expect(cells.style.foreground, const PaletteColor(1));
+      expect(cells.next(), isTrue);
+      expect(cells.style.foreground, const PaletteColor(2));
+      expect(cells.next(), isTrue);
+      expect(cells.style.foreground, const PaletteColor(1));
+
+      final other = Terminal(cols: 10, rows: 3);
+      addTearDown(other.dispose);
+      final snapshot = RenderState();
+      addTearDown(snapshot.dispose);
+      other.write(utf8.encode('\x1b[34mA\x1b[35mB'));
+      snapshot.update(other);
+      rows.reset(snapshot);
+      expect(() => cells.style, throwsStateError);
+      expect(rows.next(), isTrue);
+      cells.reset(rows);
+      expect(cells.next(), isTrue);
+      expect(cells.style.foreground, const PaletteColor(4));
+      expect(cells.next(), isTrue);
+      expect(cells.style.foreground, const PaletteColor(5));
+    });
+
+    test('select keeps native reads on the current row and column', () {
+      terminal.write(
+        utf8.encode(
+          '\x1b[31mAB\x1b[0m\r\n'
+          'abc\x1b[32me\u0301\x1b[34mz\x1b[0m',
+        ),
+      );
+      bindFirstCell();
+      expect(cells.style.foreground, const PaletteColor(1));
+      expect(rows.next(), isTrue);
+      cells.reset(rows);
+      cells.select(3);
+      expect(cells.content, 'e\u0301');
+      expect(cells.style.foreground, const PaletteColor(2));
+      expect(cells.next(), isTrue);
+      expect(cells.style.foreground, const PaletteColor(4));
+      cells.select(0);
+      expect(cells.content, 'a');
+      cells.select(3);
+      expect(cells.content, 'e\u0301');
+      expect(cells.style.foreground, const PaletteColor(2));
+    });
+
+    test('deferred reads follow the current cell and row lifetime', () {
+      terminal.write(utf8.encode('e\u0301abcdefghz\u0308\r\nxy'));
+      installSelection();
+      bindFirstCell();
+      expect(cells.codepoint, 0x65);
+      expect(cells.isSelected, isFalse);
+      for (var i = 1; i < 10; i++) {
+        expect(cells.next(), isTrue);
+      }
+      expect(cells.codepoint, 0x7a);
+      expect(cells.next(), isFalse);
+      expect(cells.graphemeLength, 2);
+      expect(cells.content, 'z\u0308');
+      cells.select(0);
+      expect(cells.codepoint, 0x65);
+      expect(rows.next(), isTrue);
+      expect(() => cells.graphemeLength, throwsStateError);
+      expect(() => cells.isSelected, throwsStateError);
+      cells.reset(rows);
+      expect(cells.next(), isTrue);
+      expect(cells.isSelected, isFalse);
+      expect(cells.next(), isTrue);
+      expect(cells.isSelected, isTrue);
+      expect(cells.content, 'y');
+      renderState.update(terminal);
+      expect(() => cells.isSelected, throwsStateError);
+    });
+
+    test('retains combining and supplementary text after disposal', () {
+      const combining = 'e\u0301';
+      const supplementary = '\u{1D41A}\u0308';
+      final marks = '\u0301' * 33;
+      final longCluster = 'a$marks';
+      final input = utf8.encode('$combining $supplementary $longCluster');
+      terminal.write(input);
+      bindFirstCell();
+
+      final first = cells.content;
+      cells.select(2);
+      final second = cells.content;
+      cells.select(4);
+      expect(cells.graphemeLength, 34);
+      final third = cells.content;
+      cells.dispose();
+      rows.dispose();
+      renderState.dispose();
+      terminal.dispose();
+
+      expect(first, combining);
+      expect(second, supplementary);
+      expect(third, longCluster);
+    });
+
     test('independent iterators preserve rows when another row is bound', () {
       final otherRows = RowIterator();
       final otherCells = CellIterator();
@@ -69,7 +280,7 @@ void main() {
         otherCells.dispose();
         otherRows.dispose();
       });
-      terminal.write(Uint8List.fromList(utf8.encode('alpha\r\nbravo')));
+      terminal.write(utf8.encode('alpha\r\nbravo'));
       renderState.update(terminal);
       rows.reset(renderState);
       expect(rows.next(), isTrue);
@@ -84,7 +295,7 @@ void main() {
         expect(otherCells.next(), isTrue);
         expect(otherCells.content, 'bravo'[col]);
       }
-      terminal.write(Uint8List.fromList(utf8.encode('\x1b[HGAMMA')));
+      terminal.write(utf8.encode('\x1b[HGAMMA'));
       renderState.update(terminal);
       expect(otherCells.next, throwsStateError);
       rows.reset(renderState);
@@ -102,145 +313,83 @@ void main() {
       expect(otherCells.content, 'b');
     });
 
-    test('rejects cells after their render state is disposed', () {
-      terminal.write(Uint8List.fromList('hello'.codeUnits));
-      bindFirstCell();
-      expect(cells.content, 'h');
-
-      renderState.dispose();
-
-      expect(() => cells.content, throwsStateError);
-      expect(() => cells.col, throwsStateError);
-      expect(cells.next, throwsStateError);
-      expect(() => cells.select(0), throwsStateError);
-    });
-
-    test('rejects cells until rebound after a render update', () {
-      terminal.write(Uint8List.fromList('hello'.codeUnits));
-      bindFirstCell();
-      expect(cells.content, 'h');
-
-      renderState.update(terminal);
-      expect(() => cells.content, throwsStateError);
-      rows.reset(renderState);
-      expect(rows.next(), isTrue);
-      expect(() => cells.content, throwsStateError);
-      cells.reset(rows);
-      expect(cells.next(), isTrue);
-      expect(cells.content, 'h');
-    });
-
-    group('isSelected', () {
-      test('returns true for a selected cell', () {
-        installSelection();
-        bindSelectedRow();
-        cells.select(2);
-
-        final result = cells.isSelected;
-
-        expect(result, isTrue);
-      });
-
-      test('returns true for the selected end column', () {
-        installSelection();
-        bindSelectedRow();
-        cells.select(3);
-
-        final result = cells.isSelected;
-
-        expect(result, isTrue);
-      });
-
-      test('returns false for an unselected cell', () {
-        installSelection();
-        bindSelectedRow();
-        cells.select(4);
-
-        final result = cells.isSelected;
-
-        expect(result, isFalse);
-      });
+    test('selection includes both endpoints and leaves empty rows blank', () {
+      installSelection();
+      bindSelectedRow();
+      for (var col = 0; col <= 4; col++) {
+        cells.select(col);
+        expect(cells.isSelected, col >= 1 && col <= 3, reason: 'column $col');
+      }
     });
 
     group('properties', () {
-      test('returns default cell properties', () {
-        terminal.write(Uint8List.fromList('A'.codeUnits));
+      test('distinguishes plain text from a trailing blank', () {
+        terminal.write(utf8.encode('A'));
         bindFirstCell();
 
+        expect(cells.col, 0);
+        expect(cells.codepoint, 0x41);
+        expect(cells.graphemeLength, 1);
         expect(cells.style.bold, isFalse);
         expect(cells.isProtected, isFalse);
         expect(cells.semanticContent, CellSemanticContent.output);
         expect(cells.backgroundArgb, isNull);
         expect(cells.foregroundArgb, isNull);
+
+        expect(cells.next(), isTrue);
+        expect(cells.col, 1);
+        expect(cells.codepoint, 0);
+        expect(cells.graphemeLength, 0);
       });
 
-      test('reports styled cells', () {
-        terminal.write(Uint8List.fromList('\x1b[1mB'.codeUnits));
-        bindFirstCell();
-
-        final result = cells.hasStyling;
-
-        expect(result, isTrue);
-      });
-
-      test('returns primary codepoint', () {
-        terminal.write(Uint8List.fromList('Z'.codeUnits));
-        bindFirstCell();
-
-        final result = cells.codepoint;
-
-        expect(result, 0x5A);
-      });
-
-      test('returns zero codepoint for an empty cell', () {
-        terminal.write(Uint8List.fromList('Z'.codeUnits));
-        bindFirstCell();
-        cells.next();
-
-        final result = cells.codepoint;
-
-        expect(result, 0);
-      });
-
-      test('tracks column position', () {
-        terminal.write(Uint8List.fromList('ABC'.codeUnits));
-        bindFirstCell();
-        final first = cells.col;
-        cells.next();
-
-        final second = cells.col;
-
-        expect(first, 0);
-        expect(second, 1);
-      });
-
-      test('returns grapheme length for text', () {
-        terminal.write(Uint8List.fromList('A'.codeUnits));
-        bindFirstCell();
-
-        final result = cells.graphemeLength;
-
-        expect(result, 1);
-      });
-
-      test('returns zero grapheme length for an empty cell', () {
-        terminal.write(Uint8List.fromList('A'.codeUnits));
-        bindFirstCell();
-        cells.next();
-
-        final result = cells.graphemeLength;
-
-        expect(result, 0);
-      });
-
-      test('returns packed ARGB colors', () {
+      test('reads prompt, input and output as the iterator moves', () {
         terminal.write(
-          Uint8List.fromList(
-            '\x1b[48;2;255;128;0m\x1b[38;2;0;255;64mY'.codeUnits,
+          utf8.encode('\x1b]133;A\x07>\x1b]133;B\x07x\x1b]133;C\x07y'),
+        );
+        bindFirstCell();
+        expect(cells.semanticContent, CellSemanticContent.prompt);
+        expect(cells.next(), isTrue);
+        expect(cells.semanticContent, CellSemanticContent.input);
+        expect(cells.next(), isTrue);
+        expect(cells.semanticContent, CellSemanticContent.output);
+        cells.select(0);
+        expect(cells.semanticContent, CellSemanticContent.prompt);
+      });
+
+      test('preserves backgrounds on blank cells with no text style', () {
+        terminal.write(
+          utf8.encode(
+            '\x1b]4;1;#123456\x07'
+            '\x1b[41m\x1b[2K'
+            '\x1b[2;1H\x1b[48;2;7;8;9m\x1b[2K'
+            '\x1b[3;1H\x1b[0m',
           ),
         );
         bindFirstCell();
+        expect(cells.hasText, isFalse);
+        expect(cells.backgroundArgb, 0xFF123456);
+        expect(cells.background?.toArgb32, 0xFF123456);
 
+        expect(rows.next(), isTrue);
+        cells.reset(rows);
+        expect(cells.next(), isTrue);
+        expect(cells.hasText, isFalse);
+        expect(cells.backgroundArgb, 0xFF070809);
+        expect(cells.background?.toArgb32, 0xFF070809);
+
+        expect(rows.next(), isTrue);
+        cells.reset(rows);
+        expect(cells.next(), isTrue);
+        expect(cells.hasText, isFalse);
+        expect(cells.backgroundArgb, isNull);
+        expect(cells.background, isNull);
+      });
+
+      test('returns packed ARGB colors', () {
+        terminal.write(utf8.encode('\x1b[48;2;255;128;0m\x1b[38;2;0;255;64mY'));
+        bindFirstCell();
+
+        expect(cells.hasStyling, isTrue);
         expect(cells.backgroundArgb, 0xFFFF8000);
         expect(cells.foregroundArgb, 0xFF00FF40);
       });
@@ -289,43 +438,23 @@ void main() {
       expect(cells.foregroundArgb, isNull);
     });
 
-    group('select', () {
-      test('reads specific column content', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        renderState.update(terminal);
-        rows.reset(renderState);
-        rows.next();
-        cells.reset(rows);
-
-        cells.select(2);
-        final result = cells.content;
-
-        expect(result, 'C');
-      });
-
-      test('rejects selection after the row advances', () {
-        bindFirstCell();
-        rows.next();
-
-        expect(() => cells.select(0), throwsA(isA<StateError>()));
-      });
+    test('out-of-range columns leave the current cell usable', () {
+      terminal.write(utf8.encode('AB'));
+      bindFirstCell();
+      for (final col in [-1, 10, 65535]) {
+        expect(() => cells.select(col), throwsA(isA<InvalidValueException>()));
+        expect(cells.col, 0);
+        expect(cells.content, 'A');
+      }
+      expect(cells.next(), isTrue);
+      expect(cells.content, 'B');
     });
 
-    group('dispose', () {
-      test('is idempotent', () {
-        cells.dispose();
-
-        expect(cells.dispose, returnsNormally);
-      });
-
-      test('rejects all operations after disposal', () {
-        cells.dispose();
-
-        expect(cells.next, throwsStateError);
-        expect(() => cells.col, throwsStateError);
-        expect(() => cells.reset(rows), throwsStateError);
-        expect(() => cells.select(0), throwsStateError);
-      });
+    test('dispose is idempotent and prevents rebinding', () {
+      bindFirstCell();
+      cells.dispose();
+      expect(cells.dispose, returnsNormally);
+      expect(() => cells.reset(rows), throwsStateError);
     });
   });
 }

@@ -1,56 +1,63 @@
 part of 'terminal.dart';
 
-/// Reusable iterator over the cells of a row inside a [RenderState] snapshot.
+/// Reads the cells of one row in a [RenderState] snapshot.
 ///
-/// Allocate once and reuse across rows and frames. Advance with [next]
-/// (sequential) or [select] (random access within the row) and read the
-/// current cell via the getter properties; there is no standalone cell
-/// object.
+/// Reuse the iterator across rows and frames. Call [reset] for each row,
+/// then use [next] to walk the row or [select] to jump to a column. The
+/// getters describe the current cell.
 ///
-/// Bind to a row with [reset]; call [reset] again after each
-/// [RowIterator.next] or [RenderState.update] so the iterator tracks the
-/// current row.
-/// Access after the row advances, after a render update, or before a
-/// successful [next] or [select] throws [StateError].
-/// Calling [dispose] more than once is safe; every other member throws
-/// [StateError] after disposal.
+/// Moving the row iterator or updating the render state invalidates the
+/// current cell. Reading it throws [StateError] until you call [reset]
+/// and position the iterator again.
 ///
 /// ```dart
 /// final cells = CellIterator();
-///
-/// rows.reset(renderState);
-/// while (rows.next()) {
-///   cells.reset(rows);
-///   while (cells.next()) {
-///     print('col ${cells.col}: ${cells.content}');
+/// try {
+///   rows.reset(renderState);
+///   while (rows.next()) {
+///     cells.reset(rows);
+///     while (cells.next()) {
+///       print('Column ${cells.col}: ${cells.content}');
+///     }
 ///   }
+/// } finally {
+///   cells.dispose();
 /// }
 /// ```
 final class CellIterator() {
+  static const _styleSlots = 32;
+  // Native packed rows only bind the cursor when a getter needs it.
+  static const _unbound = -2;
   static final _finalizer = Finalizer(bindings.render.rowCellsFree);
 
   final LibGhosttyHandle _handle;
-
   var _disposed = false;
   RowIterator? _rowIterator;
-  RawCellsView? _rawCells;
-  var _rawCellsAvailable = false;
+  final _rawCells = RawCellsView();
+  // A missing view and a valid, empty view must remain distinguishable.
+  var _rawLength = -1;
+  var _packedAddress = 0;
+  var _cellAddress = 0;
   var _rowPositionGeneration = 0;
   final _rawCellData = RawCellData();
   RawCell? _fallbackCell;
+
   var _graphemeLen = 0;
-  var _prevStyleId = -1;
-  final _style = CellStyleWords();
-  var _cachedStyle = const Style();
+  var _styleCacheValid = false;
+  final _styleIds = Uint16List(_styleSlots);
+  final _styles = List.generate(
+    _styleSlots,
+    (_) => CellStyleWords(),
+    growable: false,
+  );
+
   var _col = -1;
-  var _nativeCol = -1;
-  var _isSelected = false;
-  var _metadataValid = false;
-  var _selectedValid = false;
+  var _bindingCol = -1;
+  bool? _isSelected;
+  var _metadataCol = -1;
 
   /// Creates an unbound cell iterator.
   ///
-  /// Must be populated with [reset] before [next] or [select] is called.
   /// Throws [OutOfMemoryException] if the native allocation fails.
   this : _handle = bindings.render.rowCellsNew() {
     _finalizer.attach(this, _handle, detach: this);
@@ -62,11 +69,12 @@ final class CellIterator() {
   /// A blank cell can have a background even when [style] is the default.
   RgbColor? get background => _rgb(backgroundArgb);
 
-  /// Resolved background as packed ARGB int, or null if unset.
+  /// The [background] as `0xAARRGGBB`, or null for the default background.
   int? get backgroundArgb {
-    _ensureCurrent();
+    if (_hasPackedCell && _packedCell.hasDefaultBackground) return null;
+    if (_rawCellsAvailable && !_metadataValid) _refreshMetadata();
     if (_rawCellsAvailable) {
-      if (!_metadataValid) _refreshMetadata();
+      if (_hasDefaultBackground) return null;
       if (_rawCellData.hasBackgroundRgb) {
         return 0xFF000000 |
             (_rawCellData.backgroundR << 16) |
@@ -74,33 +82,33 @@ final class CellIterator() {
             _rawCellData.backgroundB;
       }
     }
-    _ensureNativePosition();
+    _ensureBindingPosition();
     return bindings.render.rowCellsGetBgColorArgb(_handle);
   }
 
-  /// Primary codepoint of the current cell, or 0 if the cell has no text.
+  /// The first Unicode code point in the cell, or zero if the cell is empty.
+  @pragma('vm:prefer-inline')
   int get codepoint {
-    _ensureMetadata();
-    return _rawCellData.codepoint;
+    return _hasPackedCell ? _packedCell.codepoint : _metadata.codepoint;
   }
 
   /// Column index of the current cell within the row (zero-based).
   ///
-  /// Undefined before the first successful [next] or [select] call.
+  /// Throws [StateError] until [next] or [select] succeeds.
   int get col {
-    _ensureCurrent();
+    _ensurePositioned();
     return _col;
   }
 
   /// Full grapheme cluster of the current cell as a string, or empty if
   /// the cell has no text.
   String get content {
-    _ensureMetadata();
-    if (_graphemeLen == 0) return '';
-    if (_graphemeLen == 1) return String.fromCharCode(_rawCellData.codepoint);
-    _ensureNativePosition();
+    final length = graphemeLength;
+    if (length == 0) return '';
+    if (length == 1) return String.fromCharCode(codepoint);
+    _ensureBindingPosition();
     return String.fromCharCodes(
-      bindings.render.rowCellsGetGraphemes(_handle, _graphemeLen),
+      bindings.render.rowCellsGetGraphemes(_handle, length),
     );
   }
 
@@ -110,184 +118,206 @@ final class CellIterator() {
   /// Apply any color changes for bold text separately.
   RgbColor? get foreground => _rgb(foregroundArgb);
 
-  /// Resolved foreground as packed ARGB int, or null if unset.
+  /// The [foreground] as `0xAARRGGBB`, or null for the default foreground.
   int? get foregroundArgb {
-    _ensureCurrent();
-    _ensureNativePosition();
+    _ensurePositioned();
+    _ensureBindingPosition();
     return bindings.render.rowCellsGetFgColorArgb(_handle);
   }
 
-  /// Number of codepoints in the current cell's grapheme cluster (0 =
-  /// empty).
+  /// Number of Unicode code points in the cell, or zero for an empty cell.
+  @pragma('vm:prefer-inline')
   int get graphemeLength {
-    _ensureMetadata();
+    if (_hasPackedCell) {
+      final cell = _packedCell;
+      if (!cell.hasGrapheme) return cell.codepoint == 0 ? 0 : 1;
+    }
+    if (!_metadataValid) _refreshMetadata();
+    // Packed clusters need a separate query only when their length is read.
+    if (_graphemeLen < 0) {
+      _ensureBindingPosition();
+      _graphemeLen = bindings.render.rowCellsGetGraphemeLen(_handle);
+    }
     return _graphemeLen;
   }
 
   /// Whether the current cell has a hyperlink (OSC 8).
+  @pragma('vm:prefer-inline')
   bool get hasHyperlink {
-    _ensureMetadata();
-    if (_rawCellsAvailable) return _rawCellData.hasHyperlink;
-    return bindings.render.cellGetHasHyperlink(_fallbackCell!);
+    return _hasPackedCell ? _packedCell.hasHyperlink : _unpackedHasHyperlink;
   }
 
   /// Whether the current cell has non-default styling attributes.
   bool get hasStyling {
-    _ensureCurrent();
-    if (_rawCellsAvailable) {
-      if (!_metadataValid) _refreshMetadata();
-      return _rawCellData.styleId != 0;
-    }
+    if (_hasPackedCell) return _packedCell.styleId != 0;
+    if (_rawCellsAvailable) return _metadata.styleId != 0;
     return bindings.render.rowCellsGetHasStyling(_handle);
   }
 
   /// Whether the current cell contains any text.
-  bool get hasText {
-    _ensureMetadata();
-    return _graphemeLen > 0;
-  }
+  bool get hasText => graphemeLength > 0;
 
   /// Whether the current cell is protected (DECSCA).
+  @pragma('vm:prefer-inline')
   bool get isProtected {
-    _ensureMetadata();
-    if (_rawCellsAvailable) return _rawCellData.isProtected;
-    return bindings.render.cellGetProtected(_fallbackCell!);
+    return _hasPackedCell ? _packedCell.isProtected : _unpackedIsProtected;
   }
 
-  /// Whether the current cell is contained within the current selection.
-  ///
-  /// Returns true when the cell's column is within the current row's
-  /// row-local selection range, and false otherwise. Rendering colors,
-  /// inversion, etc are caller policy.
+  /// Whether the selection in the snapshot includes the current cell.
   bool get isSelected {
-    _ensureCurrent();
+    _ensurePositioned();
     if (_rawCellsAvailable) {
       final range = _rowIterator!.selection;
       return range != null && _col >= range.startCol && _col <= range.endCol;
     }
-    if (!_selectedValid) {
-      _isSelected = bindings.render.rowCellsGetSelected(_handle);
-      _selectedValid = true;
-    }
-    return _isSelected;
+    return _isSelected ??= bindings.render.rowCellsGetSelected(_handle);
   }
 
   /// Semantic content type of the current cell.
+  @pragma('vm:prefer-inline')
   CellSemanticContent get semanticContent {
-    _ensureMetadata();
-    if (_rawCellsAvailable) return _rawCellData.semanticContent;
+    if (_hasPackedCell) return _packedCell.semanticContent;
+    final data = _metadata;
+    if (_rawCellsAvailable) return data.semanticContent;
     return bindings.render.cellGetSemanticContent(_fallbackCell!);
   }
 
-  /// Style of the current cell. Cached per style id to avoid redundant
-  /// lookups across cells sharing the same style.
+  /// An immutable snapshot of the current cell's text style.
+  ///
+  /// Palette colors retain their indices. Use [foreground] and [background]
+  /// for resolved colors.
   @pragma('vm:prefer-inline')
   Style get style {
-    _ensureMetadata();
-    if (_rawCellData.styleId != _prevStyleId) {
-      if (_rawCellData.styleId == 0) {
-        _cachedStyle = const Style();
-      } else {
-        _ensureNativePosition();
-        bindings.render.rowCellsGetStyle(_handle, _style);
-        _cachedStyle = _style.value;
-      }
-      _prevStyleId = _rawCellData.styleId;
-    }
-    return _cachedStyle;
+    final id = styleId;
+    return id == 0 ? const Style() : _styleWords(id).value;
   }
 
-  /// Internal style identifier scoped to the current row.
+  /// The style identifier within this row. Zero means the default style.
   ///
   /// Equal identifiers in other rows may refer to different styles.
+  @pragma('vm:prefer-inline')
   int get styleId {
-    _ensureMetadata();
-    return _rawCellData.styleId;
+    return _hasPackedCell ? _packedCell.styleId : _metadata.styleId;
   }
 
-  /// Cell width: [CellWide.narrow], [CellWide.wide], or
-  /// [CellWide.spacerTail] (the second cell of a wide character).
+  /// Whether the cell holds a narrow character, a wide character, or a spacer.
+  ///
+  /// [CellWide.spacerTail] follows a wide character. [CellWide.spacerHead]
+  /// fills the last column when a wide character wraps to the next row.
+  @pragma('vm:prefer-inline')
   CellWide get wide {
-    _ensureMetadata();
-    return _rawCellData.wide;
+    return _hasPackedCell ? _packedCell.wide : _metadata.wide;
   }
 
-  /// Releases the native iterator handle.
+  // Only text cells can infer the default background from style ID zero.
+  // Other cells can store a palette index directly.
+  bool get _hasDefaultBackground =>
+      _rawCellData.styleId == 0 &&
+      (_rawCellData.contentTag == .codepoint ||
+          _rawCellData.contentTag == .codepointGrapheme);
+
+  bool get _metadataValid => _metadataCol == _col;
+  bool get _rawCellsAvailable => _rawLength >= 0;
+  bool get _useNativeAddress => usesNativeCellAddress && _packedAddress != 0;
+
+  // Only next and select set an address, after checking the column.
+  // JavaScript indexes the row by column. Check its lifetime first.
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  bool get _hasPackedCell {
+    _ensureCurrent();
+    if (usesCellAddress && _cellAddress != 0) return true;
+    _requireColumn();
+    return !usesCellAddress && _packedAddress != 0;
+  }
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  PackedCellReader get _packedCell =>
+      readCurrentCell(_cellAddress, _rawCells.webCells, _col);
+
+  /// Releases the iterator. Calling this more than once is safe.
+  ///
+  /// All other operations throw [StateError] after disposal.
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _rowIterator = null;
-    _nativeCol = -1;
-    _rawCells = null;
-    _rawCellsAvailable = false;
+    _bindingCol = -1;
+    _rawCells.webCells = null;
+    _clearRawCells();
     _invalidate();
     bindings.render.rowCellsFree(_handle);
     _finalizer.detach(this);
   }
 
-  /// Advances to the next cell. Returns true when a cell is available and
-  /// the getter properties reflect it; returns false when the row is
-  /// exhausted.
+  /// Advances to the next cell and returns false at the end of the row.
+  ///
+  /// When it returns false, the last cell remains readable until the row
+  /// changes or the iterator is reset or disposed.
   @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
   bool next() {
     _ensureCurrent();
-    if (!_rawCellsAvailable || _col + 1 >= _rawCells!.length) {
-      _ensureNativePosition();
-      if (!bindings.render.rowCellsNext(_handle)) return false;
-      _nativeCol++;
-      _rawCellsAvailable = false;
+    if (_col + 1 < _rawLength) {
+      _moveTo(_col + 1);
+      return true;
     }
-    _col++;
-    _invalidate();
-    return true;
+    return _nextFromBindings();
   }
 
-  /// Rebinds this iterator to the current row of [rowIterator] and
-  /// rewinds to the first cell.
+  /// Starts a new pass over the current row of [rowIterator].
   ///
-  /// The row iterator must be positioned on a valid row (i.e. its most
-  /// recent [RowIterator.next] must have returned true). Subsequent
-  /// [next] / [select] calls read cells from that row.
+  /// Call [next] to move to the first cell or [select] to choose a column.
+  /// Throws [StateError] if [rowIterator] has no current row.
   void reset(RowIterator rowIterator) {
-    final handle = _requireHandle();
+    if (_disposed) throw StateError('CellIterator has been disposed');
     rowIterator._ensurePositioned();
     _rowIterator = null;
-    _rawCellsAvailable = false;
-    _prevStyleId = -1;
+    _clearRawCells();
+    _styleCacheValid = false;
     _invalidate();
-    bindings.render.rowCellsInit(handle, rowIterator._handle);
-    final rawCells = _rawCells ??= RawCellsView();
-    _rawCellsAvailable = bindings.render.rowIteratorGetRawCells(
+    final available = bindings.render.rowIteratorGetRawCells(
       rowIterator._handle,
-      rawCells,
+      _rawCells,
     );
+    if (available) {
+      _rawLength = _rawCells.length;
+      _packedAddress = _rawCells.packedAddressFor(
+        rowIterator._renderState!._cols,
+      );
+    }
+    if (_useNativeAddress) {
+      _bindingCol = _unbound;
+    } else {
+      bindings.render.rowCellsInit(_handle, rowIterator._handle);
+      _bindingCol = -1;
+    }
     _rowIterator = rowIterator;
     _rowPositionGeneration = rowIterator._positionGeneration;
     _col = -1;
-    _nativeCol = -1;
   }
 
-  /// Positions the iterator at column [col] within the current row so
-  /// subsequent reads reflect that cell.
+  /// Moves to the zero-based column [col] in the current row.
   ///
-  /// Can be used instead of or mixed with [next] for random access.
-  /// Calling [next] after [select] advances from the selected position.
+  /// The next call to [next] advances from that column.
   ///
   /// Throws [InvalidValueException] if [col] is out of range.
   void select(int col) {
     _ensureCurrent();
-    bindings.render.rowCellsSelect(_handle, col);
-    _col = col;
-    _nativeCol = col;
+    if (col < 0 || col > 0xffff || (_useNativeAddress && col >= _rawLength)) {
+      throw const InvalidValueException();
+    }
+    if (!_useNativeAddress) {
+      bindings.render.rowCellsSelect(_handle, col);
+      _bindingCol = col;
+    }
+    _moveTo(col);
     _invalidate();
   }
 
-  LibGhosttyHandle _requireHandle() {
-    if (_disposed) throw StateError('CellIterator has been disposed');
-    return _handle;
-  }
-
   @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
   void _ensureCurrent() {
     final rowIterator = _rowIterator;
     if (rowIterator == null ||
@@ -296,6 +326,134 @@ final class CellIterator() {
             rowIterator._renderState!._generation) {
       _throwInvalidCurrent(rowIterator);
     }
+  }
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  RawCellData get _metadata {
+    if (!_metadataValid) _refreshMetadata();
+    return _rawCellData;
+  }
+
+  // Keep the metadata and binding fallbacks out of the packed getters so
+  // dart2js can inline the packed flag reads in a cell scan.
+  @pragma('vm:prefer-inline')
+  bool get _unpackedHasHyperlink {
+    final data = _metadata;
+    if (_rawCellsAvailable) return data.hasHyperlink;
+    return bindings.render.cellGetHasHyperlink(_fallbackCell!);
+  }
+
+  @pragma('vm:prefer-inline')
+  bool get _unpackedIsProtected {
+    final data = _metadata;
+    if (_rawCellsAvailable) return data.isProtected;
+    return bindings.render.cellGetProtected(_fallbackCell!);
+  }
+
+  @pragma('vm:prefer-inline')
+  void _ensureBindingPosition() {
+    if (_bindingCol == _col) return;
+    if (_bindingCol == _unbound) {
+      bindings.render.rowCellsInit(_handle, _rowIterator!._handle);
+      _bindingCol = -1;
+    }
+    if (_bindingCol + 1 != _col || !bindings.render.rowCellsNext(_handle)) {
+      bindings.render.rowCellsSelect(_handle, _col);
+    }
+    _bindingCol = _col;
+  }
+
+  @pragma('vm:prefer-inline')
+  void _ensurePositioned() {
+    _ensureCurrent();
+    _requireColumn();
+  }
+
+  void _requireColumn() {
+    if (_col < 0) throw StateError('CellIterator is not positioned on a cell');
+  }
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  void _moveTo(int col) {
+    _col = col;
+    if (usesCellAddress && _packedAddress != 0) {
+      _cellAddress = _packedAddress + col * PackedCell.size;
+    }
+  }
+
+  void _clearRawCells() {
+    _rawLength = -1;
+    _packedAddress = 0;
+    _cellAddress = 0;
+  }
+
+  void _invalidate() {
+    _fallbackCell = null;
+    _metadataCol = -1;
+    _isSelected = null;
+  }
+
+  bool _nextFromBindings() {
+    // A short packed view can still have scalar cells after its last entry.
+    if (_rawLength == _rowIterator!._renderState!._cols) {
+      return false;
+    }
+    _ensureBindingPosition();
+    if (!bindings.render.rowCellsNext(_handle)) return false;
+    _bindingCol++;
+    _clearRawCells();
+    _col++;
+    _invalidate();
+    return true;
+  }
+
+  void _refreshFallback() {
+    _clearRawCells();
+    _ensureBindingPosition();
+    final rowCell = bindings.render.rowCellsGetSummary(_handle);
+    final rawCell = rowCell.rawCell;
+    _graphemeLen = rowCell.graphemeLen;
+    _isSelected = rowCell.selected;
+
+    final cell = bindings.render.cellGetSummary(rawCell);
+    _fallbackCell = rawCell;
+    _rawCellData.styleId = cell.styleId;
+    _rawCellData.codepoint = _graphemeLen > 0 ? cell.codepoint : 0;
+    _rawCellData.wide = cell.wide;
+    _metadataCol = _col;
+  }
+
+  void _refreshMetadata() {
+    if (_rawCellsAvailable &&
+        bindings.render.decodeRawCell(_rawCells, _col, _rawCellData)) {
+      _graphemeLen = _rawCellData.hasGrapheme
+          ? -1
+          : _rawCellData.codepoint == 0
+          ? 0
+          : 1;
+      _metadataCol = _col;
+      return;
+    }
+    _refreshFallback();
+  }
+
+  @pragma('vm:prefer-inline')
+  CellStyleWords _styleWords(int id) {
+    if (!_styleCacheValid) {
+      _styleIds.fillRange(0, _styleSlots, 0);
+      _styleCacheValid = true;
+    }
+    // Compare the full row-local ID so a collision only costs a lookup.
+    final slot = id & (_styleSlots - 1);
+    if (_styleIds[slot] != id) {
+      _ensureBindingPosition();
+      // Set the ID last so a failed lookup leaves the previous entry intact.
+      bindings.render.rowCellsGetStyle(_handle, _styles[slot]);
+      _styleIds[slot] = id;
+    }
+    return _styles[slot];
   }
 
   Never _throwInvalidCurrent(RowIterator? rowIterator) {
@@ -313,60 +471,6 @@ final class CellIterator() {
       throw StateError('RenderState has been disposed');
     }
     throw StateError('CellIterator has been invalidated by a render update');
-  }
-
-  @pragma('vm:prefer-inline')
-  void _ensureMetadata() {
-    _ensureCurrent();
-    if (!_metadataValid) _refreshMetadata();
-  }
-
-  void _invalidate() {
-    _fallbackCell = null;
-    _metadataValid = false;
-    _selectedValid = false;
-  }
-
-  @pragma('vm:prefer-inline')
-  void _ensureNativePosition() {
-    if (_nativeCol == _col) return;
-    if (_nativeCol + 1 != _col || !bindings.render.rowCellsNext(_handle)) {
-      bindings.render.rowCellsSelect(_handle, _col);
-    }
-    _nativeCol = _col;
-  }
-
-  void _refreshMetadata() {
-    _fallbackCell = null;
-    if (_rawCellsAvailable) {
-      if (bindings.render.decodeRawCell(_rawCells!, _col, _rawCellData)) {
-        if (_rawCellData.hasGrapheme) _ensureNativePosition();
-        _graphemeLen = _rawCellData.hasGrapheme
-            ? bindings.render.rowCellsGetGraphemeLen(_handle)
-            : _rawCellData.codepoint == 0
-            ? 0
-            : 1;
-        _selectedValid = true;
-        _metadataValid = true;
-        return;
-      }
-      _rawCellsAvailable = false;
-    }
-
-    _rawCellData.contentTag = .codepoint;
-    _ensureNativePosition();
-    final rowCell = bindings.render.rowCellsGetSummary(_handle);
-    final rawCell = rowCell.rawCell;
-    _graphemeLen = rowCell.graphemeLen;
-    _isSelected = rowCell.selected;
-    _selectedValid = true;
-
-    final cell = bindings.render.cellGetSummary(rawCell);
-    _fallbackCell = rawCell;
-    _rawCellData.styleId = cell.styleId;
-    _rawCellData.codepoint = _graphemeLen > 0 ? cell.codepoint : 0;
-    _rawCellData.wide = cell.wide;
-    _metadataValid = true;
   }
 
   static RgbColor? _rgb(int? argb) => argb == null

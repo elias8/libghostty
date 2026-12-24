@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:libghostty/libghostty.dart';
 import 'package:test/test.dart';
@@ -7,23 +6,20 @@ import 'package:test/test.dart';
 import '../../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
-  test(
-    'preserves supplementary codepoints through reusable public iterators',
-    () {
+  group('CellIterator', () {
+    test('preserves emoji and combining marks when reused', () {
       final terminal = Terminal(cols: 12, rows: 1);
+      addTearDown(terminal.dispose);
       final state = RenderState();
+      addTearDown(state.dispose);
       final rows = RowIterator();
+      addTearDown(rows.dispose);
       final cells = CellIterator();
-      addTearDown(() {
-        cells.dispose();
-        rows.dispose();
-        state.dispose();
-        terminal.dispose();
-      });
+      addTearDown(cells.dispose);
 
-      terminal.write(Uint8List.fromList(utf8.encode('🙂e\u0301')));
+      terminal.write(utf8.encode('🙂e\u0301'));
       state.update(terminal);
 
       rows.reset(state);
@@ -48,13 +44,13 @@ void main() {
 
       cells.reset(rows);
 
-      expect(() => cells.codepoint, throwsA(isA<InvalidValueException>()));
+      expect(() => cells.codepoint, throwsStateError);
 
       expect(cells.next(), isTrue);
       expect(cells.codepoint, 128578);
       state.update(terminal);
 
       expect(() => cells.codepoint, throwsStateError);
-    },
-  );
+    });
+  });
 }

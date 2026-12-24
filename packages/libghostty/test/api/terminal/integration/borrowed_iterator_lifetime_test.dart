@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 import '../../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('borrowed iterator lifetime', () {
     late Terminal terminal;
