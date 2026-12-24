@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('MouseEvent', () {
     late MouseEvent event;
@@ -12,6 +12,12 @@ void main() {
     setUp(() => event = MouseEvent());
 
     tearDown(() => event.dispose());
+
+    test('rejects positions outside the finite float range', () {
+      for (final x in [double.nan, double.infinity, 1e100]) {
+        expect(() => event.setPosition(x: x, y: 1), throwsRangeError);
+      }
+    });
 
     group('constructor', () {
       test('initializes default state', () {

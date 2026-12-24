@@ -23,10 +23,11 @@ final class const RenderOverscan({
   String toString() => 'RenderOverscan(above: $above, below: $below)';
 }
 
-/// Opaque identity for a row across render-state updates.
+/// Identifies the same row across render updates.
 ///
-/// Compare values for equality or use them as map keys. The words have no
-/// meaning outside equality and preserve the complete upstream 128-bit id.
+/// Compare IDs for equality or use them as map keys. A row can keep its
+/// ID when its contents change. Check the row's dirty flag before reusing
+/// cached content.
 @immutable
 final class const RenderRowId({
   /// First opaque word of the row id.
@@ -35,6 +36,9 @@ final class const RenderRowId({
   /// Second opaque word of the row id.
   required final BigInt word1,
 }) {
+  /// Creates an opaque row id from its two unsigned 64-bit words.
+  this;
+
   @override
   int get hashCode => Object.hash(word0, word1);
 
@@ -183,37 +187,20 @@ final class const SgrAttribute({
   final SgrUnderline underlineStyle = SgrUnderline.none,
 });
 
-/// SGR style applied to a terminal cell.
+/// The colors and text attributes of a terminal cell.
 ///
-/// Combines text attributes (bold, italic, etc.), foreground/background
-/// colors, and underline style/color. All attributes default to off,
-/// colors default to [DefaultColor], and underline defaults to
-/// [SgrUnderline.none].
+/// By default, text uses the terminal's foreground and background colors
+/// with no underline or other attributes.
 @immutable
 final class const Style({
-  /// Whether bold (SGR 1) is active.
-  final bool bold = false,
-
-  /// Whether italic (SGR 3) is active.
-  final bool italic = false,
-
-  /// Whether faint/dim (SGR 2) is active.
-  final bool faint = false,
-
-  /// Whether blink (SGR 5/6) is active.
-  final bool blink = false,
-
-  /// Whether inverse/reverse video (SGR 7) is active.
-  final bool inverse = false,
-
-  /// Whether invisible (SGR 8) is active.
-  final bool invisible = false,
-
-  /// Whether overline (SGR 53) is active.
-  final bool overline = false,
-
-  /// Whether strikethrough (SGR 9) is active.
-  final bool strikethrough = false,
+  bool bold = false,
+  bool italic = false,
+  bool faint = false,
+  bool blink = false,
+  bool inverse = false,
+  bool invisible = false,
+  bool strikethrough = false,
+  bool overline = false,
 
   /// Foreground color. [DefaultColor] when no color is explicitly set.
   final CellColor foreground = const DefaultColor(),
@@ -227,33 +214,49 @@ final class const Style({
   /// Underline color, or null when using the foreground color.
   final CellColor? underlineColor,
 }) {
+  // Keep the eight independent attributes in one word per style.
+  final int _flags =
+      (bold ? 1 : 0) |
+      (italic ? 2 : 0) |
+      (faint ? 4 : 0) |
+      (blink ? 8 : 0) |
+      (inverse ? 16 : 0) |
+      (invisible ? 32 : 0) |
+      (strikethrough ? 64 : 0) |
+      (overline ? 128 : 0);
+
+  /// Whether blink (SGR 5/6) is active.
+  bool get blink => _flags & 8 != 0;
+
+  /// Whether bold (SGR 1) is active.
+  bool get bold => _flags & 1 != 0;
+
+  /// Whether faint/dim (SGR 2) is active.
+  bool get faint => _flags & 4 != 0;
+
   @override
-  int get hashCode => Object.hash(
-    bold,
-    italic,
-    faint,
-    blink,
-    inverse,
-    invisible,
-    overline,
-    strikethrough,
-    foreground,
-    background,
-    underline,
-    underlineColor,
-  );
+  int get hashCode =>
+      Object.hash(_flags, foreground, background, underline, underlineColor);
+
+  /// Whether inverse/reverse video (SGR 7) is active.
+  bool get inverse => _flags & 16 != 0;
+
+  /// Whether invisible (SGR 8) is active.
+  bool get invisible => _flags & 32 != 0;
+
+  /// Whether italic (SGR 3) is active.
+  bool get italic => _flags & 2 != 0;
+
+  /// Whether overline (SGR 53) is active.
+  bool get overline => _flags & 128 != 0;
+
+  /// Whether strikethrough (SGR 9) is active.
+  bool get strikethrough => _flags & 64 != 0;
 
   @override
   bool operator ==(Object other) =>
       other is Style &&
-      other.bold == bold &&
-      other.italic == italic &&
-      other.faint == faint &&
-      other.blink == blink &&
-      other.inverse == inverse &&
-      other.invisible == invisible &&
-      other.overline == overline &&
-      other.strikethrough == strikethrough &&
+      other._flags == _flags &&
       other.foreground == foreground &&
       other.background == background &&
       other.underline == underline &&

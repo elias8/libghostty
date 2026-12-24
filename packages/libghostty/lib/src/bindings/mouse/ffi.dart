@@ -1,56 +1,50 @@
-import 'dart:convert';
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
+import '../native_scratch.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'mouse.dart';
 
 final class const FfiMouseBindings() implements MouseBindings {
   @override
-  String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) {
-    final lengthBytes = sizeOf<Size>();
-    var capacity = 128;
-    var allocation = calloc<Uint8>(lengthBytes + capacity);
-    try {
-      var length = allocation.cast<Size>();
-      var buffer = (allocation + lengthBytes).cast<Uint8>();
-      var result = native.ghostty_mouse_encoder_encode(
-        Pointer.fromAddress(encoder.value),
-        Pointer.fromAddress(event.value),
+  String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event) =>
+      _encode(encoder, event, decodeBorrowedUtf8);
+
+  @override
+  Uint8List mouseEncoderEncodeBytes(
+    LibGhosttyHandle encoder,
+    LibGhosttyHandle event,
+  ) => _encode(encoder, event, Uint8List.fromList);
+
+  T _encode<T>(
+    LibGhosttyHandle encoder,
+    LibGhosttyHandle event,
+    T Function(Uint8List) read,
+  ) {
+    return encodeReport(
+      (buffer, capacity, length) => native.ghostty_mouse_encoder_encode(
+        .fromAddress(encoder.value),
+        .fromAddress(event.value),
         buffer,
         capacity,
         length,
-      );
-      if (result == .outOfSpace) {
-        capacity = length.value;
-        calloc.free(allocation);
-        allocation = nullptr;
-        allocation = calloc<Uint8>(lengthBytes + capacity);
-        length = allocation.cast<Size>();
-        buffer = (allocation + lengthBytes).cast<Uint8>();
-        result = native.ghostty_mouse_encoder_encode(
-          Pointer.fromAddress(encoder.value),
-          Pointer.fromAddress(event.value),
-          buffer,
-          capacity,
-          length,
-        );
-      }
-      checkResultCode(result.value, operation: 'ghostty_mouse_encoder_encode');
-      return utf8.decode(buffer.cast<Uint8>().asTypedList(length.value));
-    } finally {
-      calloc.free(allocation);
-    }
+      ),
+      read,
+      'ghostty_mouse_encoder_encode',
+    );
   }
 
   @override
   void mouseEncoderFree(LibGhosttyHandle encoder) {
     native.ghostty_mouse_encoder_free(.fromAddress(encoder.value));
+    encoderScratch.release();
   }
 
   @override
@@ -59,6 +53,7 @@ final class const FfiMouseBindings() implements MouseBindings {
       final out = arena<Pointer<native.MouseEncoderImpl>>();
       final result = native.ghostty_mouse_encoder_new(nullptr, out);
       checkResultCode(result.value, operation: 'ghostty_mouse_encoder_new');
+      encoderScratch.retain();
       return .fromAddress(out.value.address);
     });
   }

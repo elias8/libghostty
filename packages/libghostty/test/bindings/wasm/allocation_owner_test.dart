@@ -1,55 +1,60 @@
 @Tags(['wasm'])
 library;
 
-import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
-
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
-import 'package:libghostty/src/bindings/wasm/allocation_owner.dart';
+import 'package:libghostty/src/bindings/formatter/wasm.dart';
+import 'package:libghostty/src/bindings/kitty_graphics/wasm.dart';
+import 'package:libghostty/src/bindings/render/wasm.dart';
+import 'package:libghostty/src/bindings/selection/wasm.dart';
+import 'package:libghostty/src/bindings/snapshot/wasm.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:libghostty/src/types/exceptions.dart';
 import 'package:test/test.dart';
 
+import '../helpers/wasm_binding_fixture.dart';
+
 void main() {
-  group('WasmAllocationOwner', () {
-    group('rollback', () {
-      test('construction allocations roll back exactly and can be retried', () {
-        var attempts = 0;
-        var failAt = 3;
-        final frees = <(int, int)>[];
-        final exportsObject = newJsObject()
-          ..['ghostty_wasm_alloc'] = ((JSNumber length) {
-            attempts++;
-            if (attempts == failAt) return 0.toJS;
-            return (attempts * 32).toJS;
-          }).toJS
-          ..['ghostty_wasm_free'] = ((JSNumber pointer, JSNumber length) {
-            frees.add((pointer.toDartInt, length.toDartInt));
-          }).toJS;
-        final exports = GhosttyExports(exportsObject);
-        final failedOwner = WasmAllocationOwner(exports);
+  group('Wasm binding construction', () {
+    final fixture = WasmBindingFixture();
+    setUpAll(fixture.load);
+    tearDownAll(fixture.close);
 
-        failedOwner.allocate(11);
-        failedOwner.allocate(19);
-        expect(
-          () => failedOwner.allocate(23),
-          throwsA(isA<OutOfMemoryException>()),
-        );
-        failedOwner.rollback();
+    final constructors = <String, Object Function(GhosttyExports)>{
+      'formatter': (exports) => WasmFormatterBindings(exports, fixture.layout),
+      'kitty graphics': (exports) =>
+          WasmKittyGraphicsBindings(exports, fixture.layout),
+      'render': (exports) => WasmRenderBindings(exports, fixture.layout),
+      'selection': (exports) => WasmSelectionBindings(exports, fixture.layout),
+      'snapshot': WasmSnapshotBindings.new,
+    };
 
-        expect(frees, [(64, 19), (32, 11)]);
+    for (final MapEntry(key: name, value: construct) in constructors.entries) {
+      test('$name rolls back each failed allocation and succeeds on retry', () {
+        final baseline = FaultExports();
+        construct(baseline.exports);
+        expect(baseline.allocations, isNotEmpty);
+        expect(baseline.frees, isEmpty);
 
-        failAt = -1;
-        final retryOwner = WasmAllocationOwner(exports);
-        final first = retryOwner.allocate(7);
-        final second = retryOwner.allocate(13);
+        for (var failure = 1; failure <= baseline.attempts; failure++) {
+          final harness = FaultExports()..failAt = failure;
+          expect(
+            () => construct(harness.exports),
+            throwsA(isA<OutOfMemoryException>()),
+          );
+          expect(harness.frees, hasLength(failure - 1));
+          expect(harness.frees, harness.allocations.reversed);
 
-        expect((first, second), (128, 160));
+          harness.failAt = null;
+          harness.frees.clear();
+          harness.allocations.clear();
+          construct(harness.exports);
 
-        retryOwner.commit();
-
-        expect(frees, [(64, 19), (32, 11)]);
+          expect(
+            harness.allocations.map((block) => block.$2),
+            baseline.allocations.map((block) => block.$2),
+          );
+          expect(harness.frees, isEmpty);
+        }
       });
-    });
+    }
   });
 }

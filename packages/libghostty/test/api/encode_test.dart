@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 import '../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('FocusEvent', () {
     group('encode', () {
@@ -17,6 +17,18 @@ void main() {
 
   group('SizeReportStyle', () {
     group('encode', () {
+      test('does not truncate the reported size', () {
+        expect(
+          () => SizeReportStyle.mode2048.encode(
+            rows: 65537,
+            columns: 1,
+            cellWidth: 1,
+            cellHeight: 1,
+          ),
+          throwsRangeError,
+        );
+      });
+
       test('returns size report sequences', () {
         final mode2048 = SizeReportStyle.mode2048.encode(
           rows: 24,

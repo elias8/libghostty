@@ -26,17 +26,10 @@ final class WasmFormatterBindings._(
   late int _formatBufferCapacity;
   late int _written;
 
-  factory(GhosttyExports exports, Layouts layout) {
-    final owner = WasmAllocationOwner(exports);
-    try {
-      final bindings = WasmFormatterBindings._(exports, layout, owner);
-      owner.commit();
-      return bindings;
-    } on Object {
-      owner.rollback();
-      rethrow;
-    }
-  }
+  factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
+    exports,
+    (owner) => WasmFormatterBindings._(exports, layout, owner),
+  );
 
   this {
     _formatBufferCapacity = 4096;
@@ -78,7 +71,7 @@ final class WasmFormatterBindings._(
     LibGhosttyHandle formatter,
     RawSelection? selection,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       var selected = 0;
       if (selection != null) {
@@ -116,7 +109,7 @@ final class WasmFormatterBindings._(
     FormatterExtra extra = const FormatterExtra(),
     RawSelection? selection,
   }) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,

@@ -5,10 +5,10 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:libghostty/src/bindings/system/wasm.dart';
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
 import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
+import 'package:libghostty/src/types/exceptions.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart' as web;
 
@@ -26,6 +26,40 @@ void main() {
   tearDownAll(fixture.close);
 
   group('WasmSystemBindings', () {
+    test('failed replacement and clear preserve the old callback', () {
+      final table = web.Table(
+        web.TableDescriptor(element: 'anyfunc', initial: 1),
+      );
+      var fail = false;
+      final object = JSObject()
+        ..['memory'] = fixture.exports.memory
+        ..['__indirect_function_table'] = table
+        ..['ghostty_sys_set'] = ((
+          JSNumber _,
+          JSNumber _,
+        ) => (fail ? -2 : 0).toJS).toJS;
+      final system = WasmSystemBindings(GhosttyExports(object), layout);
+      system.sysSetRandomSecure((_) => false);
+      final first = table.get(1);
+      fail = true;
+      for (var i = 0; i < 10; i++) {
+        expect(
+          () => system.sysSetRandomSecure((_) => true),
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(
+          system.sysClearRandomSecure,
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(table.get(1) == first, isTrue);
+        expect(table.get(2), isNull);
+      }
+      expect(table.length, 3);
+      fail = false;
+      system.sysClearRandomSecure();
+      expect(table.get(1), isNull);
+    });
+
     group('sysSetRandomSecure', () {
       test('secure random callback writes bytes after memory growth', () {
         final wasmMemory = web.Memory(
@@ -34,7 +68,7 @@ void main() {
         final table = web.Table(
           web.TableDescriptor(element: 'anyfunc', initial: 0),
         );
-        final object = newJsObject()
+        final object = JSObject()
           ..['memory'] = wasmMemory
           ..['__indirect_function_table'] = table;
         var callbackIndex = -1;

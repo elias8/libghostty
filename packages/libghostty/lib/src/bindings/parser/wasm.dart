@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocator.dart';
@@ -28,7 +29,7 @@ final class WasmParserBindings(
 
   @override
   String? oscCommandWindowTitle(LibGhosttyHandle command) {
-    final out = _requirePointer(_exports.allocateOpaque());
+    final out = _requirePointer(_exports.allocateBytes(_layout.stringSize));
     try {
       final present = _exports.ghostty_osc_command_data(
         command.value,
@@ -37,17 +38,18 @@ final class WasmParserBindings(
       );
       if (present == Result.noValue.value) return null;
       checkResultCode(present, operation: 'ghostty_osc_command_data');
-      final pointer = _exports.ghostty_wasm_take_opaque(out);
-      if (pointer == 0) return null;
-      return _memory.readCString(pointer);
+      final data = _memory.readPtr(out);
+      final length = _memory.readU32(out + _layout.stringLen);
+      // The parser owns the length-delimited bytes.
+      return decodeBorrowedUtf8(_memory.readBytes(data, length));
     } finally {
-      _exports.freeOpaque(out);
+      _exports.freeBytes(out, _layout.stringSize);
     }
   }
 
   @override
   RawOscUnknownCommandData? oscCommandUnknownData(LibGhosttyHandle command) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final content = frame.variableAddress(0, _layout.stringSize);
       final contentResult = _exports.ghostty_osc_command_data(
@@ -184,7 +186,7 @@ final class WasmParserBindings(
     List<int> params,
     List<String>? separators,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final paramsPointer = frame.variableAddress(
         0,
@@ -254,7 +256,7 @@ final class WasmParserBindings(
   }
 
   SgrAttribute _readSgrRgb(SgrAttributeTag tag, int value) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final r = frame.variableAddress(0, 1);
       final g = frame.variableAddress(1, 1);
@@ -274,7 +276,7 @@ final class WasmParserBindings(
   }
 
   SgrAttribute _readSgrUnknown(int value) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final fullOut = frame.variableAddress(
         0,

@@ -49,7 +49,7 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     TerminalCompressionMode mode,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(
         0,
@@ -71,7 +71,7 @@ final class WasmTerminalBindings(
 
   @override
   int terminalCompressionActivity(LibGhosttyHandle terminal) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final out = frame.variableAddress(0, 8, alignment: 8);
       final result = _exports.ghostty_terminal_compression_activity(
@@ -90,7 +90,7 @@ final class WasmTerminalBindings(
 
   @override
   Uint8List terminalContinuationGet(LibGhosttyHandle terminal) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final written = frame.variableAddress(
         0,
@@ -130,7 +130,7 @@ final class WasmTerminalBindings(
     ContinuationWriter writer,
   ) {
     void write() {
-      final frame = _scratch.acquire(const []);
+      final frame = _scratch.acquire();
       Object? resultError;
       StackTrace? resultStackTrace;
       try {
@@ -282,7 +282,7 @@ final class WasmTerminalBindings(
   @override
   TerminalGeometry terminalGetGeometry(LibGhosttyHandle terminal) {
     const keys = <TerminalData>[.cols, .rows, .widthPx, .heightPx];
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final keyPointers = frame.variableAddress(
         0,
@@ -370,7 +370,7 @@ final class WasmTerminalBindings(
 
   @override
   bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       return _readOptionalBool(
         terminal,
@@ -738,7 +738,7 @@ final class WasmTerminalBindings(
     TerminalScrollViewportTag tag,
     int delta,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(
         0,
@@ -1632,7 +1632,7 @@ final class WasmTerminalBindings(
   void terminalVtWrite(LibGhosttyHandle terminal, Uint8List data) {
     if (data.isEmpty) return;
     final hasCallbacks = _callbacks.isNotEmpty;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     if (hasCallbacks) _replyWriteDepth++;
     try {
       final pointer = frame.variableAddress(0, data.length);
@@ -1672,7 +1672,7 @@ final class WasmTerminalBindings(
   @override
   int? terminalWriteUntilGround(LibGhosttyHandle terminal, Uint8List data) {
     final hasCallbacks = _callbacks.isNotEmpty;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     if (hasCallbacks) _replyWriteDepth++;
     try {
       final pointer = data.isEmpty ? 0 : frame.variableAddress(0, data.length);

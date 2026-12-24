@@ -6,6 +6,7 @@ import 'package:ffi/ffi.dart';
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'parser.dart';
@@ -31,7 +32,7 @@ final class const FfiParserBindings() implements ParserBindings {
       );
       if (present == .noValue) return null;
       checkResultCode(present.value, operation: 'ghostty_osc_command_data');
-      return out.ref.ptr.cast<Utf8>().toDartString(length: out.ref.len);
+      return decodeBorrowedUtf8(out.ref.ptr.asTypedList(out.ref.len));
     });
   }
 

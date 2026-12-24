@@ -1,9 +1,15 @@
+import 'dart:typed_data';
+
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
 abstract interface class MouseBindings() {
   String mouseEncoderEncode(LibGhosttyHandle encoder, LibGhosttyHandle event);
+  Uint8List mouseEncoderEncodeBytes(
+    LibGhosttyHandle encoder,
+    LibGhosttyHandle event,
+  );
   void mouseEncoderFree(LibGhosttyHandle encoder);
   LibGhosttyHandle mouseEncoderNew();
   void mouseEncoderReset(LibGhosttyHandle encoder);

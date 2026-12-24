@@ -38,6 +38,7 @@ final class FfiSystemBindings() implements SystemBindings {
   void sysClearLogCallback() {
     final result = ghostty_sys_set(.log, nullptr);
     checkResultCode(result.value, operation: 'ghostty_sys_set(log)');
+    _sysLogTransport?.keepIsolateAlive = false;
     _sysLogCallback = null;
     _sysLogZone = null;
   }
@@ -46,6 +47,7 @@ final class FfiSystemBindings() implements SystemBindings {
   void sysClearPngDecoder() {
     final result = ghostty_sys_set(.decodePng, nullptr);
     checkResultCode(result.value, operation: 'ghostty_sys_set(decodePng)');
+    _sysDecodePngCallable?.keepIsolateAlive = false;
     _pngDecoder = null;
   }
 
@@ -53,6 +55,7 @@ final class FfiSystemBindings() implements SystemBindings {
   void sysClearRandomSecure() {
     final result = ghostty_sys_set(.randomSecure, nullptr);
     checkResultCode(result.value, operation: 'ghostty_sys_set(randomSecure)');
+    _sysRandomSecureCallable?.keepIsolateAlive = false;
     _sysRandomSecure = null;
   }
 
@@ -69,7 +72,9 @@ final class FfiSystemBindings() implements SystemBindings {
         _sysLogTransport!.nativeFunction.cast(),
       );
       checkResultCode(result.value, operation: 'ghostty_sys_set(log)');
+      _sysLogTransport!.keepIsolateAlive = true;
     } on Object {
+      _sysLogTransport!.keepIsolateAlive = previousCallback != null;
       _sysLogCallback = previousCallback;
       _sysLogZone = previousZone;
       rethrow;
@@ -83,6 +88,7 @@ final class FfiSystemBindings() implements SystemBindings {
       Native.addressOf<NativeFunction<SysLogFnFunction>>(_nativeStderr).cast(),
     );
     checkResultCode(result.value, operation: 'ghostty_sys_set(log)');
+    _sysLogTransport?.keepIsolateAlive = false;
     _sysLogCallback = null;
     _sysLogZone = null;
   }
@@ -98,7 +104,9 @@ final class FfiSystemBindings() implements SystemBindings {
         callable.nativeFunction.cast(),
       );
       checkResultCode(result.value, operation: 'ghostty_sys_set(decodePng)');
+      _sysDecodePngCallable!.keepIsolateAlive = true;
     } on Object {
+      callable.keepIsolateAlive = previous != null;
       _pngDecoder = previous;
       rethrow;
     }
@@ -106,6 +114,7 @@ final class FfiSystemBindings() implements SystemBindings {
 
   @override
   void sysSetRandomSecure(SysRandomSecureCallback callback) {
+    final previous = _sysRandomSecure;
     _sysRandomSecure = callback;
     final callable = _sysRandomSecureCallable ??=
         NativeCallable<SysRandomSecureFnFunction>.isolateLocal((
@@ -115,7 +124,11 @@ final class FfiSystemBindings() implements SystemBindings {
         ) {
           try {
             final callback = _sysRandomSecure;
-            return callback != null && callback(buffer.asTypedList(length));
+            if (callback == null) return false;
+            final bytes = Uint8List(length);
+            if (!callback(bytes)) return false;
+            buffer.asTypedList(length).setAll(0, bytes);
+            return true;
           } on Object {
             return false;
           }
@@ -126,8 +139,10 @@ final class FfiSystemBindings() implements SystemBindings {
         callable.nativeFunction.cast(),
       );
       checkResultCode(result.value, operation: 'ghostty_sys_set(randomSecure)');
+      _sysRandomSecureCallable!.keepIsolateAlive = true;
     } on Object {
-      _sysRandomSecure = null;
+      callable.keepIsolateAlive = previous != null;
+      _sysRandomSecure = previous;
       rethrow;
     }
   }
@@ -148,7 +163,7 @@ final class FfiSystemBindings() implements SystemBindings {
         final decoded = decoder(
           Uint8List.fromList(pngData.asTypedList(pngLen)),
         );
-        if (decoded == null) return false;
+        if (decoded == null || !validImage(decoded)) return false;
         final rgba = decoded.rgba;
         bufferLength = rgba.length;
         buffer = ghostty_alloc(allocator, bufferLength);

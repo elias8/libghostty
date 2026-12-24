@@ -4,12 +4,13 @@ import 'dart:typed_data';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
-import '../types.dart';
 import '../wasm/allocator.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
+import '../wasm/style.dart';
 import 'utility.dart';
 
 final class WasmUtilityBindings(
@@ -24,7 +25,7 @@ final class WasmUtilityBindings(
 
   @override
   int buildInfo(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(
         0,
@@ -41,7 +42,7 @@ final class WasmUtilityBindings(
 
   @override
   bool buildInfoBool(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, 1);
       final result = _exports.ghostty_build_info(data.value, output);
@@ -54,7 +55,7 @@ final class WasmUtilityBindings(
 
   @override
   String buildInfoString(BuildInfo data) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.stringSize);
       final result = _exports.ghostty_build_info(data.value, output);
@@ -62,7 +63,7 @@ final class WasmUtilityBindings(
       final pointer = _memory.readPtr(output);
       final length = _memory.readU32(output + _layout.stringLen);
       if (pointer == 0 || length == 0) return '';
-      return utf8.decode(_memory.readBytes(pointer, length));
+      return decodeBorrowedUtf8(_memory.readBytes(pointer, length));
     } finally {
       frame.release();
     }
@@ -70,7 +71,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorContrast(RgbColor a, RgbColor b) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final aPointer = frame.variableAddress(0, _layout.colorRgbSize);
       final bPointer = frame.variableAddress(1, _layout.colorRgbSize);
@@ -84,7 +85,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorLuminance(RgbColor color) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, _layout.colorRgbSize);
       _writeRgb(pointer, color);
@@ -97,7 +98,7 @@ final class WasmUtilityBindings(
   @override
   List<RgbColor> colorPaletteDefault() {
     final bytes = 256 * _layout.colorRgbSize;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, bytes);
       _exports.ghostty_color_palette_default(output);
@@ -117,7 +118,7 @@ final class WasmUtilityBindings(
   }) {
     final paletteBytes = 256 * _layout.colorRgbSize;
     const skipBytes = 32;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final basePointer = base == null
           ? 0
@@ -162,7 +163,7 @@ final class WasmUtilityBindings(
   @override
   RgbColor colorParse(String value) {
     final input = _allocUtf8(value);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.colorRgbSize);
       final result = _exports.ghostty_color_parse(
@@ -181,7 +182,7 @@ final class WasmUtilityBindings(
   @override
   ({int index, RgbColor color}) colorParsePaletteEntry(String value) {
     final input = _allocUtf8(value);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final index = frame.variableAddress(0, 1);
       final color = frame.variableAddress(1, _layout.colorRgbSize);
@@ -202,7 +203,7 @@ final class WasmUtilityBindings(
   @override
   RgbColor colorParseX11(String name) {
     final input = _allocUtf8(name);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final output = frame.variableAddress(0, _layout.colorRgbSize);
       final result = _exports.ghostty_color_parse_x11(
@@ -220,7 +221,7 @@ final class WasmUtilityBindings(
 
   @override
   double colorPerceivedLuminance(RgbColor color) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, _layout.colorRgbSize);
       _writeRgb(pointer, color);
@@ -232,7 +233,7 @@ final class WasmUtilityBindings(
 
   @override
   String colorSchemeReportEncode(ColorScheme scheme) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     var buffer = 0;
     var capacity = 0;
     try {
@@ -263,7 +264,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_color_scheme_report_encode');
-      return utf8.decode(_memory.readBytes(buffer, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(buffer, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -290,7 +293,7 @@ final class WasmUtilityBindings(
 
   @override
   String focusEncode(FocusEvent event) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 8;
     try {
       final written = frame.variableAddress(
@@ -306,7 +309,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_focus_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -314,7 +319,7 @@ final class WasmUtilityBindings(
 
   @override
   String modeReportEncode(int mode, ModeReportState state) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 64;
     try {
       final written = frame.variableAddress(
@@ -331,7 +336,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_mode_report_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -340,7 +347,7 @@ final class WasmUtilityBindings(
   @override
   Uint8List pasteEncode(String data, {required bool bracketed}) {
     final input = _allocUtf8(data);
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     var output = 0;
     var capacity = 0;
     try {
@@ -385,7 +392,7 @@ final class WasmUtilityBindings(
   bool pasteIsSafe(String data) {
     final encoded = utf8.encode(data);
     if (encoded.isEmpty) return _exports.ghostty_paste_is_safe(0, 0) != 0;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, encoded.length);
       _memory.writeBytes(pointer, encoded);
@@ -403,7 +410,7 @@ final class WasmUtilityBindings(
     int cellWidth,
     int cellHeight,
   ) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     const capacity = 64;
     try {
       final size = frame.variableAddress(0, _layout.sizeReportSize);
@@ -425,7 +432,9 @@ final class WasmUtilityBindings(
         written,
       );
       checkResultCode(result, operation: 'ghostty_size_report_encode');
-      return utf8.decode(_memory.readBytes(output, _memory.readU32(written)));
+      return decodeBorrowedUtf8(
+        _memory.readBytes(output, _memory.readU32(written)),
+      );
     } finally {
       frame.release();
     }
@@ -433,11 +442,11 @@ final class WasmUtilityBindings(
 
   @override
   Style styleDefault() {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, 16);
       _exports.ghostty_style_default(pointer);
-      return _readStyle(pointer);
+      return readWasmStyle(_memory.view, _layout, pointer);
     } finally {
       frame.release();
     }
@@ -445,7 +454,7 @@ final class WasmUtilityBindings(
 
   @override
   bool styleIsDefault(Style style) {
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = frame.variableAddress(0, 16);
       _writeStyle(pointer, style);
@@ -462,7 +471,7 @@ final class WasmUtilityBindings(
   @override
   ({int consumed, int width}) unicodeGraphemeWidth(List<int> codepoints) {
     final bytes = codepoints.isEmpty ? 0 : codepoints.length * 4;
-    final frame = _scratch.acquire(const []);
+    final frame = _scratch.acquire();
     try {
       final pointer = bytes == 0 ? 0 : frame.variableAddress(0, bytes);
       final width = frame.variableAddress(1, 1);
@@ -499,40 +508,11 @@ final class WasmUtilityBindings(
     for (var i = 0; i < 256; i++) _readRgb(pointer + i * _layout.colorRgbSize),
   ];
 
-  RawColor _readRawColor(int address) => (
-    tag: StyleColorTag.fromValue(_memory.readU8(address)),
-    palette: _memory.readU8(address + 1),
-    r: _memory.readU8(address + 1),
-    g: _memory.readU8(address + 2),
-    b: _memory.readU8(address + 3),
-  );
-
   RgbColor _readRgb(int pointer) => RgbColor(
     _memory.readU8(pointer + _layout.colorRgbR),
     _memory.readU8(pointer + _layout.colorRgbG),
     _memory.readU8(pointer + _layout.colorRgbB),
   );
-
-  Style _readStyle(int pointer) {
-    final underline = _readRawColor(pointer + 8);
-    return Style(
-      foreground: cellColorFromRaw(_readRawColor(pointer)),
-      background: cellColorFromRaw(_readRawColor(pointer + 4)),
-      underlineColor: switch (underline.tag) {
-        .rgb || .palette => cellColorFromRaw(underline),
-        .none => null,
-      },
-      bold: _memory.readU16(pointer + 12) & (1 << 0) != 0,
-      italic: _memory.readU16(pointer + 12) & (1 << 1) != 0,
-      faint: _memory.readU16(pointer + 12) & (1 << 2) != 0,
-      blink: _memory.readU16(pointer + 12) & (1 << 3) != 0,
-      inverse: _memory.readU16(pointer + 12) & (1 << 4) != 0,
-      invisible: _memory.readU16(pointer + 12) & (1 << 5) != 0,
-      strikethrough: _memory.readU16(pointer + 12) & (1 << 6) != 0,
-      overline: _memory.readU16(pointer + 12) & (1 << 7) != 0,
-      underline: .fromValue((_memory.readU16(pointer + 12) >> 8) & 7),
-    );
-  }
 
   int _requirePointer(int pointer) {
     if (pointer == 0) throw const OutOfMemoryException();

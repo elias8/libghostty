@@ -5,6 +5,7 @@ import 'package:ffi/ffi.dart';
 
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'search.dart';
@@ -251,6 +252,6 @@ final class const FfiSearchBindings() implements SearchBindings {
 
   static String _readString(native.String value) {
     if (value.ptr == nullptr || value.len == 0) return '';
-    return utf8.decode(value.ptr.asTypedList(value.len));
+    return decodeBorrowedUtf8(value.ptr.asTypedList(value.len));
   }
 }

@@ -4,10 +4,6 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-JSObject newJsObject() {
-  return (globalContext['Object']! as JSFunction).callAsConstructor<JSObject>();
-}
-
 /// Wraps a JS function as a typed WASM function reference for use in
 /// WebAssembly.Table.
 ///
@@ -27,10 +23,8 @@ JSAny wrapJsAsWasmFunction(
     params.length,
     results.length,
   ), () => _compileAdapterModule(params.length, results.isNotEmpty));
-  final env = newJsObject();
-  env['fn'] = jsFunction;
-  final imports = newJsObject();
-  imports['env'] = env;
+  final env = JSObject()..['fn'] = jsFunction;
+  final imports = JSObject()..['env'] = env;
   return web.Instance(module, imports).exports['f']!;
 }
 

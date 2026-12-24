@@ -2,42 +2,32 @@ import 'dart:typed_data';
 
 import '../bindings/bindings.dart';
 
-/// Encodes paste data for writing to the terminal PTY.
+/// Prepares [data] to send to the running program.
 ///
-/// Prepares paste data for terminal input by:
-/// - Stripping unsafe control bytes (NUL, ESC, DEL, etc.) by replacing them
-///   with spaces
-/// - Wrapping the result in bracketed paste sequences (`\x1b[200~` ...
-///   `\x1b[201~`) when [bracketed] is true
-/// - Replacing newlines with carriage returns when [bracketed] is false
+/// Replaces unsafe control bytes with spaces. With [bracketed] enabled,
+/// wraps the text in the terminal's bracketed paste markers. Otherwise,
+/// converts newlines to carriage returns.
 ///
-/// Use [pasteIsSafe] first to check whether the data should be pasted at all
-/// (e.g. to prompt the user for confirmation on multi-line pastes).
-/// Applications with a [Terminal] can call its [Terminal.paste] method to
-/// have libghostty apply the current bracketed-paste mode and safety policy.
+/// Check [pasteIsSafe] before sending clipboard text. If you have a
+/// `Terminal`, use `Terminal.paste` to follow the program's current mode.
 ///
 /// ```dart
-/// final encoded = pasteEncode('hello\nworld', bracketed: true);
-/// terminal.write(encoded);
+/// final bytes = pasteEncode('hello', bracketed: true);
+/// pty.write(bytes);
 /// ```
 Uint8List pasteEncode(String data, {required bool bracketed}) {
   return bindings.utility.pasteEncode(data, bracketed: bracketed);
 }
 
-/// Checks whether [data] is safe to paste into a terminal without user
-/// confirmation.
+/// Whether [data] passes Ghostty's checks for pasting without confirmation.
 ///
-/// Data is considered unsafe if it contains:
-/// - Newlines (`\n`), which can inject commands
-/// - The bracketed paste end sequence (`\x1b[201~`), which can exit
-///   bracketed paste mode and inject commands
-///
-/// This check is conservative and considers data unsafe regardless of the
-/// current terminal state.
+/// Ask for confirmation when this returns false. A newline can submit a
+/// command, and an embedded end marker can terminate a bracketed paste.
+/// The check is independent of the terminal's current paste mode.
 ///
 /// ```dart
 /// pasteIsSafe('hello world');        // true
-/// pasteIsSafe('rm -rf /\n');         // false
-/// pasteIsSafe('\x1b[201~injected');  // false
+/// pasteIsSafe('first\nsecond');      // false
+/// pasteIsSafe('\x1b[201~more');      // false
 /// ```
 bool pasteIsSafe(String data) => bindings.utility.pasteIsSafe(data);

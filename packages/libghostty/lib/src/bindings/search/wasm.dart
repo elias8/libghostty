@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocator.dart';
@@ -281,7 +282,7 @@ final class WasmSearchBindings(
     final length = _memory.readU32(pointer + _layout.stringLen);
     return data == 0 || length == 0
         ? ''
-        : utf8.decode(_memory.readBytes(data, length));
+        : decodeBorrowedUtf8(_memory.readBytes(data, length));
   }
 
   int _requirePointer(int pointer) {

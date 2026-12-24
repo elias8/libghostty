@@ -116,8 +116,11 @@ encoder.dispose();
 
 ### Mouse encoding
 
-Encode mouse events into escape sequences, supporting X10, UTF-8, SGR, URxvt,
-and SGR-Pixels protocols.
+Set the screen and cell sizes after each resize. Call `sync(terminal)`
+before encoding each event to pick up the current tracking mode and format.
+
+In the current source, `MouseEncoder.encodeBytes` preserves every byte of
+a mouse report, including legacy X10 reports that contain invalid UTF-8.
 
 ```dart
 final encoder = MouseEncoder()
@@ -133,9 +136,9 @@ final event = MouseEvent()
   ..button = .left
   ..setPosition(x: 10.0, y: 5.0);
 
-encoder.sync(terminal); // pick up tracking-mode changes before encoding
-final encoded = encoder.encode(event);
-if (encoded.isNotEmpty) pty.write(utf8.encode(encoded));
+encoder.sync(terminal);
+final bytes = encoder.encodeBytes(event);
+if (bytes.isNotEmpty) pty.write(bytes);
 
 event.dispose();
 encoder.dispose();

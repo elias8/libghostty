@@ -1,37 +1,32 @@
 part of '../terminal/terminal.dart';
 
-/// Encodes mouse events into terminal escape sequences, supporting X10, UTF-8,
-/// SGR, URxvt, and SGR-Pixels mouse protocols.
+/// Converts pointer events into mouse reports for a terminal program.
 ///
-/// The encoder is stateful: configure it with the tracking mode, output
-/// format, and renderer size before encoding. Options can be set individually
-/// or synced from a [Terminal] via [sync].
-///
-/// When used with a [Terminal], call [sync] immediately before each [encode]
-/// so the produced sequence matches the terminal's current tracking mode and
-/// output format. Call [setSize] once up front and again whenever the grid or
-/// cell dimensions change; [sync] does not touch it.
+/// Set the grid and cell sizes with [setSize] and update them after each
+/// resize. Call [sync] before each event to pick up changes to the terminal's
+/// tracking mode and output format. You can also set both options directly.
 ///
 /// ```dart
-/// final terminal = Terminal(cols: 80, rows: 24);
 /// final encoder = MouseEncoder()
+///   ..setTrackingMode(.normal)
+///   ..setFormat(.sgr)
 ///   ..setSize(const MouseEncoderSize(
 ///     screenWidth: 640, screenHeight: 480,
 ///     cellWidth: 8, cellHeight: 16,
 ///   ));
 ///
 /// final event = MouseEvent()
-///   ..action = MouseAction.press
-///   ..button = MouseButton.left
+///   ..action = .press
+///   ..button = .left
 ///   ..setPosition(x: 10.0, y: 20.0);
 ///
-/// encoder.sync(terminal);
-/// final seq = encoder.encode(event);
-/// if (seq.isNotEmpty) pty.write(utf8.encode(seq));
-///
-/// event.dispose();
-/// encoder.dispose();
-/// terminal.dispose();
+/// try {
+///   final bytes = encoder.encodeBytes(event);
+///   if (bytes.isNotEmpty) pty.write(bytes);
+/// } finally {
+///   event.dispose();
+///   encoder.dispose();
+/// }
 /// ```
 final class MouseEncoder() {
   static final _finalizer = Finalizer(bindings.mouse.mouseEncoderFree);
@@ -60,26 +55,34 @@ final class MouseEncoder() {
     _disposed = true;
   }
 
-  /// Encodes a [MouseEvent] into the appropriate terminal escape sequence
-  /// based on the encoder's current options.
+  /// Returns the report for [event] as text, or an empty string if the event
+  /// produces no report.
   ///
-  /// Not all mouse events produce output. For example, motion events outside
-  /// the tracked area or with no tracking mode enabled produce no sequence.
-  /// Returns an empty string when the event produces no output.
+  /// Throws [FormatException] if the report contains invalid UTF-8. This can
+  /// happen with legacy X10 reports. Use [encodeBytes] to preserve all bytes.
   ///
   /// Throws [OutOfMemoryException] if the internal buffer allocation fails.
-  ///
-  /// ```dart
-  /// final seq = encoder.encode(event);
-  /// if (seq.isNotEmpty) pty.write(utf8.encode(seq));
-  /// ```
   String encode(MouseEvent event) {
     final handle = _requireHandle();
     final eventHandle = event._requireHandle();
     return bindings.mouse.mouseEncoderEncode(handle, eventHandle);
   }
 
-  /// Clears internal motion deduplication state (last tracked cell).
+  /// Returns the bytes to send to the program for [event].
+  ///
+  /// The list is empty if the current tracking mode ignores the event or
+  /// the encoder suppresses a repeated movement. You can keep or modify the
+  /// bytes without affecting later reports.
+  ///
+  /// Both this method and [encode] update the last reported position.
+  /// Call only one of them for each event.
+  Uint8List encodeBytes(MouseEvent event) {
+    final handle = _requireHandle();
+    final eventHandle = event._requireHandle();
+    return bindings.mouse.mouseEncoderEncodeBytes(handle, eventHandle);
+  }
+
+  /// Forgets the last cell reported for a mouse movement.
   ///
   /// Call this when the terminal is reset or the viewport changes to avoid
   /// suppressing motion events that should be re-reported.
@@ -110,15 +113,33 @@ final class MouseEncoder() {
     bindings.mouse.mouseEncoderSetFormat(handle, format);
   }
 
-  /// Sets the renderer size context for pixel-to-cell coordinate conversion.
+  /// Sets the dimensions used to convert pixel positions to cell coordinates.
   ///
-  /// Describes the rendered terminal geometry used to convert surface-space
-  /// pixel positions into encoded cell coordinates. Call once up front and
-  /// again whenever the terminal grid dimensions or cell size change.
-  /// [encode] needs this to produce a non-empty sequence.
-  /// Setting the same size preserves the last cell used for deduplication.
+  /// Both [encode] and [encodeBytes] need a size to produce a report. Setting
+  /// the same size preserves the last reported cell.
+  ///
+  /// Cell dimensions must be positive. Screen dimensions and padding may
+  /// be zero. Throws [RangeError] if a value is negative, exceeds 4294967295,
+  /// or a cell dimension is zero.
   void setSize(MouseEncoderSize size) {
     final handle = _requireHandle();
+    RangeError.checkValueInInterval(size.cellWidth, 1, 0xffffffff, 'cellWidth');
+    RangeError.checkValueInInterval(
+      size.cellHeight,
+      1,
+      0xffffffff,
+      'cellHeight',
+    );
+    for (final value in [
+      size.screenWidth,
+      size.screenHeight,
+      size.paddingTop,
+      size.paddingBottom,
+      size.paddingLeft,
+      size.paddingRight,
+    ]) {
+      RangeError.checkValueInInterval(value, 0, 0xffffffff, 'size');
+    }
     bindings.mouse.mouseEncoderSetSize(handle, size);
   }
 
@@ -131,7 +152,7 @@ final class MouseEncoder() {
     bindings.mouse.mouseEncoderSetTrackingMode(handle, mode);
   }
 
-  /// Sets whether to enable motion deduplication by last cell.
+  /// Whether to suppress repeated mouse movements within the same cell.
   ///
   /// When enabled, a motion event in the last reported cell is suppressed.
   /// Changes to tracking mode, output format, or size clear the remembered
@@ -146,13 +167,11 @@ final class MouseEncoder() {
     );
   }
 
-  /// Syncs tracking mode and output format from [terminal]'s current state.
+  /// Copies the mouse tracking mode and output format from [terminal].
   ///
-  /// Reads the terminal's mouse tracking mode and output format and applies
-  /// them to the encoder. Call immediately before each [encode] so the
-  /// produced sequence matches the terminal's current state. The last cell
-  /// used for deduplication is preserved when both settings match.
-  /// Size and button state are configured separately.
+  /// Call this before [encodeBytes] or [encode]. If neither setting changed,
+  /// the encoder remembers the last reported cell. Use [setSize] and
+  /// [setAnyButtonPressed] to update the size and button state separately.
   void sync(Terminal terminal) {
     final handle = _requireHandle();
     final terminalHandle = terminal._requireHandle();
