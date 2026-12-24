@@ -2,16 +2,13 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
-import 'package:libghostty/src/bindings/wasm/adapter.dart';
 import 'package:libghostty/src/bindings/wasm/layouts.dart';
+import 'package:libghostty/src/bindings/wasm/loader.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 import 'package:web/web.dart' as web;
-
-@JS('WebAssembly.instantiate')
-external JSPromise _instantiate(JSArrayBuffer bytes, JSObject imports);
 
 final class WasmBindingFixture() {
   late Layouts layout;
@@ -25,22 +22,11 @@ final class WasmBindingFixture() {
       throw StateError('Asset server returned no port.');
     }
     final port = portValue.toInt();
-    final response = await web.window
-        .fetch('http://localhost:$port/lib/src/wasm/libghostty.wasm'.toJS)
-        .toDart;
-    final env = newJsObject()..['log'] = ((JSNumber _, JSNumber _) {}).toJS;
-    final imports = newJsObject()..['env'] = env;
-    final result =
-        (await _instantiate(
-              await response.arrayBuffer().toDart,
-              imports,
-            ).toDart)!
-            as JSObject;
-    final instance = result['instance']! as JSObject;
-    exports = GhosttyExports(instance['exports']! as JSObject);
-    layout = Layouts.fromJson(
-      Memory(exports).readCString(exports.ghostty_type_json()),
+    final (loadedExports, loadedLayout) = await loadArtifact(
+      Uri.parse('http://localhost:$port/lib/src/wasm/libghostty.wasm'),
     );
+    exports = loadedExports;
+    layout = loadedLayout;
   }
 
   Future<void> close() => _assetChannel.sink.close();
@@ -48,7 +34,7 @@ final class WasmBindingFixture() {
 
 final class FaultExports() {
   final memory = web.Memory(web.MemoryDescriptor(initial: 8, maximum: 16));
-  final object = newJsObject();
+  final object = JSObject();
   final allocations = <(int, int)>[];
   final frees = <(int, int)>[];
   var _nextAddress = 1024;

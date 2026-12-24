@@ -123,7 +123,8 @@ final class Memory(final GhosttyExports _exports) {
 
   void _refresh() {
     final bufferObject = _exports.memory['buffer']! as JSArrayBuffer;
-    if (identical(bufferObject, _bufferObject)) return;
+    // Compare in JavaScript because Dart can wrap one buffer more than once.
+    if (bufferObject == _bufferObject) return;
     // WebAssembly.Memory.grow replaces and detaches the old ArrayBuffer. Never
     // retain a typed view across that identity change.
     _bufferObject = bufferObject;

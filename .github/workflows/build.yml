@@ -11,9 +11,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  ZIG_VERSION: "0.17.0"
-
 jobs:
   changes:
     name: changes
@@ -37,7 +34,7 @@ jobs:
             bash .github/scripts/release-versions.sh "$BEFORE" >> "$GITHUB_OUTPUT"
           fi
           native_changes=$(git diff --name-only "$BEFORE" HEAD -- packages/libghostty \
-            .github/native-targets.json .github/workflows/build.yml .github/workflows/checks.yml \
+            .github/actions .github/native-targets.json .github/workflows/build.yml .github/workflows/checks.yml \
             ':(exclude)packages/libghostty/lib/src/hook/asset_hashes.dart')
           if [[ -n "$native_changes" ]]; then
             echo 'native=true' >> "$GITHUB_OUTPUT"
@@ -45,25 +42,9 @@ jobs:
       - id: targets
         run: echo "matrix=$(jq -c . .github/native-targets.json)" >> "$GITHUB_OUTPUT"
 
-  validate:
-    name: validate
-    needs: [changes]
-    if: needs.changes.outputs.libghostty == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: check ghostty commit exists
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          curl -fsSL -o /dev/null "https://github.com/ghostty-org/ghostty/archive/$COMMIT.tar.gz"
-
   checks:
-    needs: [changes, validate]
-    if: |
-      !cancelled() && needs.changes.result == 'success' &&
-      (needs.validate.result == 'success' || needs.validate.result == 'skipped') &&
-      (needs.changes.outputs.libghostty == 'true' ||
-       needs.changes.outputs.libghostty-version != '' || needs.changes.outputs.flterm-version != '')
+    needs: changes
+    if: needs.changes.outputs.libghostty == 'true' || needs.changes.outputs.flterm-version != ''
     uses: ./.github/workflows/checks.yml
 
   build-native:
@@ -80,48 +61,25 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.targets) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          ZIG_CACHE_DIR="$(pwd -W)/.zig-cache"
-          echo "ZIG_GLOBAL_CACHE_DIR=$ZIG_CACHE_DIR" >> "$GITHUB_ENV"
-          echo "ZIG_LOCAL_CACHE_DIR=$ZIG_CACHE_DIR" >> "$GITHUB_ENV"
-      - name: resolve ghostty source
-        id: ghostty
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          echo "full=$COMMIT" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ghostty-cache
-        with:
-          path: ghostty-src
-          key: ghostty-src-${{ steps.ghostty.outputs.full }}
-      - name: download ghostty source
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL "https://github.com/ghostty-org/ghostty/archive/${{ steps.ghostty.outputs.full }}.tar.gz" -o ghostty.tar.gz
-          mkdir -p ghostty-src
-          tar xzf ghostty.tar.gz -C ghostty-src --strip-components=1
-          rm ghostty.tar.gz
+      - uses: ./.github/actions/setup-ghostty
       - name: compile native library
         if: matrix.ext != 'wasm'
-        working-directory: ghostty-src
+        working-directory: ghostty
         run: zig build -Demit-lib-vt=true --release=fast -Dtarget=${{ matrix.build_target || matrix.target }} ${{ matrix.extra_args }}
+      - uses: ./.github/actions/setup-flutter
+        if: matrix.ext == 'wasm'
       - name: compile Wasm
         if: matrix.ext == 'wasm'
-        working-directory: ghostty-src
-        run: zig build -Demit-lib-vt=true -Dtarget=wasm32-freestanding -Doptimize=ReleaseSmall
+        working-directory: packages/libghostty
+        run: dart --packages=../../.dart_tool/package_config.json tool/build_wasm.dart ${{ matrix.target }}
       - name: prepare artifact
         id: artifact
         run: |
           FILENAME="libghostty-${{ matrix.target }}.${{ matrix.ext }}"
           if [[ "${{ matrix.ext }}" == wasm ]]; then
-            cp ghostty-src/zig-out/bin/ghostty-vt.wasm "$FILENAME"
+            cp "ghostty/zig-out/${{ matrix.target }}/bin/$FILENAME" "$FILENAME"
           else
-            cp ghostty-src/zig-out/*/*ghostty-vt.${{ matrix.ext }} "$FILENAME"
+            cp ghostty/zig-out/*/*ghostty-vt.${{ matrix.ext }} "$FILENAME"
           fi
           echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -158,11 +116,8 @@ jobs:
           pattern: libghostty-*
           path: ${{ runner.temp }}/binaries
           merge-multiple: true
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      - uses: ./.github/actions/setup-flutter
         if: needs.changes.outputs.libghostty-version != ''
-        with:
-          channel: stable
-          cache: true
       - name: Prepare libghostty release
         if: needs.changes.outputs.libghostty-version != ''
         env:
@@ -179,8 +134,7 @@ jobs:
             exit 0
           fi
           bash .github/scripts/release-assets.sh "$binaries"
-          flutter pub get
-          (cd packages/libghostty && dart tool/generate_binary_hash.dart "$binaries" "$tag")
+          (cd packages/libghostty && dart --packages=../../.dart_tool/package_config.json tool/generate_binary_hash.dart "$binaries" "$tag")
           draft=$(gh release view "$tag" --json isDraft,targetCommitish) || draft=null
           if [[ "$draft" == null ]]; then
             gh release create "$tag" --draft --target "$GITHUB_SHA" --title "libghostty v$VERSION" --notes ''
@@ -188,11 +142,7 @@ jobs:
             jq -e --arg signal "$GITHUB_SHA" '.isDraft and .targetCommitish == $signal' <<< "$draft" > /dev/null
           fi
           hashes=packages/libghostty/lib/src/hook/asset_hashes.dart
-          if ! bash .github/scripts/release-assets.sh "$tag" "$hashes"; then
-            [[ -z $(git ls-remote --heads origin "refs/heads/release-check/$tag-*") ]]
-            gh release upload "$tag" "$binaries"/libghostty-* --clobber
-            bash .github/scripts/release-assets.sh "$tag" "$hashes"
-          fi
+          bash .github/scripts/release-assets.sh "$tag" "$hashes" "$binaries"
           bash .github/scripts/release-commit.sh prepare "$tag" "$FLTERM"
       - name: Tag flterm-only release
         if: needs.changes.outputs.libghostty-version == ''

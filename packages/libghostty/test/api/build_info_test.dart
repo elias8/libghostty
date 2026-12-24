@@ -7,7 +7,7 @@ import 'package:test/test.dart';
 import '../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('LibGhosttyBuildInfo', () {
     group('instance', () {
@@ -51,7 +51,7 @@ void main() {
           reason: feature.key.name,
         );
       }
-      if (isBrowser) expect(info.kittyGraphics, isFalse);
+      if (isBrowser) expect(info.kittyGraphics, isTrue);
     });
 
     group('fields', () {

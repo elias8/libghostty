@@ -23,6 +23,8 @@ jobs:
           predicate-quantifier: some-with-excludes
           filters: |
             libghostty:
+              - '.github/actions/**'
+              - '.github/native-targets.json'
               - 'packages/libghostty/**'
               - '!packages/libghostty/**/*.md'
               - 'analysis_options.yaml'
@@ -70,20 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          cache: true
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: check ghostty commit exists
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          curl -fsSL -o /dev/null "https://github.com/ghostty-org/ghostty/archive/$COMMIT.tar.gz"
-      - run: flutter pub get
+      - uses: ./.github/actions/setup-flutter
       - run: dart format --set-exit-if-changed packages/libghostty
       - run: dart analyze packages/libghostty
       - name: publish dry run libghostty
@@ -145,48 +134,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: false
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          cache: true
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
-      - if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          ZIG_CACHE_DIR="$(pwd -W)/.zig-cache"
-          echo "ZIG_GLOBAL_CACHE_DIR=$ZIG_CACHE_DIR" >> "$GITHUB_ENV"
-          echo "ZIG_LOCAL_CACHE_DIR=$ZIG_CACHE_DIR" >> "$GITHUB_ENV"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: resolve ghostty source
-        id: ghostty
-        shell: bash
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ghostty-cache
-        with:
-          path: ghostty
-          key: ghostty-src-${{ steps.ghostty.outputs.commit }}
-      - name: download ghostty source
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          curl -fsSL "https://github.com/ghostty-org/ghostty/archive/${{ steps.ghostty.outputs.commit }}.tar.gz" -o ghostty.tar.gz
-          mkdir -p ghostty
-          tar xzf ghostty.tar.gz -C ghostty --strip-components=1
-          rm ghostty.tar.gz
-      - run: flutter pub get
-      - run: dart pub global activate very_good_cli
+      - uses: ./.github/actions/setup-flutter
+      - uses: ./.github/actions/setup-ghostty
       - name: run tests
         working-directory: packages/libghostty
-        run: very_good test --no-optimization
+        run: dart test
 
   test-libghostty-wasm:
     name: test-libghostty-wasm
@@ -197,45 +149,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-tags: false
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          channel: stable
-          cache: true
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ env.ZIG_VERSION }}
+      - uses: ./.github/actions/setup-flutter
+      - uses: ./.github/actions/setup-ghostty
       - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
-          restore-keys: pub-${{ runner.os }}-
-      - name: resolve ghostty source
-        id: ghostty
-        run: |
-          COMMIT=$(cat packages/libghostty/ghostty.version)
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ghostty-cache
-        with:
-          path: ghostty
-          key: ghostty-src-${{ steps.ghostty.outputs.commit }}
-      - name: download ghostty source
-        if: steps.ghostty-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL "https://github.com/ghostty-org/ghostty/archive/${{ steps.ghostty.outputs.commit }}.tar.gz" -o ghostty.tar.gz
-          mkdir -p ghostty
-          tar xzf ghostty.tar.gz -C ghostty --strip-components=1
-          rm ghostty.tar.gz
-      - name: isolate from repo git
-        run: touch ghostty/.git
-      - run: flutter pub get
       - name: build wasm
         working-directory: packages/libghostty
-        run: dart run tool/build_wasm.dart
-      - name: run wasm tests
+        run: dart --packages=../../.dart_tool/package_config.json tool/build_wasm.dart
+      - name: test Dart compiled to Wasm and JavaScript
         working-directory: packages/libghostty
-        run: dart test --platform=chrome test --exclude-tags=ffi
+        run: dart test -p chrome -c dart2wasm -c dart2js --exclude-tags=ffi test
 
   test-flterm-golden:
     name: test-flterm-linux-golden

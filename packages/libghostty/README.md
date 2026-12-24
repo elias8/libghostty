@@ -19,10 +19,23 @@ dependencies:
   libghostty: ^0.0.13
 ```
 
-On web, initialize the Wasm module once before using any libghostty API:
+## Web setup
+
+Download the WebAssembly module from the
+[release](https://github.com/elias8/libghostty/releases) that matches the
+package version in `pubspec.lock`.
+
+- `libghostty-wasm32-freestanding.wasm` works without Kitty graphics.
+  This is the module shipped with 0.0.13.
+- If the release also includes `libghostty-wasm32-wasi.wasm`, choose it
+  for inline Kitty graphics. It has no access to host files.
+
+Save the module as `libghostty.wasm` next to your HTML page. Serve it with
+the `application/wasm` content type. In an async entry point, load it once
+before creating a terminal or using any other libghostty API.
 
 ```dart
-await initializeForWeb(Uri.parse('assets/libghostty.wasm'));
+await initializeForWeb(Uri.parse('libghostty.wasm'));
 ```
 
 ## Usage
