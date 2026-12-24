@@ -6,12 +6,16 @@ import '../../types/exceptions.dart';
 import '../../types/snapshot_progress.dart';
 import '../result_helpers.dart';
 import '../types.dart';
+import '../wasm/allocation_owner.dart';
 import '../wasm/allocator.dart';
 import '../wasm/memory.dart';
 import 'snapshot.dart';
 
-final class WasmSnapshotBindings(final GhosttyExports _exports)
-    implements SnapshotBindings {
+final class WasmSnapshotBindings._(
+  final GhosttyExports _exports,
+  WasmAllocationOwner owner,
+) implements SnapshotBindings {
+  static const _initialEncodeCapacity = 4096;
   static const _progressKeys = 0;
   static const _progressValues = 16;
   static const _progressScreen = 32;
@@ -24,41 +28,34 @@ final class WasmSnapshotBindings(final GhosttyExports _exports)
 
   final _memory = Memory(_exports);
   final Map<int, (int, int)> _sources = {};
-  late int _encodeBuffer;
-  var _encodeCapacity = 4096;
-  var _written = 0;
-  var _progressStorage = 0;
+  var _encodeBuffer = owner.allocate(_initialEncodeCapacity);
+  var _encodeCapacity = _initialEncodeCapacity;
+  final _written = owner.allocate(4);
+  final _progressStorage = owner.allocate(_progressStorageLength);
+
+  factory(GhosttyExports exports) => WasmAllocationOwner.create(
+    exports,
+    (owner) => WasmSnapshotBindings._(exports, owner),
+  );
 
   this {
-    _encodeBuffer = _allocate(_encodeCapacity);
-    try {
-      _written = _allocate(4);
-      _progressStorage = _allocate(_progressStorageLength);
-      _memory
-        ..writePtr(
-          _progressStorage + _progressValues,
-          _progressStorage + _progressScreen,
-        )
-        ..writePtr(
-          _progressStorage + _progressValues + 4,
-          _progressStorage + _progressRows,
-        )
-        ..writePtr(
-          _progressStorage + _progressValues + 8,
-          _progressStorage + _progressRemaining,
-        )
-        ..writePtr(
-          _progressStorage + _progressValues + 12,
-          _progressStorage + _progressFrame,
-        );
-    } catch (_) {
-      _exports.freeBytes(_encodeBuffer, _encodeCapacity);
-      if (_written != 0) _exports.freeBytes(_written, 4);
-      if (_progressStorage != 0) {
-        _exports.freeBytes(_progressStorage, _progressStorageLength);
-      }
-      rethrow;
-    }
+    _memory
+      ..writePtr(
+        _progressStorage + _progressValues,
+        _progressStorage + _progressScreen,
+      )
+      ..writePtr(
+        _progressStorage + _progressValues + 4,
+        _progressStorage + _progressRows,
+      )
+      ..writePtr(
+        _progressStorage + _progressValues + 8,
+        _progressStorage + _progressRemaining,
+      )
+      ..writePtr(
+        _progressStorage + _progressValues + 12,
+        _progressStorage + _progressFrame,
+      );
   }
 
   @override
