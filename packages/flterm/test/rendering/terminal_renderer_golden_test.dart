@@ -9,6 +9,7 @@ import 'package:flterm/src/links/link_interaction.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flterm/src/rendering.dart';
 import 'package:flterm/src/rendering/atlas_pool.dart';
+import 'package:flterm/src/rendering/frame_builder.dart' show SearchSnapshot;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,8 +82,7 @@ void main() {
       bool blinkVisible = true,
       String preeditText = '',
       LinkInteraction? links,
-      List<Selection> searchMatches = const [],
-      Selection? selectedSearchMatch,
+      SearchSnapshot search = .empty,
       ValueChanged<SurfaceMeasurement>? onGeometryChanged,
     }) {
       final resolvedTheme =
@@ -119,8 +119,7 @@ void main() {
                 blinkVisible: blinkVisible,
                 preeditText: preeditText,
                 links: links,
-                searchMatches: searchMatches,
-                selectedSearchMatch: selectedSearchMatch,
+                search: search,
                 onGeometryChanged: (measurement) {
                   final geometry = SurfaceGeometry.tryFrom(measurement);
                   if (geometry == null) return null;
@@ -164,8 +163,7 @@ void main() {
       TerminalTheme? overrideTheme,
       TestSelection? selection,
       LinkInteraction? links,
-      List<Selection> searchMatches = const [],
-      Selection? selectedSearchMatch,
+      SearchSnapshot search = .empty,
     }) async {
       tester.view.devicePixelRatio = 1.0;
       await tester.pumpWidget(
@@ -175,8 +173,7 @@ void main() {
           selection: selection,
           metrics: goldenMetrics,
           links: links,
-          searchMatches: searchMatches,
-          selectedSearchMatch: selectedSearchMatch,
+          search: search,
         ),
       );
     }
@@ -691,8 +688,11 @@ void main() {
               ),
             ),
           ),
-          searchMatches: search.viewportMatches,
-          selectedSearchMatch: search.selectedMatch,
+          search: .capture(
+            terminal,
+            search.viewportMatches,
+            search.selectedMatch,
+          ),
         );
         await expectLater(
           find.byType(TerminalRenderer),
@@ -729,7 +729,7 @@ void main() {
             metrics: goldenMetrics,
             maxWidth: cols * goldenMetrics.cellWidth,
             maxHeight: rows * goldenMetrics.cellHeight,
-            searchMatches: search.viewportMatches,
+            search: .capture(terminal, search.viewportMatches),
           ),
         );
         await expectLater(

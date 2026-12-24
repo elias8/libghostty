@@ -11,6 +11,7 @@ import '../input/interaction_region.dart';
 import '../links/link_interaction.dart';
 import '../links/link_settings.dart';
 import '../rendering.dart';
+import '../rendering/frame_builder.dart' show SearchSnapshot;
 import 'shortcut_scope.dart';
 import 'terminal_scope.dart';
 import 'terminal_scroll_controller.dart';
@@ -225,8 +226,11 @@ final class _TerminalViewState()
                     listenable: _controller.search,
                     builder: (context, _) {
                       final search = _controller.search;
-                      final matches = search.viewportMatches;
-                      final selected = search.selectedMatch;
+                      final highlights = SearchSnapshot.capture(
+                        _attachment.terminal,
+                        search.viewportMatches,
+                        search.selectedMatch,
+                      );
                       return ListenableBuilder(
                         listenable: _attachment,
                         builder: (context, _) => TerminalRenderer(
@@ -238,8 +242,7 @@ final class _TerminalViewState()
                           frameChanges: _attachment.frameChanges,
                           onRenderSurfaceCallbacksChanged:
                               _attachment.setRenderSurfaceCallbacks,
-                          searchMatches: matches,
-                          selectedSearchMatch: selected,
+                          search: highlights,
                           atlasPool: atlasPool,
                           surfacePadding: widget.padding,
                           devicePixelRatio: _devicePixelRatio!,

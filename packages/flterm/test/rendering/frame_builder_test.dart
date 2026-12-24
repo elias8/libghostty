@@ -596,8 +596,7 @@ void main() {
       builder.sync(
         terminal,
         terminalDirty: true,
-        searchDirty: true,
-        searchMatches: search.viewportMatches,
+        search: .capture(terminal, search.viewportMatches),
       );
 
       expect(sprites.background.count, greaterThan(0));
@@ -626,14 +625,32 @@ void main() {
       frame.builder.sync(
         frame.terminal,
         terminalDirty: true,
-        searchDirty: true,
-        searchMatches: search.viewportMatches,
+        search: .capture(frame.terminal, search.viewportMatches),
       );
 
       expect(
         frame.sprites.regular.sealedColors,
         contains(0xFF445566.toSigned(32)),
       );
+    });
+
+    test('sync drops search highlights when the viewport scrolls', () {
+      final search = Search(terminal);
+      addTearDown(search.dispose);
+      writeUtf8(terminal, 'A\r\nB\r\nC');
+      search.setNeedle('B');
+      search.run();
+      final highlights = SearchSnapshot.capture(
+        terminal,
+        search.viewportMatches,
+      );
+      builder.sync(terminal, terminalDirty: true, search: highlights);
+      expect(sprites.background.count, greaterThan(0));
+
+      terminal.scrollToRow(0);
+      builder.sync(terminal, terminalDirty: true, search: highlights);
+
+      expect(sprites.background.count, 0);
     });
 
     test('sync applies highlight precedence', () {
@@ -665,17 +682,18 @@ void main() {
       builder.sync(
         terminal,
         terminalDirty: true,
-        searchDirty: true,
-        searchMatches: search.viewportMatches,
+        search: .capture(terminal, search.viewportMatches),
       );
       final ordinaryColors = sprites.regular.sealedColors.toList();
       search.selectNext();
       builder.sync(
         terminal,
         terminalDirty: true,
-        searchDirty: true,
-        searchMatches: search.viewportMatches,
-        selectedSearchMatch: search.selectedMatch,
+        search: .capture(
+          terminal,
+          search.viewportMatches,
+          search.selectedMatch,
+        ),
       );
 
       expect(ordinaryColors, contains(0xFF0000FF.toSigned(32)));
@@ -704,10 +722,9 @@ void main() {
       builder.sync(
         terminal,
         terminalDirty: false,
-        searchDirty: true,
-        searchMatches: [match],
+        search: .capture(terminal, [match]),
       );
-      builder.sync(terminal, terminalDirty: false, searchDirty: true);
+      builder.sync(terminal, terminalDirty: false);
 
       expect(sprites.regular.sealedColors, normalColors);
     });
@@ -1043,8 +1060,7 @@ void main() {
         builder.sync(
           terminal,
           terminalDirty: false,
-          searchDirty: true,
-          searchMatches: [match],
+          search: .capture(terminal, [match]),
         );
 
         expect(sprites.shaped.rows[1].single, same(retainedRun));
