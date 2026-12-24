@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:web/web.dart' as web;
 
 import '../../generated/libghostty_wasm.g.dart';
+import 'layouts.dart' show CellMemory;
 
 extension _ExactDataView on JSDataView {
   external JSBigInt getBigUint64(int byteOffset, JSBoolean littleEndian);
@@ -14,7 +15,7 @@ extension _ByteCopy on JSUint8Array {
   external void set(JSUint8Array source, [int offset]);
 }
 
-final class Memory(GhosttyExports exports) {
+final class Memory(GhosttyExports exports) implements CellMemory {
   // JavaScript uses doubles for integers and lacks ByteData.getInt64.
   static const _supportsInt64 = !identical(0, 0.0);
   static final _dartUint8ListType = Uint8List(0).runtimeType;
@@ -26,6 +27,7 @@ final class Memory(GhosttyExports exports) {
   late ByteData _byteData;
   late Uint8List _bytes;
 
+  @override
   ByteData get view {
     _refresh();
     return _byteData;
@@ -35,6 +37,24 @@ final class Memory(GhosttyExports exports) {
     _refresh();
     _checkRange(addr, len);
     return _bytes.buffer.asUint8List(addr, len);
+  }
+
+  // The entire borrowed range was checked when acquiring the row. Growth
+  // preserves shared prefixes, but even grow(0) detaches unshared views.
+  @override
+  @pragma('wasm:prefer-inline')
+  int readBorrowedI64(int addr) {
+    try {
+      return _byteData.getInt64(addr, Endian.little);
+    } on Object {
+      if (_unsharedBuffer?.lengthInBytes != 0) rethrow;
+      return view.getInt64(addr, Endian.little);
+    }
+  }
+
+  void checkRange(int addr, int length) {
+    _refresh();
+    _checkRange(addr, length);
   }
 
   void copyInto(int addr, JSUint8Array destination) {

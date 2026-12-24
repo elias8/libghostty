@@ -1,10 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../generated/libghostty_enums.g.dart';
-import '../packed_bits_native.dart'
-    if (dart.library.js_interop) '../packed_bits_web.dart'
-    as packed_bits;
-import '../types.dart';
+
+final class _PackedBit(final int lsb, final int width) {
+  final int mask = (1 << width) - 1;
+}
 
 _PackedBit _bit(Map<String, dynamic> value, String name, int totalWidth) {
   final lsb = _requiredNonNegativeInt(value, 'lsb', name);
@@ -12,7 +13,7 @@ _PackedBit _bit(Map<String, dynamic> value, String name, int totalWidth) {
   if (lsb + width > totalWidth) {
     throw FormatException('Packed cell bit "$name" exceeds its container.');
   }
-  return _PackedBit(lsb: lsb, width: width);
+  return _PackedBit(lsb, width);
 }
 
 void _checkKeys(
@@ -42,54 +43,25 @@ Map<String, dynamic> _decodeLayoutJson(String source) {
   return value.cast<String, dynamic>();
 }
 
-Map<String, dynamic> _descriptor(Map<String, dynamic> types, String name) {
-  final descriptor = types[name];
-  if (descriptor is Map<String, dynamic>) return descriptor;
-  throw FormatException('Layout metadata is missing type "$name".');
-}
-
-int _extract(int raw, _PackedBit bit) {
-  return packed_bits.extract(raw, bit.lsb, bit.divisor, bit.modulus);
-}
-
-_PackedArm _packedArm(
+Map<String, _PackedBit> _packedArm(
   Map<String, dynamic> arms,
   String name,
-  int width,
-  Map<String, String> expectedBits,
+  _PackedBit content,
+  Map<String, String> fields,
 ) {
   final value = _requiredMap(arms, name);
-  if (value['kind'] != 'packed' || value['width'] != width) {
+  if (value['kind'] != 'packed' || value['width'] != content.width) {
     throw FormatException('Packed cell arm "$name" has an invalid width.');
   }
   final bits = _requiredMap(value, 'bits');
-  if (bits.keys.length != expectedBits.length ||
-      !expectedBits.keys.every(bits.containsKey)) {
-    throw FormatException('Packed cell arm "$name" has invalid fields.');
-  }
+  _checkKeys(bits, fields.keys.toSet(), name);
   final parsed = <String, _PackedBit>{};
-  for (final entry in expectedBits.entries) {
-    final bit = _requiredMap(bits, entry.key);
-    if (bit['kind'] != null || bit['type'] != entry.value) {
-      throw FormatException(
-        'Packed cell arm "$name" field "${entry.key}" has an invalid type.',
-      );
-    }
-    _validateScalarWidth(bit, entry.value);
-    parsed[entry.key] = _bit(bit, '$name.${entry.key}', width);
+  for (final field in fields.entries) {
+    final bit = _scalarBit(bits, field.key, field.value, content.width);
+    parsed[field.key] = _PackedBit(content.lsb + bit.lsb, bit.width);
   }
-  return _PackedArm(width: width, bits: parsed);
-}
-
-Map<String, dynamic> _packedDescriptor(
-  Map<String, dynamic> types,
-  String name,
-) {
-  final descriptor = types[name];
-  if (descriptor is! Map<String, dynamic> || descriptor['kind'] != 'packed') {
-    throw FormatException('Layout metadata type "$name" is not packed.');
-  }
-  return descriptor;
+  _validateDisjoint(parsed.values, name);
+  return parsed;
 }
 
 int _positiveInt(Map<String, dynamic> value, String key) {
@@ -134,8 +106,18 @@ int _requireStruct(Map<String, dynamic> descriptor, String name) {
   return _requiredNonNegativeInt(descriptor, 'size', name);
 }
 
-void _validateScalarWidth(Map<String, dynamic> value, String type) {
-  final width = _positiveInt(value, 'width');
+_PackedBit _scalarBit(
+  Map<String, dynamic> bits,
+  String name,
+  String type,
+  int totalWidth,
+) {
+  final value = _requiredMap(bits, name);
+  if (value['kind'] != null || value['type'] != type) {
+    throw FormatException('Packed cell bit "$name" has an invalid type.');
+  }
+  final bit = _bit(value, name, totalWidth);
+  final width = bit.width;
   final valid = switch (type) {
     'bool' => width == 1,
     'GhosttyStyleId' => width == 16,
@@ -149,33 +131,7 @@ void _validateScalarWidth(Map<String, dynamic> value, String type) {
   if (!valid) {
     throw FormatException('Unsupported packed scalar width for $type: $width.');
   }
-}
-
-_PackedBit _scalarBit(
-  Map<String, dynamic> bits,
-  String name,
-  String type,
-  int totalWidth,
-) {
-  final value = _requiredMap(bits, name);
-  if (value['kind'] != null || value['type'] != type) {
-    throw FormatException('Packed cell bit "$name" has an invalid type.');
-  }
-  _validateScalarWidth(value, type);
-  return _bit(value, name, totalWidth);
-}
-
-_PackedBit _unionBit(
-  Map<String, dynamic> bits,
-  String name,
-  String tag,
-  int totalWidth,
-) {
-  final value = _requiredMap(bits, name);
-  if (value['kind'] != 'union' || value['tag'] != tag) {
-    throw FormatException('Packed cell union "$name" has an invalid tag.');
-  }
-  return _bit(value, name, totalWidth);
+  return bit;
 }
 
 void _validateDisjoint(Iterable<_PackedBit> bits, String context) {
@@ -935,7 +891,6 @@ final class Layouts._(
 /// Bit positions are read from [ghostty_type_json].
 final class PackedCellLayout._({
   required final int size,
-  required final String underlying,
   required final _PackedBit _contentTag,
   required final _PackedBit _contentRgbR,
   required final _PackedBit _contentRgbG,
@@ -949,16 +904,17 @@ final class PackedCellLayout._({
   required final _PackedBit _codepointGrapheme,
 }) {
   factory fromTypes(Map<String, dynamic> types) {
-    final descriptor = _packedDescriptor(types, 'GhosttyCell');
+    final descriptor = _requiredMap(types, 'GhosttyCell');
     final cellSize = _positiveInt(descriptor, 'size');
-    final underlying = _requiredString(descriptor, 'underlying');
-    if (underlying != 'u64' || cellSize != 8) {
+    if (descriptor['kind'] != 'packed' ||
+        descriptor['underlying'] != 'u64' ||
+        cellSize != PackedCell.size) {
       throw const FormatException(
         'GhosttyCell must use an 8-byte u64 packed representation.',
       );
     }
     final bits = _requiredMap(descriptor, 'bits');
-    const fieldNames = {
+    _checkKeys(bits, const {
       'content_tag',
       'content',
       'style_id',
@@ -966,20 +922,19 @@ final class PackedCellLayout._({
       'protected',
       'hyperlink',
       'semantic_content',
-    };
-    if (bits.keys.length != fieldNames.length ||
-        !fieldNames.every(bits.containsKey)) {
-      throw const FormatException(
-        'GhosttyCell packed fields do not match the supported ABI.',
-      );
-    }
+    }, 'GhosttyCell');
     final contentTag = _scalarBit(
       bits,
       'content_tag',
       'GhosttyCellContentTag',
       cellSize * 8,
     );
-    final content = _unionBit(bits, 'content', 'content_tag', cellSize * 8);
+    final contentValue = _requiredMap(bits, 'content');
+    if (contentValue['kind'] != 'union' ||
+        contentValue['tag'] != 'content_tag') {
+      throw const FormatException('Invalid GhosttyCell content union.');
+    }
+    final content = _bit(contentValue, 'content', cellSize * 8);
     final styleId = _scalarBit(
       bits,
       'style_id',
@@ -1005,133 +960,215 @@ final class PackedCellLayout._({
       semanticContent,
     ], 'GhosttyCell');
 
-    final contentValue = _requiredMap(bits, 'content');
     final arms = _requiredMap(contentValue, 'arms');
-    const armNames = {
+    _checkKeys(arms, const {
       'CODEPOINT',
       'CODEPOINT_GRAPHEME',
       'BG_COLOR_PALETTE',
       'BG_COLOR_RGB',
-    };
-    if (!armNames.containsAll(arms.keys) ||
-        arms.keys.length != armNames.length) {
-      throw const FormatException(
-        'GhosttyCell content arms do not match the supported ABI.',
-      );
-    }
-    final codepoint = _packedArm(arms, 'CODEPOINT', content.width, {
+    }, 'GhosttyCell content');
+    final codepoint = _packedArm(arms, 'CODEPOINT', content, {
       'codepoint': 'u21',
     });
-    final codepointGrapheme = _packedArm(
-      arms,
-      'CODEPOINT_GRAPHEME',
-      content.width,
-      {'codepoint': 'u21'},
-    );
-    final palette = _packedArm(arms, 'BG_COLOR_PALETTE', content.width, {
+    final codepointGrapheme = _packedArm(arms, 'CODEPOINT_GRAPHEME', content, {
+      'codepoint': 'u21',
+    });
+    _packedArm(arms, 'BG_COLOR_PALETTE', content, {
       'index': 'GhosttyColorPaletteIndex',
     });
-    final rgb = _packedArm(arms, 'BG_COLOR_RGB', content.width, {
+    final rgb = _packedArm(arms, 'BG_COLOR_RGB', content, {
       'r': 'u8',
       'g': 'u8',
       'b': 'u8',
     });
-    for (final arm in [codepoint, codepointGrapheme, palette, rgb]) {
-      _validateDisjoint(arm.bits.values, 'GhosttyCell content arm');
-    }
-
     return PackedCellLayout._(
       size: cellSize,
-      underlying: underlying,
       contentTag: contentTag,
-      contentRgbR: _nestedBit(content, rgb, 'r'),
-      contentRgbG: _nestedBit(content, rgb, 'g'),
-      contentRgbB: _nestedBit(content, rgb, 'b'),
+      contentRgbR: rgb['r']!,
+      contentRgbG: rgb['g']!,
+      contentRgbB: rgb['b']!,
       styleId: styleId,
       wide: wide,
       protected: protected,
       hyperlink: hyperlink,
       semanticContent: semanticContent,
-      codepoint: _nestedBit(content, codepoint, 'codepoint'),
-      codepointGrapheme: _nestedBit(content, codepointGrapheme, 'codepoint'),
+      codepoint: codepoint['codepoint']!,
+      codepointGrapheme: codepointGrapheme['codepoint']!,
     );
   }
 
-  /// Decodes one manifest-described cell into reusable storage.
-  ///
-  /// [target] is overwritten and returned. The packed value is borrowed from
-  /// the row view and remains valid only until the render state is updated.
-  RawCellData decodeInto(int raw, RawCellData target) {
-    final contentTag = CellContentTag.fromValue(_extract(raw, _contentTag));
-    final hasGrapheme = contentTag == .codepointGrapheme;
-    final codepoint = switch (contentTag) {
-      .codepoint => _extract(raw, _codepoint),
-      .codepointGrapheme => _extract(raw, _codepointGrapheme),
-      .bgColorPalette || .bgColorRgb => 0,
-    };
-    target.set(
-      contentTag: contentTag,
-      codepoint: codepoint,
-      hasGrapheme: hasGrapheme,
-      styleId: _extract(raw, _styleId),
-      wide: CellWide.fromValue(_extract(raw, _wide)),
-      isProtected: _extract(raw, _protected) != 0,
-      hasHyperlink: _extract(raw, _hyperlink) != 0,
-      semanticContent: .fromValue(_extract(raw, _semanticContent)),
-      hasBackgroundRgb: contentTag == .bgColorRgb,
-      backgroundR: _extract(raw, _contentRgbR),
-      backgroundG: _extract(raw, _contentRgbG),
-      backgroundB: _extract(raw, _contentRgbB),
-    );
-    return target;
-  }
+  // Only specialize single codepoints when the manifest confirms every
+  // field used by the constant shifts below.
+  late final bool _commonLayout =
+      _contentTag.lsb == 0 &&
+      _contentTag.width == 2 &&
+      _codepoint.lsb == 2 &&
+      _styleId.lsb == 26 &&
+      _wide.lsb == 42 &&
+      _wide.width == 2;
 
-  RawCellData decodeWordsInto(int lo, int hi, RawCellData target) {
-    final contentTag = CellContentTag.fromValue(
-      packed_bits.extractWords(lo, hi, _contentTag),
-    );
-    final hasGrapheme = contentTag == .codepointGrapheme;
-    final codepoint = switch (contentTag) {
-      .codepoint => packed_bits.extractWords(lo, hi, _codepoint),
-      .codepointGrapheme => packed_bits.extractWords(
-        lo,
-        hi,
-        _codepointGrapheme,
-      ),
-      .bgColorPalette || .bgColorRgb => 0,
-    };
-    target.set(
-      contentTag: contentTag,
-      codepoint: codepoint,
-      hasGrapheme: hasGrapheme,
-      styleId: packed_bits.extractWords(lo, hi, _styleId),
-      wide: CellWide.fromValue(packed_bits.extractWords(lo, hi, _wide)),
-      isProtected: packed_bits.extractWords(lo, hi, _protected) != 0,
-      hasHyperlink: packed_bits.extractWords(lo, hi, _hyperlink) != 0,
-      semanticContent: .fromValue(
-        packed_bits.extractWords(lo, hi, _semanticContent),
-      ),
-      hasBackgroundRgb: contentTag == .bgColorRgb,
-      backgroundR: packed_bits.extractWords(lo, hi, _contentRgbR),
-      backgroundG: packed_bits.extractWords(lo, hi, _contentRgbG),
-      backgroundB: packed_bits.extractWords(lo, hi, _contentRgbB),
-    );
-    return target;
-  }
+  // All packed readers require these offsets.
+  late final bool supportsDirectRead =
+      _commonLayout &&
+      _codepointGrapheme.lsb == 2 &&
+      _protected.lsb == 44 &&
+      _hyperlink.lsb == 45 &&
+      _semanticContent.lsb == 46 &&
+      _semanticContent.width == 2;
 
-  static _PackedBit _nestedBit(_PackedBit parent, _PackedArm arm, String name) {
-    final bit = arm.bits[name];
-    if (bit == null) throw StateError('Missing packed cell arm bit: $name.');
-    return _PackedBit(lsb: parent.lsb + bit.lsb, width: bit.width);
-  }
+  /// Native cells arrive as one 64-bit integer. Web uses [decodeWordsInto].
+  @pragma('vm:prefer-inline')
+  RawCellData decodeInto(int raw, RawCellData target) =>
+      target.._load(this, raw & 0xffffffff, raw >>> 32);
+
+  RawCellData decodeWordsInto(int lo, int hi, RawCellData target) =>
+      target.._load(this, lo, hi);
 }
 
-final class const _PackedArm({
-  required final int width,
-  required final Map<String, _PackedBit> bits,
-});
+// Native and Dart compiled to Wasm can load a whole cell. JS lacks getInt64.
+const usesCellAddress = !identical(0, 0.0);
 
-typedef _PackedBit = packed_bits.PackedBit;
+abstract interface class CellMemory() {
+  ByteData get view;
+  int readBorrowedI64(int addr);
+}
+
+/// One reusable reader per iterator. Wasm borrows the row and caches one
+/// word across getters. JS copies the row once to avoid checking for detached
+/// memory on every 32-bit read.
+final class WebCells {
+  final CellMemory? memory;
+  final ByteData? _copy;
+  final Uint8List? bytes;
+  new borrowed(CellMemory source) : memory = source, _copy = null, bytes = null;
+  new copied(ByteData data)
+    : memory = null,
+      _copy = data,
+      bytes = data.buffer.asUint8List();
+
+  var _offset = -1;
+  var _cell = const PackedCell(0);
+
+  ByteData get data => usesCellAddress ? memory!.view : _copy!;
+
+  // A new row or frame can reuse the same address.
+  void reset() => _offset = -1;
+
+  @pragma('wasm:prefer-inline')
+  void select(int address, int col) {
+    if (!usesCellAddress) {
+      _offset = col * PackedCell.size;
+    } else if (_offset != address) {
+      _cell = PackedCell(memory!.readBorrowedI64(address));
+      _offset = address;
+    }
+  }
+
+  PackedCell get _content => usesCellAddress
+      ? _cell
+      : PackedCell(_copy!.getUint32(_offset, Endian.little));
+
+  // Reading from byte 3 captures bits 26 through 47 in a single JS read.
+  int get _jsAttributes => _copy!.getUint32(_offset + 3, Endian.little) >>> 2;
+
+  int get codepoint => _content.codepoint;
+  bool get hasGrapheme => _content.hasGrapheme;
+  bool get hasDefaultBackground => usesCellAddress
+      ? _cell.hasDefaultBackground
+      : _content._bits & 2 == 0 && styleId == 0;
+  @pragma('wasm:prefer-inline')
+  int get styleId => usesCellAddress ? _cell.styleId : _jsAttributes & 0xffff;
+  CellWide get wide => usesCellAddress
+      ? _cell.wide
+      : CellWide.values[(_jsAttributes >>> 16) & 3];
+  bool get isProtected =>
+      usesCellAddress ? _cell.isProtected : _jsAttributes & (1 << 18) != 0;
+  bool get hasHyperlink =>
+      usesCellAddress ? _cell.hasHyperlink : _jsAttributes & (1 << 19) != 0;
+  CellSemanticContent get semanticContent => usesCellAddress
+      ? _cell.semanticContent
+      : CellSemanticContent.fromValue((_jsAttributes >>> 20) & 3);
+}
+
+/// A native cell validated by [PackedCellLayout.supportsDirectRead].
+extension type const PackedCell(int _bits) {
+  static const size = 8;
+
+  // Tags 0 and 1 carry text. Tags 2 and 3 carry background colors.
+  int get codepoint => _bits & 2 == 0 ? (_bits >>> 2) & 0x1fffff : 0;
+  int get styleId => (_bits >>> 26) & 0xffff;
+  CellWide get wide => CellWide.values[(_bits >>> 42) & 3];
+  bool get isProtected => _bits & (1 << 44) != 0;
+  bool get hasHyperlink => _bits & (1 << 45) != 0;
+
+  @pragma('vm:prefer-inline')
+  CellSemanticContent get semanticContent {
+    final value = (_bits >>> 46) & 3;
+    return value == CellSemanticContent.output.value
+        ? .output
+        : .fromValue(value);
+  }
+
+  bool get hasGrapheme => _bits & 3 == CellContentTag.codepointGrapheme.value;
+  bool get hasDefaultBackground => _bits & 2 == 0 && styleId == 0;
+}
+
+/// A copy of one cell. Keep the packed bits for less common queries so
+/// reading text and style never needs to decode flags or RGB components.
+final class RawCellData() {
+  late PackedCellLayout _layout;
+  var _lo = 0;
+  var _hi = 0;
+
+  CellContentTag contentTag = .codepoint;
+  var codepoint = 0;
+  var styleId = 0;
+  CellWide wide = .narrow;
+
+  bool get hasGrapheme => contentTag == .codepointGrapheme;
+  bool get hasBackgroundRgb => contentTag == .bgColorRgb;
+  bool get isProtected => _read(_layout._protected) != 0;
+  bool get hasHyperlink => _read(_layout._hyperlink) != 0;
+  CellSemanticContent get semanticContent =>
+      .fromValue(_read(_layout._semanticContent));
+  int get backgroundR => _read(_layout._contentRgbR);
+  int get backgroundG => _read(_layout._contentRgbG);
+  int get backgroundB => _read(_layout._contentRgbB);
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  int _read(_PackedBit bit) {
+    // Each scalar fits in one word but can straddle the 32-bit boundary.
+    final shift = bit.lsb;
+    if (shift >= 32) return (_hi >>> (shift - 32)) & bit.mask;
+    final low = _lo >>> shift;
+    if (shift + bit.width <= 32) return low & bit.mask;
+    return (low | (_hi << (32 - shift))) & bit.mask;
+  }
+
+  @pragma('vm:prefer-inline')
+  void _load(PackedCellLayout layout, int lo, int hi) {
+    _layout = layout;
+    _lo = lo;
+    _hi = hi;
+    if ((lo & 3) == CellContentTag.codepoint.value && layout._commonLayout) {
+      contentTag = .codepoint;
+      codepoint = (lo >>> 2) & 0x1fffff;
+      // The low six style bits end the first word.
+      styleId = (lo >>> 26) | ((hi & 0x3ff) << 6);
+      wide = .fromValue((hi >>> 10) & 3);
+      return;
+    }
+    contentTag = .fromValue(_read(layout._contentTag));
+    codepoint = switch (contentTag) {
+      .codepoint => _read(layout._codepoint),
+      .codepointGrapheme => _read(layout._codepointGrapheme),
+      .bgColorPalette || .bgColorRgb => 0,
+    };
+    styleId = _read(layout._styleId);
+    wide = .fromValue(_read(layout._wide));
+  }
+}
 
 /// Typed accessor for a single struct's layout from the JSON.
 final class _Struct._fromDescriptor(
@@ -1142,7 +1179,7 @@ final class _Struct._fromDescriptor(
   final Map<String, dynamic> _fields = _requiredMap(descriptor, 'fields');
 
   new(Map<String, dynamic> types, String name)
-    : this._fromDescriptor(_descriptor(types, name), name);
+    : this._fromDescriptor(_requiredMap(types, name), name);
 
   int operator [](String field) =>
       _requiredNonNegativeInt(_requiredMap(_fields, field), 'offset', field);

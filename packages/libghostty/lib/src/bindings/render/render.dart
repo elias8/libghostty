@@ -2,17 +2,27 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
+const rowCellsSummaryKeys = <RenderStateRowCellsData>[
+  .raw,
+  .graphemesLen,
+  .selected,
+];
+const cellSummaryKeys = <CellData>[.codepoint, .styleId, .wide];
+const rowSummaryKeys = <RowData>[
+  .wrap,
+  .wrapContinuation,
+  .grapheme,
+  .styled,
+  .hyperlink,
+  .semanticPrompt,
+  .kittyVirtualPlaceholder,
+];
+const renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
+
 abstract interface class RenderBindings() {
-  int cellGetCodepoint(RawCell cell);
-  int cellGetColorPalette(RawCell cell);
-  RgbColor cellGetColorRgb(RawCell cell);
-  CellContentTag cellGetContentTag(RawCell cell);
   bool cellGetHasHyperlink(RawCell cell);
-  bool cellGetHasStyling(RawCell cell);
-  bool cellGetHasText(RawCell cell);
   bool cellGetProtected(RawCell cell);
   CellSemanticContent cellGetSemanticContent(RawCell cell);
-  int cellGetStyleId(RawCell cell);
   RawCellSummary cellGetSummary(RawCell cell);
   CellWide cellGetWide(RawCell cell);
   bool decodeRawCell(RawCellsView view, int index, RawCellData output);
@@ -23,19 +33,13 @@ abstract interface class RenderBindings() {
   RawRow gridRefRow(RawGridRef ref);
   Style gridRefStyle(RawGridRef ref);
 
-  void renderStateBeginUpdate(
-    LibGhosttyHandle state,
-    LibGhosttyHandle terminal,
-  );
   void renderStateClean(LibGhosttyHandle state);
-  void renderStateEndUpdate(LibGhosttyHandle state);
   void renderStateFree(LibGhosttyHandle state);
-  TerminalColors renderStateGetColors(LibGhosttyHandle state);
-  int renderStateGetCols(LibGhosttyHandle state);
-
+  TerminalColors renderStateGetColors(
+    LibGhosttyHandle state, [
+    TerminalColors? previous,
+  ]);
   RenderStateCursor renderStateGetCursor(LibGhosttyHandle state);
-  RenderStateDirty renderStateGetDirty(LibGhosttyHandle state);
-  int renderStateGetRows(LibGhosttyHandle state);
   RenderOverscan renderStateGetOverscan(LibGhosttyHandle state);
   RenderOverscan renderStateGetOverscanRequest(LibGhosttyHandle state);
   RawRenderStateSummary renderStateGetSummary(LibGhosttyHandle state);
@@ -48,34 +52,21 @@ abstract interface class RenderBindings() {
   void renderStateUpdate(LibGhosttyHandle state, LibGhosttyHandle terminal);
 
   void rowCellsFree(LibGhosttyHandle cells);
-  RgbColor? rowCellsGetBgColor(LibGhosttyHandle cells);
   int? rowCellsGetBgColorArgb(LibGhosttyHandle cells);
-  RgbColor? rowCellsGetFgColor(LibGhosttyHandle cells);
   int? rowCellsGetFgColorArgb(LibGhosttyHandle cells);
   int rowCellsGetGraphemeLen(LibGhosttyHandle cells);
   List<int> rowCellsGetGraphemes(LibGhosttyHandle cells, int len);
-  String rowCellsGetGraphemesUtf8(LibGhosttyHandle cells);
   bool rowCellsGetHasStyling(LibGhosttyHandle cells);
-
-  RawCell rowCellsGetRawCell(LibGhosttyHandle cells);
   bool rowCellsGetSelected(LibGhosttyHandle cells);
-  Style rowCellsGetStyle(LibGhosttyHandle cells);
+  void rowCellsGetStyle(LibGhosttyHandle cells, CellStyleWords out);
   RawRowCellsSummary rowCellsGetSummary(LibGhosttyHandle cells);
   void rowCellsInit(LibGhosttyHandle cells, LibGhosttyHandle iterator);
   LibGhosttyHandle rowCellsNew();
   bool rowCellsNext(LibGhosttyHandle cells);
   void rowCellsSelect(LibGhosttyHandle cells, int x);
 
-  bool rowGetDirty(RawRow row);
-  bool rowGetGrapheme(RawRow row);
-  bool rowGetHyperlink(RawRow row);
-  bool rowGetKittyVirtualPlaceholder(RawRow row);
-
-  RowSemanticPrompt rowGetSemanticPrompt(RawRow row);
-  bool rowGetStyled(RawRow row);
   RawRowSummary rowGetSummary(RawRow row);
   bool rowGetWrap(RawRow row);
-  bool rowGetWrapContinuation(RawRow row);
 
   void rowIteratorFree(LibGhosttyHandle iterator);
   bool rowIteratorGetDirty(LibGhosttyHandle iterator);
@@ -86,7 +77,6 @@ abstract interface class RenderBindings() {
     LibGhosttyHandle iterator,
   );
 
-  RawRowIteratorSummary rowIteratorGetSummary(LibGhosttyHandle iterator);
   bool rowIteratorGetRawCells(LibGhosttyHandle iterator, RawCellsView view);
   void rowIteratorInit(LibGhosttyHandle iterator, LibGhosttyHandle state);
   LibGhosttyHandle rowIteratorNew();
@@ -119,4 +109,34 @@ abstract interface class RenderBindings() {
     Position position,
   );
   RawGridRef? trackedGridRefSnapshot(LibGhosttyHandle ref);
+}
+
+RgbColor unpackRgb(int argb) =>
+    RgbColor((argb >>> 16) & 0xff, (argb >>> 8) & 0xff, argb & 0xff);
+
+/// Builds a color snapshot without modifying an earlier one.
+///
+/// Pass null for [updatedPalette] when all entries match [previous].
+TerminalColors snapshotColors(
+  TerminalColors? previous,
+  List<RgbColor>? updatedPalette, {
+  required int foreground,
+  required int background,
+  required int? cursor,
+}) {
+  if (previous != null &&
+      updatedPalette == null &&
+      previous.foreground.toArgb32 == foreground &&
+      previous.background.toArgb32 == background &&
+      previous.cursor?.toArgb32 == cursor) {
+    return previous;
+  }
+  return TerminalColors(
+    foreground: unpackRgb(foreground),
+    background: unpackRgb(background),
+    cursor: cursor == null ? null : unpackRgb(cursor),
+    palette: updatedPalette == null
+        ? previous!.palette
+        : List.unmodifiable(updatedPalette),
+  );
 }

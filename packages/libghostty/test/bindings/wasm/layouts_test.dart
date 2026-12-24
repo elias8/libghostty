@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:libghostty/src/bindings/types.dart' show RawCellData;
 import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/generated/libghostty_enums.g.dart';
 import 'package:test/test.dart';
@@ -55,38 +54,29 @@ void main() {
     };
   }
 
-  int rawCell(
-    Map<String, dynamic> types, {
-    required int tag,
-    required int codepoint,
-    required int styleId,
-    required int wide,
-    bool isProtected = false,
-    bool hasHyperlink = false,
-    int semanticContent = 0,
-  }) {
-    final cell = types['GhosttyCell'] as Map<String, dynamic>;
-    final bits = cell['bits'] as Map<String, dynamic>;
-    int field(String name, int value) {
-      final descriptor = bits[name] as Map<String, dynamic>;
-      var scale = 1;
-      final lsb = descriptor['lsb'] as int;
-      for (var i = 0; i < lsb; i++) {
-        scale *= 2;
-      }
-      return value * scale;
-    }
-
-    return field('content_tag', tag) +
-        field('content', codepoint) +
-        field('style_id', styleId) +
-        field('wide', wide) +
-        field('protected', isProtected ? 1 : 0) +
-        field('hyperlink', hasHyperlink ? 1 : 0) +
-        field('semantic_content', semanticContent);
-  }
-
   group('PackedCellLayout', () {
+    test('requires the native flag offsets for direct cell reads', () {
+      final types = packedCellTypes();
+      expect(PackedCellLayout.fromTypes(types).supportsDirectRead, isTrue);
+
+      final cell = types['GhosttyCell'] as Map<String, dynamic>;
+      final bits = cell['bits'] as Map<String, dynamic>;
+      (bits['protected'] as Map<String, dynamic>)['lsb'] = 45;
+      (bits['hyperlink'] as Map<String, dynamic>)['lsb'] = 44;
+      final layout = PackedCellLayout.fromTypes(types);
+      expect(layout.supportsDirectRead, isFalse);
+      final decoded = layout.decodeWordsInto(0, 1 << 12, RawCellData());
+      expect(decoded.isProtected, isFalse);
+      expect(decoded.hasHyperlink, isTrue);
+    });
+
+    test('decodes unsigned fields from a negative native cell', () {
+      final layout = PackedCellLayout.fromTypes(packedCellTypes());
+      const raw = (1 << 63) | (0xffff << 26) | (0x1f642 << 2) | 1;
+      final cell = layout.decodeInto(raw, RawCellData());
+      expect((cell.codepoint, cell.styleId), (0x1f642, 0xffff));
+    }, testOn: 'vm');
+
     test('literal words overwrite every field across all content arms', () {
       final layout = PackedCellLayout.fromTypes(packedCellTypes());
       final data = RawCellData();
@@ -146,6 +136,7 @@ void main() {
           0xff,
           0xff,
         ),
+        (3, 0, CellContentTag.bgColorRgb, 0, false, true, 0, 0, 0),
         (0, 0, CellContentTag.codepoint, 0, false, false, 0, 0, 0),
       ];
       for (final (lo, hi, tag, codepoint, grapheme, rgb, r, g, b) in vectors) {
@@ -306,199 +297,20 @@ void main() {
       }
     });
 
-    test('decodes codepoint, style, and width from manifest bits', () {
+    test('plain codepoints honor relocated style and width fields', () {
       final types = packedCellTypes();
-      final layout = PackedCellLayout.fromTypes(types);
-      final raw = rawCell(
-        types,
-        tag: 0,
-        codepoint: 0x41,
-        styleId: 0x1234,
-        wide: 1,
-      );
-
-      final summary = RawCellData();
-
-      layout.decodeInto(raw, summary);
-
-      expect(summary.codepoint, 0x41);
-      expect(summary.styleId, 0x1234);
-      expect(summary.wide, CellWide.wide);
-    });
-
-    test('decodes grapheme codepoints through the tagged arm', () {
-      final types = packedCellTypes();
-      final layout = PackedCellLayout.fromTypes(types);
-      final raw = rawCell(
-        types,
-        tag: 1,
-        codepoint: 0x1F642,
-        styleId: 0,
-        wide: 0,
-      );
-
-      final summary = RawCellData();
-
-      layout.decodeInto(raw, summary);
-
-      expect(summary.codepoint, 0x1F642);
-    });
-
-    test('decodes packed cell metadata without a C query', () {
-      final types = packedCellTypes();
-      final layout = PackedCellLayout.fromTypes(types);
-      final raw = rawCell(
-        types,
-        tag: 0,
-        codepoint: 0x41,
-        styleId: 7,
-        wide: 2,
-        isProtected: true,
-        hasHyperlink: true,
-        semanticContent: 2,
-      );
+      final cell = types['GhosttyCell'] as Map<String, dynamic>;
+      final bits = cell['bits'] as Map<String, dynamic>;
+      (bits['wide'] as Map<String, dynamic>)['lsb'] = 26;
+      (bits['style_id'] as Map<String, dynamic>)['lsb'] = 28;
+      // Width starts at bit 26, style spans bits 28 through 43.
       final data = RawCellData();
-
-      layout.decodeInto(raw, data);
-
+      PackedCellLayout.fromTypes(types)
+          .decodeWordsInto(0xd401d530, 0xabc, data);
       expect(
-        (
-          contentTag: data.contentTag,
-          codepoint: data.codepoint,
-          hasGrapheme: data.hasGrapheme,
-          styleId: data.styleId,
-          wide: data.wide,
-          isProtected: data.isProtected,
-          hasHyperlink: data.hasHyperlink,
-          semanticContent: data.semanticContent,
-          hasBackgroundRgb: data.hasBackgroundRgb,
-        ),
-        (
-          contentTag: CellContentTag.codepoint,
-          codepoint: 0x41,
-          hasGrapheme: false,
-          styleId: 7,
-          wide: CellWide.spacerTail,
-          isProtected: true,
-          hasHyperlink: true,
-          semanticContent: CellSemanticContent.prompt,
-          hasBackgroundRgb: false,
-        ),
+        (data.codepoint, data.styleId, data.wide),
+        (0x754c, 0xabcd, CellWide.wide),
       );
-    });
-
-    test('decodes inline RGB background data from the tagged arm', () {
-      final types = packedCellTypes();
-      final layout = PackedCellLayout.fromTypes(types);
-      final raw = rawCell(
-        types,
-        tag: 3,
-        codepoint: 0x123456,
-        styleId: 0,
-        wide: 0,
-      );
-      final data = RawCellData();
-
-      layout.decodeInto(raw, data);
-
-      expect(
-        (
-          contentTag: data.contentTag,
-          codepoint: data.codepoint,
-          hasBackgroundRgb: data.hasBackgroundRgb,
-          red: data.backgroundR,
-          green: data.backgroundG,
-          blue: data.backgroundB,
-        ),
-        (
-          contentTag: CellContentTag.bgColorRgb,
-          codepoint: 0,
-          hasBackgroundRgb: true,
-          red: 0x56,
-          green: 0x34,
-          blue: 0x12,
-        ),
-      );
-    });
-
-    test('overwrites RGB channels when reusing decoded cell storage', () {
-      final types = packedCellTypes();
-      final layout = PackedCellLayout.fromTypes(types);
-      final data = RawCellData();
-      const cases = [
-        (
-          3,
-          0x123456,
-          CellContentTag.bgColorRgb,
-          0,
-          false,
-          true,
-          0x56,
-          0x34,
-          0x12,
-        ),
-        (0, 0x1F642, CellContentTag.codepoint, 0x1F642, false, false, 0, 0, 0),
-        (
-          3,
-          0xABCDEF,
-          CellContentTag.bgColorRgb,
-          0,
-          false,
-          true,
-          0xEF,
-          0xCD,
-          0xAB,
-        ),
-        (
-          1,
-          0x1F642,
-          CellContentTag.codepointGrapheme,
-          0x1F642,
-          true,
-          false,
-          0,
-          0,
-          0,
-        ),
-        (
-          3,
-          0x123456,
-          CellContentTag.bgColorRgb,
-          0,
-          false,
-          true,
-          0x56,
-          0x34,
-          0x12,
-        ),
-        (2, 0xAB, CellContentTag.bgColorPalette, 0, false, false, 0, 0, 0),
-        (3, 0, CellContentTag.bgColorRgb, 0, false, true, 0, 0, 0),
-      ];
-
-      for (final (tag, payload, contentTag, codepoint, grapheme, rgb, r, g, b)
-          in cases) {
-        final raw = rawCell(
-          types,
-          tag: tag,
-          codepoint: payload,
-          styleId: 0,
-          wide: 0,
-        );
-
-        expect(layout.decodeInto(raw, data), same(data));
-        expect(
-          (
-            data.contentTag,
-            data.codepoint,
-            data.hasGrapheme,
-            data.hasBackgroundRgb,
-            rgb ? data.backgroundR : 0,
-            rgb ? data.backgroundG : 0,
-            rgb ? data.backgroundB : 0,
-          ),
-          (contentTag, codepoint, grapheme, rgb, r, g, b),
-        );
-      }
     });
 
     test('rejects a missing packed field', () {

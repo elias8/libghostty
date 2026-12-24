@@ -29,34 +29,6 @@ void main() {
   tearDownAll(fixture.close);
 
   group('WasmRenderBindings', () {
-    group('constructor', () {
-      test('rolls back exact allocations and succeeds on retry', () {
-        const construct = WasmRenderBindings.new;
-        final baseline = FaultExports();
-
-        construct(baseline.exports, layout);
-
-        expect(baseline.allocations, isNotEmpty);
-
-        for (var failure = 1; failure <= baseline.attempts; failure++) {
-          final harness = FaultExports()..failAt = failure;
-
-          expect(
-            () => construct(harness.exports, layout),
-            throwsA(isA<OutOfMemoryException>()),
-          );
-          expect(harness.frees, hasLength(failure - 1));
-          expect(harness.frees, harness.allocations.reversed.toList());
-
-          harness.failAt = null;
-          harness.frees.clear();
-          construct(harness.exports, layout);
-
-          expect(harness.frees, isEmpty);
-        }
-      });
-    });
-
     test('reads codepoint buffers after memory growth', () {
       final harness = FaultExports();
       final memory = Memory(harness.exports);
@@ -101,55 +73,33 @@ void main() {
 
           harness.object['ghostty_grid_ref_cell'] = produce.toJS;
           harness.object['ghostty_grid_ref_row'] = produce.toJS;
-          harness.object['ghostty_render_state_row_cells_get'] =
-              (JSNumber _, JSNumber key, JSNumber out) {
-                writeRaw(out.toDartInt);
-                return 0.toJS;
-              }.toJS;
           harness.object['ghostty_render_state_row_get'] =
               (JSNumber _, JSNumber key, JSNumber out) {
                 writeRaw(out.toDartInt);
                 return 0.toJS;
               }.toJS;
 
-          JSNumber produceMany(
-            JSNumber _,
-            JSNumber count,
-            JSNumber keys,
-            JSNumber values,
-            JSNumber written, {
-            required bool row,
-          }) {
-            for (var i = 0; i < count.toDartInt; i++) {
-              final key = memory.readU32(keys.toDartInt + i * 4);
-              final out = memory.readPtr(values.toDartInt + i * 4);
-              memory.writeU32(out, 0);
-              memory.writeU32(out + 4, 0);
-              if (key ==
-                  (row
-                      ? RenderStateRowData.raw.value
-                      : RenderStateRowCellsData.raw.value)) {
-                writeRaw(out);
-              }
-            }
-            memory.writeU32(written.toDartInt, count.toDartInt);
-            return 0.toJS;
-          }
-
-          harness.object['ghostty_render_state_row_cells_get_multi'] = ((
-            JSNumber h,
-            JSNumber n,
-            JSNumber k,
-            JSNumber v,
-            JSNumber w,
-          ) => produceMany(h, n, k, v, w, row: false)).toJS;
-          harness.object['ghostty_render_state_row_get_multi'] = ((
-            JSNumber h,
-            JSNumber n,
-            JSNumber k,
-            JSNumber v,
-            JSNumber w,
-          ) => produceMany(h, n, k, v, w, row: true)).toJS;
+          harness.object['ghostty_render_state_row_cells_get_multi'] =
+              ((
+                    JSNumber _,
+                    JSNumber count,
+                    JSNumber keys,
+                    JSNumber values,
+                    JSNumber written,
+                  ) {
+                    for (var i = 0; i < count.toDartInt; i++) {
+                      final key = memory.readU32(keys.toDartInt + i * 4);
+                      final out = memory.readPtr(values.toDartInt + i * 4);
+                      memory.writeU32(out, 0);
+                      memory.writeU32(out + 4, 0);
+                      if (key == RenderStateRowCellsData.raw.value) {
+                        writeRaw(out);
+                      }
+                    }
+                    memory.writeU32(written.toDartInt, count.toDartInt);
+                    return 0.toJS;
+                  })
+                  .toJS;
 
           JSNumber capture(JSBigInt value) {
             captures.add(_stringify(value).toDart);
@@ -176,13 +126,11 @@ void main() {
           const ref = (node: 64, x: 0, y: 0);
           final cells = [
             bindings.gridRefCell(ref),
-            bindings.rowCellsGetRawCell(handle),
             bindings.rowCellsGetSummary(handle).rawCell,
           ];
           final rows = [
             bindings.gridRefRow(ref),
             bindings.rowIteratorGetRawRow(handle),
-            bindings.rowIteratorGetSummary(handle).rawRow,
           ];
 
           for (final cell in cells) {
@@ -207,7 +155,13 @@ void main() {
             );
           }
 
-          expect(captures, List<String>.filled(12, '9223372036854904386'));
+          expect(
+            captures,
+            List<String>.filled(
+              2 * (cells.length + rows.length),
+              '9223372036854904386',
+            ),
+          );
         },
       );
     });

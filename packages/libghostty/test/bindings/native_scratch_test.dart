@@ -1,6 +1,7 @@
 @Tags(['ffi'])
 library;
 
+import 'dart:convert';
 import 'dart:ffi';
 
 import 'package:libghostty/libghostty.dart';
@@ -65,6 +66,32 @@ void main() {
       scope.release();
       scope.retain();
       expect(slot.value.$2.value, 0);
+    });
+
+    test('releases terminal scratch while a render snapshot is still live', () {
+      final state = RenderState();
+      addTearDown(state.dispose);
+      for (final incremental in [false, true]) {
+        final source = Terminal(cols: 8, rows: 2)..write(utf8.encode('abc'));
+        addTearDown(source.dispose);
+        final decoder = SnapshotDecoder(source.encodeSnapshot());
+        addTearDown(decoder.dispose);
+        final other = incremental ? decoder.ready() : decoder.decode();
+        addTearDown(other.dispose);
+        source.dispose();
+        expect(terminalScratch.isEmpty, isFalse);
+        expect(other.totalRows, 2);
+        if (incremental) expect(decoder.next(), isNull);
+        state.update(other);
+        other.dispose();
+        expect(terminalScratch.isEmpty, isTrue);
+        expect(renderScratch.isEmpty, isFalse);
+        final rows = RowIterator()..reset(state);
+        addTearDown(rows.dispose);
+        expect(rows.next(), isTrue);
+      }
+      state.dispose();
+      expect(renderScratch.isEmpty, isTrue);
     });
   });
 }
