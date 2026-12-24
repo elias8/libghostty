@@ -7,7 +7,7 @@ import '../../helpers/setup.dart';
 import 'helpers/cell_reader.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('RenderState', () {
     late Terminal terminal;
@@ -35,6 +35,25 @@ void main() {
     }
 
     group('update', () {
+      test('keeps snapshot readable after source terminal disposal', () {
+        terminal.write(Uint8List.fromList('hello'.codeUnits));
+        renderState.update(terminal);
+        terminal.dispose();
+
+        final cells = CellIterator();
+        addTearDown(cells.dispose);
+        expect(renderState.cols, 80);
+        rows.reset(renderState);
+        expect(rows.next(), isTrue);
+        cells.reset(rows);
+        final text = StringBuffer();
+        for (var i = 0; i < 5; i++) {
+          expect(cells.next(), isTrue);
+          text.write(cells.content);
+        }
+        expect(text.toString(), 'hello');
+      });
+
       test('reports terminal dimensions', () {
         renderState.update(terminal);
 
@@ -102,6 +121,37 @@ void main() {
         expect(() => renderState.update(terminal), throwsStateError);
       });
     });
+
+    test(
+      'colors preserve previous snapshots across palette and cursor changes',
+      () {
+        terminal
+          ..foreground = const RgbColor(1, 2, 3)
+          ..background = const RgbColor(4, 5, 6)
+          ..cursorColor = const RgbColor(7, 8, 9);
+        renderState.update(terminal);
+        final colors = renderState.colors;
+        expect(colors.foreground, const RgbColor(1, 2, 3));
+        expect(colors.background, const RgbColor(4, 5, 6));
+        expect(colors.cursor, const RgbColor(7, 8, 9));
+        final original = colors.palette[7];
+        expect(
+          () => colors.palette[7] = colors.background,
+          throwsUnsupportedError,
+        );
+
+        terminal.cursorColor = null;
+        renderState.update(terminal);
+        expect(renderState.colors.cursor, isNull);
+        expect(renderState.colors.palette, same(colors.palette));
+
+        terminal.write(Uint8List.fromList('\x1b]4;7;#123456\x07'.codeUnits));
+        renderState.update(terminal);
+        expect(renderState.colors.palette[7], const RgbColor(0x12, 0x34, 0x56));
+        expect(colors.palette[7], original);
+        expect(colors.cursor, const RgbColor(7, 8, 9));
+      },
+    );
 
     group('cursor', () {
       test('reports an active cursor in the viewport', () {

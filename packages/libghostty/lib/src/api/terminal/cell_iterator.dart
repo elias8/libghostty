@@ -40,6 +40,7 @@ final class CellIterator() {
   RawCell? _fallbackCell;
   var _graphemeLen = 0;
   var _prevStyleId = -1;
+  final _style = CellStyleWords();
   var _cachedStyle = const Style();
   var _col = -1;
   var _nativeCol = -1;
@@ -55,25 +56,11 @@ final class CellIterator() {
     _finalizer.attach(this, _handle, detach: this);
   }
 
-  /// Resolved background color of the current cell, or null when the cell
-  /// has no explicit background. Resolves palette indices through the
-  /// active palette; when null, the caller should use the terminal's
-  /// default background.
-  RgbColor? get background {
-    _ensureCurrent();
-    if (_rawCellsAvailable) {
-      if (!_metadataValid) _refreshMetadata();
-      if (_rawCellData.hasBackgroundRgb) {
-        return RgbColor(
-          _rawCellData.backgroundR,
-          _rawCellData.backgroundG,
-          _rawCellData.backgroundB,
-        );
-      }
-    }
-    _ensureNativePosition();
-    return bindings.render.rowCellsGetBgColor(_handle);
-  }
+  /// The cell's background color after looking up any palette index.
+  ///
+  /// A null value means the cell uses the terminal's default background.
+  /// A blank cell can have a background even when [style] is the default.
+  RgbColor? get background => _rgb(backgroundArgb);
 
   /// Resolved background as packed ARGB int, or null if unset.
   int? get backgroundArgb {
@@ -117,16 +104,11 @@ final class CellIterator() {
     );
   }
 
-  /// Resolved foreground color of the current cell, or null when the cell
-  /// has no explicit foreground. Resolves palette indices through the
-  /// active palette. Bold color handling is not applied; handle bold
-  /// styling separately. When null, the caller should use the terminal's
-  /// default foreground.
-  RgbColor? get foreground {
-    _ensureCurrent();
-    _ensureNativePosition();
-    return bindings.render.rowCellsGetFgColor(_handle);
-  }
+  /// The cell's foreground color after looking up any palette index.
+  ///
+  /// A null value means the cell uses the terminal's default foreground.
+  /// Apply any color changes for bold text separately.
+  RgbColor? get foreground => _rgb(foregroundArgb);
 
   /// Resolved foreground as packed ARGB int, or null if unset.
   int? get foregroundArgb {
@@ -179,7 +161,10 @@ final class CellIterator() {
   /// inversion, etc are caller policy.
   bool get isSelected {
     _ensureCurrent();
-    if (_rawCellsAvailable) return _rawCells!.isSelected(_col);
+    if (_rawCellsAvailable) {
+      final range = _rowIterator!.selection;
+      return range != null && _col >= range.startCol && _col <= range.endCol;
+    }
     if (!_selectedValid) {
       _isSelected = bindings.render.rowCellsGetSelected(_handle);
       _selectedValid = true;
@@ -200,10 +185,13 @@ final class CellIterator() {
   Style get style {
     _ensureMetadata();
     if (_rawCellData.styleId != _prevStyleId) {
-      if (_rawCellData.styleId != 0) _ensureNativePosition();
-      _cachedStyle = _rawCellData.styleId == 0
-          ? const Style()
-          : bindings.render.rowCellsGetStyle(_handle);
+      if (_rawCellData.styleId == 0) {
+        _cachedStyle = const Style();
+      } else {
+        _ensureNativePosition();
+        bindings.render.rowCellsGetStyle(_handle, _style);
+        _cachedStyle = _style.value;
+      }
       _prevStyleId = _rawCellData.styleId;
     }
     return _cachedStyle;
@@ -380,4 +368,8 @@ final class CellIterator() {
     _rawCellData.wide = cell.wide;
     _metadataValid = true;
   }
+
+  static RgbColor? _rgb(int? argb) => argb == null
+      ? null
+      : RgbColor((argb >> 16) & 0xff, (argb >> 8) & 0xff, argb & 0xff);
 }

@@ -1,11 +1,12 @@
 import 'dart:typed_data';
 
 import '../generated/libghostty_enums.g.dart';
-import '../types/color.dart';
 import 'raw_values.dart';
 import 'result_helpers.dart';
+import 'wasm/layouts.dart' show WebCells;
 
 export 'raw_values.dart';
+export 'style.dart' show CellStyleWords;
 export 'wasm/layouts.dart' show PackedCell, RawCellData, usesCellAddress;
 
 typedef RawOscUnknownCommandData = ({
@@ -15,12 +16,6 @@ typedef RawOscUnknownCommandData = ({
 });
 
 const defaultRawColor = (tag: StyleColorTag.none, palette: 0, r: 0, g: 0, b: 0);
-
-CellColor cellColorFromRaw(RawColor raw) => switch (raw.tag) {
-  StyleColorTag.palette => PaletteColor(raw.palette),
-  StyleColorTag.rgb => RgbColor(raw.r, raw.g, raw.b),
-  StyleColorTag.none => const DefaultColor(),
-};
 
 /// Unwraps a C result, throwing on a non-success code.
 T check<T>(CResult<T> result, {String? operation}) {
@@ -55,9 +50,6 @@ typedef RawRowCellsSummary = ({
   bool selected,
 });
 
-/// Current render row data captured by one boundary query.
-typedef RawRowIteratorSummary = ({bool dirty, RawRow rawRow});
-
 /// Scalar row metadata captured by one boundary query.
 typedef RawRowSummary = ({
   bool wrap,
@@ -87,38 +79,24 @@ typedef RawSelectionGestureState = ({
 /// than allocated for every row. Contents must be reacquired after the row or
 /// render state changes, including when the binding keeps an owned copy.
 final class RawCellsView() {
-  /// Reusable owned packed cells for bindings that copy external memory.
-  ByteData? copiedCells;
+  /// Reusable cursor for web bindings. Native reads the cell directly.
+  WebCells? webCells;
 
+  // The binding has validated the packed layout for direct reads.
+  var _direct = false;
   var address = 0;
   var length = 0;
 
-  /// Row-local selection bounds captured while the view is acquired.
-  int? selectionStart;
-  int? selectionEnd;
+  void clear() => set(address: 0, length: 0);
 
-  void clear() {
-    address = 0;
-    length = 0;
-    selectionStart = null;
-    selectionEnd = null;
-  }
+  // Short views may have scalar cells beyond their last packed entry.
+  int packedAddressFor(int columns) =>
+      _direct && length == columns ? address : 0;
 
-  void set({
-    required int address,
-    required int length,
-    ({int startCol, int endCol})? selection,
-  }) {
+  void set({required int address, required int length, bool direct = false}) {
+    _direct = direct;
     this.address = address;
     this.length = length;
-    selectionStart = selection?.startCol;
-    selectionEnd = selection?.endCol;
-  }
-
-  bool isSelected(int index) {
-    final start = selectionStart;
-    final end = selectionEnd;
-    return start != null && end != null && index >= start && index <= end;
   }
 }
 

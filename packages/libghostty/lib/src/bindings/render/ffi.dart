@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi';
+import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
@@ -14,6 +15,7 @@ import '../../generated/libghostty.g.dart'
         ghostty_type_json;
 import '../../generated/libghostty.g.dart'
     hide
+        Allocator,
         ClipboardContent,
         ClipboardWrite,
         MouseEncoderSize,
@@ -25,12 +27,29 @@ import '../../generated/libghostty.g.dart'
         Style;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
+import '../native_scratch.dart';
+import '../native_style.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/layouts.dart' show PackedCellLayout;
 import 'render.dart';
 
+// The style selector copies 16 bytes without allocating or calling back.
+// Keep the general binding non-leaf for variable-length grapheme copies.
+@Native<Int Function(RenderStateRowCells, UnsignedInt, Pointer<native.Style>)>(
+  symbol: 'ghostty_render_state_row_cells_get',
+  assetId: 'package:libghostty/libghostty.dart',
+  isLeaf: true,
+)
+external int _getCellStyle(
+  RenderStateRowCells cells,
+  int data,
+  Pointer<native.Style> out,
+);
+
 final PackedCellLayout _packedCellLayout = _loadPackedCellLayout();
+final _rowIdWordMask = (BigInt.one << 64) - BigInt.one;
 
 PackedCellLayout _loadPackedCellLayout() {
   final root = jsonDecode(
@@ -48,10 +67,6 @@ const RawRenderStateSummary _emptyRenderStateSummary = (
   dirty: .false$,
 );
 const _emptyRenderStateCursor = RenderStateCursor(visible: false);
-const RawRowIteratorSummary _emptyRowIteratorSummary = (
-  dirty: false,
-  rawRow: RawRow(0),
-);
 const RawRowSummary _emptyRowSummary = (
   wrap: false,
   wrapContinuation: false,
@@ -61,59 +76,14 @@ const RawRowSummary _emptyRowSummary = (
   semanticPrompt: .none,
   kittyVirtualPlaceholder: false,
 );
-const _emptyTerminalColors = TerminalColors(
-  foreground: RgbColor(0, 0, 0),
-  background: RgbColor(0, 0, 0),
-  palette: <RgbColor>[],
-);
-const _rowIteratorSummaryKeys = <RenderStateRowData>[.dirty, .raw];
-const _rowCellsSummaryKeys = <RenderStateRowCellsData>[
-  .raw,
-  .graphemesLen,
-  .selected,
-];
-const _cellSummaryKeys = <CellData>[.codepoint, .styleId, .wide];
-const _rowSummaryKeys = <RowData>[
-  .wrap,
-  .wrapContinuation,
-  .grapheme,
-  .styled,
-  .hyperlink,
-  .semanticPrompt,
-  .kittyVirtualPlaceholder,
-];
-const _renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
 
 final class FfiRenderBindings() implements RenderBindings {
-  final _raw = _FfiRenderRaw();
-
-  @override
-  int cellGetCodepoint(RawCell h) =>
-      _required(_raw.cellGetCodepoint(h.value), 'ghostty_cell_get');
-
-  @override
-  int cellGetColorPalette(RawCell h) =>
-      _required(_raw.cellGetColorPalette(h.value), 'ghostty_cell_get');
-
-  @override
-  RgbColor cellGetColorRgb(RawCell h) =>
-      _required(_raw.cellGetColorRgb(h.value), 'ghostty_cell_get');
-
-  @override
-  CellContentTag cellGetContentTag(RawCell h) =>
-      _required(_raw.cellGetContentTag(h.value), 'ghostty_cell_get');
+  final _scratch = ScratchBuffer(renderScratch, _FfiRenderRaw.new);
+  _FfiRenderRaw get _raw => _scratch.value;
 
   @override
   bool cellGetHasHyperlink(RawCell h) =>
       _required(_raw.cellGetHasHyperlink(h.value), 'ghostty_cell_get');
-
-  @override
-  bool cellGetHasStyling(RawCell h) =>
-      _required(_raw.cellGetHasStyling(h.value), 'ghostty_cell_get');
-
-  @override
-  bool cellGetHasText(RawCell h) =>
-      _required(_raw.cellGetHasText(h.value), 'ghostty_cell_get');
 
   @override
   bool cellGetProtected(RawCell h) =>
@@ -124,10 +94,6 @@ final class FfiRenderBindings() implements RenderBindings {
       _required(_raw.cellGetSemanticContent(h.value), 'ghostty_cell_get');
 
   @override
-  int cellGetStyleId(RawCell h) =>
-      _required(_raw.cellGetStyleId(h.value), 'ghostty_cell_get');
-
-  @override
   RawCellSummary cellGetSummary(RawCell h) => _raw.cellGetSummary(h.value);
 
   @override
@@ -135,6 +101,7 @@ final class FfiRenderBindings() implements RenderBindings {
       _required(_raw.cellGetWide(h.value), 'ghostty_cell_get');
 
   @override
+  @pragma('vm:prefer-inline')
   bool decodeRawCell(RawCellsView view, int index, RawCellData output) {
     if (index < 0 || index >= view.length || view.address == 0) return false;
     final raw = Pointer<Uint64>.fromAddress(
@@ -165,40 +132,26 @@ final class FfiRenderBindings() implements RenderBindings {
       _required(_raw.gridRefStyle(r), 'ghostty_grid_ref_style');
 
   @override
-  void renderStateBeginUpdate(LibGhosttyHandle s, LibGhosttyHandle t) => _check(
-    _raw.renderStateBeginUpdate(s.value, t.value),
-    'ghostty_render_state_begin_update',
+  void renderStateClean(LibGhosttyHandle s) => _check(
+    ghostty_render_state_clean(.fromAddress(s.value)),
+    'ghostty_render_state_clean',
   );
 
   @override
-  void renderStateClean(LibGhosttyHandle s) =>
-      _check(_raw.renderStateClean(s.value), 'ghostty_render_state_clean');
+  void renderStateFree(LibGhosttyHandle state) {
+    ghostty_render_state_free(.fromAddress(state.value));
+    renderScratch.release();
+  }
 
   @override
-  void renderStateEndUpdate(LibGhosttyHandle s) => _check(
-    _raw.renderStateEndUpdate(s.value),
-    'ghostty_render_state_end_update',
-  );
-
-  @override
-  void renderStateFree(LibGhosttyHandle state) =>
-      _raw.renderStateFree(state.value);
-
-  @override
-  TerminalColors renderStateGetColors(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetColors(s.value), 'ghostty_render_state_get');
-
-  @override
-  int renderStateGetCols(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetCols(s.value), 'ghostty_render_state_get');
+  TerminalColors renderStateGetColors(
+    LibGhosttyHandle s, [
+    TerminalColors? previous,
+  ]) => _raw.renderStateGetColors(s.value, previous);
 
   @override
   RenderStateCursor renderStateGetCursor(LibGhosttyHandle s) =>
       _required(_raw.renderStateGetCursor(s.value), 'ghostty_render_state_get');
-
-  @override
-  RenderStateDirty renderStateGetDirty(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetDirty(s.value), 'ghostty_render_state_get');
 
   @override
   RenderOverscan renderStateGetOverscan(LibGhosttyHandle s) => _required(
@@ -213,10 +166,6 @@ final class FfiRenderBindings() implements RenderBindings {
   );
 
   @override
-  int renderStateGetRows(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetRows(s.value), 'ghostty_render_state_get');
-
-  @override
   RawRenderStateSummary renderStateGetSummary(LibGhosttyHandle s) => _required(
     _raw.renderStateGetSummary(s.value),
     'ghostty_render_state_get_multi',
@@ -224,7 +173,7 @@ final class FfiRenderBindings() implements RenderBindings {
 
   @override
   LibGhosttyHandle renderStateNew() => .fromAddress(
-    _required(_raw.renderStateNew(), 'ghostty_render_state_new'),
+    _required(_FfiRenderRaw.renderStateNew(), 'ghostty_render_state_new'),
   );
 
   @override
@@ -242,36 +191,33 @@ final class FfiRenderBindings() implements RenderBindings {
 
   @override
   void renderStateUpdate(LibGhosttyHandle s, LibGhosttyHandle t) => _check(
-    _raw.renderStateUpdate(s.value, t.value),
+    ghostty_render_state_update(.fromAddress(s.value), .fromAddress(t.value)),
     'ghostty_render_state_update',
   );
 
   @override
-  void rowCellsFree(LibGhosttyHandle h) => _raw.rowCellsFree(h.value);
+  void rowCellsFree(LibGhosttyHandle h) {
+    ghostty_render_state_row_cells_free(.fromAddress(h.value));
+    if (_cells.address == h.value) _cells = nullptr;
+  }
+
+  // Reuse only the pointer wrapper. Interleaved iterators still pass
+  // their own address to every call.
+  RenderStateRowCells _cells = nullptr;
+  RenderStateRowCells _cellPointer(LibGhosttyHandle h) {
+    if (_cells.address != h.value) _cells = .fromAddress(h.value);
+    return _cells;
+  }
 
   @override
-  RgbColor? rowCellsGetBgColor(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetBgColor(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  int? rowCellsGetBgColorArgb(LibGhosttyHandle h) {
+    return _optionalColor(_raw.rowCellsGetColorArgb(h.value, .bgColor));
+  }
 
   @override
-  int? rowCellsGetBgColorArgb(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetBgColorArgb(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  RgbColor? rowCellsGetFgColor(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetFgColor(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  int? rowCellsGetFgColorArgb(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetFgColorArgb(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  int? rowCellsGetFgColorArgb(LibGhosttyHandle h) {
+    return _optionalColor(_raw.rowCellsGetColorArgb(h.value, .fgColor));
+  }
 
   @override
   int rowCellsGetGraphemeLen(LibGhosttyHandle h) => _required(
@@ -286,23 +232,9 @@ final class FfiRenderBindings() implements RenderBindings {
   );
 
   @override
-  String rowCellsGetGraphemesUtf8(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetGraphemesUtf8(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
   bool rowCellsGetHasStyling(LibGhosttyHandle h) => _required(
     _raw.rowCellsGetHasStyling(h.value),
     'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  RawCell rowCellsGetRawCell(LibGhosttyHandle h) => RawCell(
-    _required(
-      _raw.rowCellsGetRawCell(h.value),
-      'ghostty_render_state_row_cells_get',
-    ),
   );
 
   @override
@@ -312,10 +244,8 @@ final class FfiRenderBindings() implements RenderBindings {
   );
 
   @override
-  Style rowCellsGetStyle(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetStyle(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  void rowCellsGetStyle(LibGhosttyHandle h, CellStyleWords out) =>
+      _raw.rowCellsGetStyle(_cellPointer(h), out);
 
   @override
   RawRowCellsSummary rowCellsGetSummary(LibGhosttyHandle h) =>
@@ -329,41 +259,21 @@ final class FfiRenderBindings() implements RenderBindings {
 
   @override
   LibGhosttyHandle rowCellsNew() => .fromAddress(
-    _required(_raw.rowCellsNew(), 'ghostty_render_state_row_cells_new'),
+    _required(
+      _FfiRenderRaw.rowCellsNew(),
+      'ghostty_render_state_row_cells_new',
+    ),
   );
 
   @override
-  bool rowCellsNext(LibGhosttyHandle h) => _raw.rowCellsNext(h.value);
+  bool rowCellsNext(LibGhosttyHandle h) =>
+      ghostty_render_state_row_cells_next(_cellPointer(h));
 
   @override
   void rowCellsSelect(LibGhosttyHandle h, int x) => _check(
-    _raw.rowCellsSelect(h.value, x),
+    ghostty_render_state_row_cells_select(_cellPointer(h), x),
     'ghostty_render_state_row_cells_select',
   );
-
-  @override
-  bool rowGetDirty(RawRow h) =>
-      _required(_raw.rowGetDirty(h.value), 'ghostty_row_get');
-
-  @override
-  bool rowGetGrapheme(RawRow h) =>
-      _required(_raw.rowGetGrapheme(h.value), 'ghostty_row_get');
-
-  @override
-  bool rowGetHyperlink(RawRow h) =>
-      _required(_raw.rowGetHyperlink(h.value), 'ghostty_row_get');
-
-  @override
-  bool rowGetKittyVirtualPlaceholder(RawRow h) =>
-      _required(_raw.rowGetKittyVirtualPlaceholder(h.value), 'ghostty_row_get');
-
-  @override
-  RowSemanticPrompt rowGetSemanticPrompt(RawRow h) =>
-      _required(_raw.rowGetSemanticPrompt(h.value), 'ghostty_row_get');
-
-  @override
-  bool rowGetStyled(RawRow h) =>
-      _required(_raw.rowGetStyled(h.value), 'ghostty_row_get');
 
   @override
   RawRowSummary rowGetSummary(RawRow h) =>
@@ -374,11 +284,8 @@ final class FfiRenderBindings() implements RenderBindings {
       _required(_raw.rowGetWrap(h.value), 'ghostty_row_get');
 
   @override
-  bool rowGetWrapContinuation(RawRow h) =>
-      _required(_raw.rowGetWrapContinuation(h.value), 'ghostty_row_get');
-
-  @override
-  void rowIteratorFree(LibGhosttyHandle h) => _raw.rowIteratorFree(h.value);
+  void rowIteratorFree(LibGhosttyHandle h) =>
+      ghostty_render_state_row_iterator_free(.fromAddress(h.value));
 
   @override
   bool rowIteratorGetDirty(LibGhosttyHandle h) => _required(
@@ -391,17 +298,8 @@ final class FfiRenderBindings() implements RenderBindings {
       _required(_raw.rowIteratorGetId(h.value), 'ghostty_render_state_row_get');
 
   @override
-  bool rowIteratorGetRawCells(LibGhosttyHandle h, RawCellsView view) {
-    if (!_raw.rowIteratorGetRawCells(h.value, view)) return false;
-    final address = view.address;
-    final length = view.length;
-    final selection = _optional(
-      _raw.rowIteratorGetSelection(h.value),
-      'ghostty_render_state_row_get',
-    );
-    view.set(address: address, length: length, selection: selection);
-    return true;
-  }
+  bool rowIteratorGetRawCells(LibGhosttyHandle h, RawCellsView view) =>
+      _raw.rowIteratorGetRawCells(h.value, view);
 
   @override
   RawRow rowIteratorGetRawRow(LibGhosttyHandle h) => RawRow(
@@ -419,12 +317,6 @@ final class FfiRenderBindings() implements RenderBindings {
       );
 
   @override
-  RawRowIteratorSummary rowIteratorGetSummary(LibGhosttyHandle h) => _required(
-    _raw.rowIteratorGetSummary(h.value),
-    'ghostty_render_state_row_get_multi',
-  );
-
-  @override
   int rowIteratorGetViewportY(LibGhosttyHandle h) => _required(
     _raw.rowIteratorGetViewportY(h.value),
     'ghostty_render_state_row_get',
@@ -438,11 +330,15 @@ final class FfiRenderBindings() implements RenderBindings {
 
   @override
   LibGhosttyHandle rowIteratorNew() => .fromAddress(
-    _required(_raw.rowIteratorNew(), 'ghostty_render_state_row_iterator_new'),
+    _required(
+      _FfiRenderRaw.rowIteratorNew(),
+      'ghostty_render_state_row_iterator_new',
+    ),
   );
 
   @override
-  bool rowIteratorNext(LibGhosttyHandle h) => _raw.rowIteratorNext(h.value);
+  bool rowIteratorNext(LibGhosttyHandle h) =>
+      ghostty_render_state_row_iterator_next(.fromAddress(h.value));
 
   @override
   int? rowIteratorNextDirty(LibGhosttyHandle h) =>
@@ -468,7 +364,7 @@ final class FfiRenderBindings() implements RenderBindings {
     Position v,
   ) => .fromAddress(
     _required(
-      _raw.terminalGridRefTrack(t.value, p, v),
+      _FfiRenderRaw.terminalGridRefTrack(t.value, p, v),
       'ghostty_terminal_grid_ref_track',
     ),
   );
@@ -479,21 +375,21 @@ final class FfiRenderBindings() implements RenderBindings {
     RawGridRef r,
     PointTag p,
   ) => _optional(
-    _raw.terminalPointFromGridRef(t.value, r, p),
+    _FfiRenderRaw.terminalPointFromGridRef(t.value, r, p),
     'ghostty_terminal_point_from_grid_ref',
   );
 
   @override
   void trackedGridRefFree(LibGhosttyHandle r) =>
-      _raw.trackedGridRefFree(r.value);
+      ghostty_tracked_grid_ref_free(.fromAddress(r.value));
 
   @override
   bool trackedGridRefHasValue(LibGhosttyHandle r) =>
-      _raw.trackedGridRefHasValue(r.value);
+      ghostty_tracked_grid_ref_has_value(.fromAddress(r.value));
 
   @override
   Position? trackedGridRefPoint(LibGhosttyHandle r, PointTag p) => _optional(
-    _raw.trackedGridRefPoint(r.value, p),
+    _FfiRenderRaw.trackedGridRefPoint(r.value, p),
     'ghostty_tracked_grid_ref_point',
   );
 
@@ -504,13 +400,13 @@ final class FfiRenderBindings() implements RenderBindings {
     PointTag p,
     Position v,
   ) => _check(
-    _raw.trackedGridRefSet(r.value, t.value, p, v),
+    _FfiRenderRaw.trackedGridRefSet(r.value, t.value, p, v),
     'ghostty_tracked_grid_ref_set',
   );
 
   @override
   RawGridRef? trackedGridRefSnapshot(LibGhosttyHandle r) => _optional(
-    _raw.trackedGridRefSnapshot(r.value),
+    _FfiRenderRaw.trackedGridRefSnapshot(r.value),
     'ghostty_tracked_grid_ref_snapshot',
   );
 
@@ -523,11 +419,9 @@ final class FfiRenderBindings() implements RenderBindings {
     return result.$2;
   }
 
-  T? _optionalColor<T>(CResult<T> result, String operation) {
-    if (result.$1 == .noValue || result.$1 == .invalidValue) {
-      return null;
-    }
-    _check(result.$1, operation);
+  int? _optionalColor(CResult<int> result) {
+    if (result.$1 == .noValue || result.$1 == .invalidValue) return null;
+    _check(result.$1, 'ghostty_render_state_row_cells_get');
     return result.$2;
   }
 
@@ -537,88 +431,96 @@ final class FfiRenderBindings() implements RenderBindings {
   }
 }
 
-final class _FfiRenderRaw() {
-  final _outU8 = calloc<Uint8>();
-  final _outU16 = calloc<Uint16>();
-  final _outU32 = calloc<Uint32>();
-  final _outU64 = calloc<Uint64>();
-  final _outI32 = calloc<Int32>();
-  final _outBool = calloc<Bool>();
-  final _outStyle = calloc<native.Style>();
-  final _outColors = calloc<RenderStateColors>();
-  final _outCursor = calloc<native.RenderStateCursor>();
-  final _outOverscan = calloc<native.RenderStateOverscan>();
-  final _outRowId = calloc<native.RenderStateRowId>();
-  final _outSize = calloc<Size>();
-  final _outColorRgb = calloc<ColorRgb>();
-  final _graphemeBuf = calloc<Uint32>(32);
-  final _graphemeBuffer = calloc<CodepointBuffer>();
-  final _multiKeys = calloc<UnsignedInt>(12);
-  final _multiValues = calloc<Pointer<Void>>(12);
-  final _multiOut = calloc<Uint64>(12);
-  final _renderStateSummaryMultiKeys = calloc<UnsignedInt>(
-    _renderStateSummaryKeys.length,
+// These synchronous grid queries return copied Dart values, not pointers
+// into the binding's shared scalar-output buffer. The C getters do not
+// call back into Dart.
+final class _GridQuery() extends Struct {
+  external GridRef grid;
+  external Point point;
+}
+
+final class _RenderQueryScratch() extends Union {
+  @Array(12)
+  external Array<Uint64> words;
+  external _GridQuery query;
+  external native.CellsView cellsView;
+}
+
+final class _FfiRenderRaw(Allocator alloc) {
+  final Pointer<Uint16> _outU16 = alloc<Uint16>();
+  final Pointer<Uint32> _outU32 = alloc<Uint32>();
+  final Pointer<Uint64> _outU64 = alloc<Uint64>();
+  final Pointer<Int32> _outI32 = alloc<Int32>();
+  final Pointer<Bool> _outBool = alloc<Bool>();
+  final Pointer<native.Style> _outStyle = alloc<native.Style>();
+  // NativeScratch aligns each allocation to eight bytes. Cache the view
+  // with its backing storage so every cell can reuse the same pointer.
+  late final _styleWords = _outStyle.cast<Uint32>();
+  final Pointer<RenderStateColors> _outColors = alloc<RenderStateColors>();
+  final Pointer<native.RenderStateCursor> _outCursor =
+      alloc<native.RenderStateCursor>();
+  final Pointer<RenderStateRowSelection> _outSelection =
+      alloc<RenderStateRowSelection>();
+  final Pointer<native.RenderStateOverscan> _outOverscan =
+      alloc<native.RenderStateOverscan>();
+  final Pointer<native.RenderStateRowId> _outRowId =
+      alloc<native.RenderStateRowId>();
+  final Pointer<Size> _outSize = alloc<Size>();
+  final Pointer<ColorRgb> _outColorRgb = alloc<ColorRgb>();
+  // Synchronous grapheme and URI getters copy their results before returning.
+  static const _inlineUriBytes = 256;
+  final Pointer<Uint32> _textBuffer = alloc<Uint32>(_inlineUriBytes ~/ 4);
+  final Pointer<CodepointBuffer> _graphemeBuffer = alloc<CodepointBuffer>();
+  final Pointer<UnsignedInt> _multiKeys = alloc<UnsignedInt>(12);
+  final Pointer<Pointer<Void>> _multiValues = alloc<Pointer<Void>>(12);
+  final Pointer<Uint64> _multiOut = alloc<_RenderQueryScratch>().cast<Uint64>();
+  final Pointer<UnsignedInt> _renderStateSummaryMultiKeys = alloc<UnsignedInt>(
+    renderStateSummaryKeys.length,
   );
-  final _renderStateSummaryMultiValues = calloc<Pointer<Void>>(
-    _renderStateSummaryKeys.length,
+  final Pointer<Pointer<Void>> _renderStateSummaryMultiValues =
+      alloc<Pointer<Void>>(renderStateSummaryKeys.length);
+  final Pointer<Uint64> _renderStateSummaryMultiOut = alloc<Uint64>(
+    renderStateSummaryKeys.length,
   );
-  final _renderStateSummaryMultiOut = calloc<Uint64>(
-    _renderStateSummaryKeys.length,
+  final Pointer<UnsignedInt> _rowCellsMultiKeys = alloc<UnsignedInt>(
+    rowCellsSummaryKeys.length,
   );
-  final _rowCellsMultiKeys = calloc<UnsignedInt>(_rowCellsSummaryKeys.length);
-  final _rowCellsMultiValues = calloc<Pointer<Void>>(
-    _rowCellsSummaryKeys.length,
+  final Pointer<Pointer<Void>> _rowCellsMultiValues = alloc<Pointer<Void>>(
+    rowCellsSummaryKeys.length,
   );
-  final _rowCellsMultiOut = calloc<Uint64>(_rowCellsSummaryKeys.length);
-  final _cellMultiKeys = calloc<UnsignedInt>(_cellSummaryKeys.length);
-  final _cellMultiValues = calloc<Pointer<Void>>(_cellSummaryKeys.length);
-  final _cellMultiOut = calloc<Uint64>(_cellSummaryKeys.length);
+  final Pointer<Uint64> _rowCellsMultiOut = alloc<Uint64>(
+    rowCellsSummaryKeys.length,
+  );
+  final Pointer<UnsignedInt> _cellMultiKeys = alloc<UnsignedInt>(
+    cellSummaryKeys.length,
+  );
+  final Pointer<Pointer<Void>> _cellMultiValues = alloc<Pointer<Void>>(
+    cellSummaryKeys.length,
+  );
+  final Pointer<Uint64> _cellMultiOut = alloc<Uint64>(cellSummaryKeys.length);
 
   this {
+    _outSelection.ref.size = sizeOf<RenderStateRowSelection>();
     _outColors.ref.size = sizeOf<RenderStateColors>();
     _outCursor.ref.size = sizeOf<native.RenderStateCursor>();
-    for (var i = 0; i < _renderStateSummaryKeys.length; i++) {
-      _renderStateSummaryMultiKeys[i] = _renderStateSummaryKeys[i].value;
+    for (var i = 0; i < renderStateSummaryKeys.length; i++) {
+      _renderStateSummaryMultiKeys[i] = renderStateSummaryKeys[i].value;
       _renderStateSummaryMultiValues[i] = (_renderStateSummaryMultiOut + i)
           .cast();
     }
-    for (var i = 0; i < _rowCellsSummaryKeys.length; i++) {
-      _rowCellsMultiKeys[i] = _rowCellsSummaryKeys[i].value;
+    for (var i = 0; i < rowCellsSummaryKeys.length; i++) {
+      _rowCellsMultiKeys[i] = rowCellsSummaryKeys[i].value;
       _rowCellsMultiValues[i] = (_rowCellsMultiOut + i).cast();
     }
-    for (var i = 0; i < _cellSummaryKeys.length; i++) {
-      _cellMultiKeys[i] = _cellSummaryKeys[i].value;
+    for (var i = 0; i < cellSummaryKeys.length; i++) {
+      _cellMultiKeys[i] = cellSummaryKeys[i].value;
       _cellMultiValues[i] = (_cellMultiOut + i).cast();
     }
-  }
-
-  CResult<int> cellGetCodepoint(int cell) => _cellGetU32(cell, .codepoint);
-
-  CResult<int> cellGetColorPalette(int cell) {
-    final result = ghostty_cell_get(cell, .colorPalette, _outU8.cast());
-    if (result != .success) return (result, 0);
-    return (result, _outU8.value);
-  }
-
-  CResult<RgbColor> cellGetColorRgb(int cell) {
-    final result = ghostty_cell_get(cell, .colorRgb, _outColorRgb.cast());
-    if (result != .success) return (result, const RgbColor(0, 0, 0));
-    final color = _outColorRgb.ref;
-    return (result, RgbColor(color.r, color.g, color.b));
-  }
-
-  CResult<CellContentTag> cellGetContentTag(int cell) {
-    final raw = _cellGetI32(cell, .contentTag);
-    return (raw.$1, .fromValue(raw.$2));
   }
 
   CResult<bool> cellGetHasHyperlink(int cell) {
     return _cellGetBool(cell, .hasHyperlink);
   }
-
-  CResult<bool> cellGetHasStyling(int cell) => _cellGetBool(cell, .hasStyling);
-
-  CResult<bool> cellGetHasText(int cell) => _cellGetBool(cell, .hasText);
 
   CResult<bool> cellGetProtected(int cell) => _cellGetBool(cell, .protected);
 
@@ -627,16 +529,10 @@ final class _FfiRenderRaw() {
     return (raw.$1, .fromValue(raw.$2));
   }
 
-  CResult<int> cellGetStyleId(int cell) {
-    final result = ghostty_cell_get(cell, .styleId, _outU16.cast());
-    if (result != .success) return (result, 0);
-    return (result, _outU16.value);
-  }
-
   RawCellSummary cellGetSummary(int cell) {
     final result = ghostty_cell_get_multi(
       cell,
-      _cellSummaryKeys.length,
+      cellSummaryKeys.length,
       _cellMultiKeys,
       _cellMultiValues,
       _outSize,
@@ -654,158 +550,118 @@ final class _FfiRenderRaw() {
     return (raw.$1, .fromValue(raw.$2));
   }
 
+  Pointer<GridRef> _writeGridRef(RawGridRef ref) {
+    return _multiOut.cast<GridRef>()
+      ..ref.node = Pointer<Void>.fromAddress(ref.node)
+      ..ref.x = ref.x
+      ..ref.y = ref.y;
+  }
+
   CResult<int> gridRefCell(RawGridRef ref) {
-    return using((arena) {
-      final gridRef = GridRef.$allocate(
-        arena,
-        node: Pointer<Void>.fromAddress(ref.node),
-        x: ref.x,
-        y: ref.y,
-      );
-      final result = ghostty_grid_ref_cell(gridRef, _outU64.cast());
-      if (result != .success) return (result, 0);
-      return (result, _outU64.value);
-    });
+    final result = ghostty_grid_ref_cell(_writeGridRef(ref), _outU64.cast());
+    if (result != .success) return (result, 0);
+    return (result, _outU64.value);
   }
 
   CResult<List<int>> gridRefGraphemes(RawGridRef ref) {
-    return using((arena) {
-      final outLen = arena<Size>();
-      final gridRef = GridRef.$allocate(
-        arena,
-        node: Pointer<Void>.fromAddress(ref.node),
-        x: ref.x,
-        y: ref.y,
-      );
-      var result = ghostty_grid_ref_graphemes(
-        gridRef,
-        _graphemeBuf,
-        32,
-        outLen,
-      );
-      var len = outLen.value;
-
-      if (result == .outOfSpace) {
-        final bigBuf = arena<Uint32>(len);
-        result = ghostty_grid_ref_graphemes(gridRef, bigBuf, len, outLen);
-        len = outLen.value;
-        return (result, [for (var i = 0; i < len; i++) bigBuf[i]]);
+    final grid = _writeGridRef(ref);
+    final result = ghostty_grid_ref_graphemes(grid, _textBuffer, 32, _outSize);
+    if (result == .outOfSpace) {
+      final capacity = _outSize.value;
+      final buffer = calloc<Uint32>(capacity);
+      try {
+        final retry = ghostty_grid_ref_graphemes(
+          grid,
+          buffer,
+          capacity,
+          _outSize,
+        );
+        if (retry != .success) return (retry, const []);
+        final written = _outSize.value;
+        return (retry, [for (var i = 0; i < written; i++) buffer[i]]);
+      } finally {
+        calloc.free(buffer);
       }
-
-      if (result != .success) return (result, const []);
-
-      return (result, [for (var i = 0; i < len; i++) _graphemeBuf[i]]);
-    });
+    }
+    if (result != .success) return (result, const []);
+    final written = _outSize.value;
+    return (result, [for (var i = 0; i < written; i++) _textBuffer[i]]);
   }
 
   CResult<String> gridRefHyperlinkUri(RawGridRef ref) {
-    return using((arena) {
-      final outLen = arena<Size>();
-      var buf = arena<Uint8>(256);
-      final gridRef = GridRef.$allocate(
-        arena,
-        node: Pointer<Void>.fromAddress(ref.node),
-        x: ref.x,
-        y: ref.y,
-      );
-      var result = ghostty_grid_ref_hyperlink_uri(gridRef, buf, 256, outLen);
-      var len = outLen.value;
-
+    final grid = _writeGridRef(ref);
+    var buffer = _textBuffer.cast<Uint8>();
+    var result = ghostty_grid_ref_hyperlink_uri(
+      grid,
+      buffer,
+      _inlineUriBytes,
+      _outSize,
+    );
+    Pointer<Uint8>? overflow;
+    try {
       if (result == .outOfSpace) {
-        buf = arena<Uint8>(len);
-        result = ghostty_grid_ref_hyperlink_uri(gridRef, buf, len, outLen);
-        len = outLen.value;
+        final capacity = _outSize.value;
+        buffer = overflow = calloc<Uint8>(capacity);
+        result = ghostty_grid_ref_hyperlink_uri(
+          grid,
+          buffer,
+          capacity,
+          _outSize,
+        );
       }
-
       if (result != .success) return (result, '');
-      if (len == 0) return (result, '');
-      return (result, utf8.decode(buf.asTypedList(len)));
-    });
+      final length = _outSize.value;
+      return (
+        result,
+        length == 0 ? '' : decodeBorrowedUtf8(buffer.asTypedList(length)),
+      );
+    } finally {
+      if (overflow != null) calloc.free(overflow);
+    }
   }
 
   CResult<int> gridRefRow(RawGridRef ref) {
-    return using((arena) {
-      final gridRef = GridRef.$allocate(
-        arena,
-        node: Pointer<Void>.fromAddress(ref.node),
-        x: ref.x,
-        y: ref.y,
-      );
-      final result = ghostty_grid_ref_row(gridRef, _outU64.cast());
-      if (result != .success) return (result, 0);
-      return (result, _outU64.value);
-    });
+    final result = ghostty_grid_ref_row(_writeGridRef(ref), _outU64.cast());
+    if (result != .success) return (result, 0);
+    return (result, _outU64.value);
   }
 
   CResult<Style> gridRefStyle(RawGridRef ref) {
-    return using((arena) {
-      final gridRef = GridRef.$allocate(
-        arena,
-        node: Pointer<Void>.fromAddress(ref.node),
-        x: ref.x,
-        y: ref.y,
-      );
-      final result = ghostty_grid_ref_style(gridRef, _outStyle);
-      if (result != .success) return (result, const Style());
-      return (result, _readNativeStyle(_outStyle.ref));
-    });
+    final result = ghostty_grid_ref_style(_writeGridRef(ref), _outStyle);
+    if (result != .success) return (result, const Style());
+    return (result, readNativeStyle(_outStyle));
   }
 
-  Result renderStateBeginUpdate(int state, int terminal) {
-    return ghostty_render_state_begin_update(
-      Pointer.fromAddress(state),
-      Pointer.fromAddress(terminal),
-    );
-  }
-
-  Result renderStateClean(int state) {
-    return ghostty_render_state_clean(Pointer.fromAddress(state));
-  }
-
-  Result renderStateEndUpdate(int state) {
-    return ghostty_render_state_end_update(Pointer.fromAddress(state));
-  }
-
-  void renderStateFree(int handle) {
-    ghostty_render_state_free(Pointer.fromAddress(handle));
-  }
-
-  CResult<TerminalColors> renderStateGetColors(int state) {
+  TerminalColors renderStateGetColors(int state, TerminalColors? previous) {
     final result = ghostty_render_state_get(
       Pointer.fromAddress(state),
       .colors,
       _outColors.cast(),
     );
-    if (result != .success) return (result, _emptyTerminalColors);
-
+    checkResultCode(result.value, operation: 'ghostty_render_state_get');
     final ref = _outColors.ref;
-    return (
-      result,
-      TerminalColors(
-        foreground: RgbColor(
-          ref.foreground.r,
-          ref.foreground.g,
-          ref.foreground.b,
-        ),
-        background: RgbColor(
-          ref.background.r,
-          ref.background.g,
-          ref.background.b,
-        ),
-        cursor: ref.cursor_has_value
-            ? RgbColor(ref.cursor.r, ref.cursor.g, ref.cursor.b)
-            : null,
-        palette: [
-          for (var i = 0; i < 256; i++)
-            RgbColor(ref.palette[i].r, ref.palette[i].g, ref.palette[i].b),
-        ],
-      ),
+    final nativePalette = ref.palette;
+    final palette = previous?.palette;
+    List<RgbColor>? updatedPalette;
+    for (var i = 0; i < 256; i++) {
+      final color = _packedColor(nativePalette[i]);
+      if (palette != null && palette[i].toArgb32 == color) continue;
+      updatedPalette ??= palette == null
+          ? List.filled(256, const RgbColor(0, 0, 0))
+          : List.of(palette, growable: false);
+      updatedPalette[i] = unpackRgb(color);
+    }
+    return snapshotColors(
+      previous,
+      updatedPalette,
+      foreground: _packedColor(ref.foreground),
+      background: _packedColor(ref.background),
+      cursor: ref.cursor_has_value ? _packedColor(ref.cursor) : null,
     );
   }
 
-  CResult<int> renderStateGetCols(int state) {
-    return _renderStateGetU16(state, .cols);
-  }
+  int _packedColor(ColorRgb color) =>
+      0xFF000000 | (color.r << 16) | (color.g << 8) | color.b;
 
   CResult<RenderStateCursor> renderStateGetCursor(int state) {
     final result = ghostty_render_state_get(
@@ -832,30 +688,16 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<RenderStateDirty> renderStateGetDirty(int state) {
-    final result = ghostty_render_state_get(
-      Pointer.fromAddress(state),
-      .dirty,
-      _outI32.cast(),
-    );
-    if (result != .success) return (result, .false$);
-    return (result, .fromValue(_outI32.value));
-  }
-
   CResult<RenderOverscan> renderStateGetOverscan(int state) =>
       _renderStateGetOverscan(state, RenderStateData.overscan);
 
   CResult<RenderOverscan> renderStateGetOverscanRequest(int state) =>
       _renderStateGetOverscan(state, RenderStateData.overscanRequest);
 
-  CResult<int> renderStateGetRows(int state) {
-    return _renderStateGetU16(state, .rows);
-  }
-
   CResult<RawRenderStateSummary> renderStateGetSummary(int state) {
     final result = ghostty_render_state_get_multi(
       Pointer.fromAddress(state),
-      _renderStateSummaryKeys.length,
+      renderStateSummaryKeys.length,
       _renderStateSummaryMultiKeys,
       _renderStateSummaryMultiValues,
       _outSize,
@@ -873,10 +715,11 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<int> renderStateNew() {
+  static CResult<int> renderStateNew() {
     return using((arena) {
       final ptr = arena<Pointer<RenderStateImpl>>();
       final result = ghostty_render_state_new(nullptr, ptr);
+      if (result == .success) renderScratch.retain();
       return (result, ptr.value.address);
     });
   }
@@ -901,63 +744,14 @@ final class _FfiRenderRaw() {
     );
   }
 
-  Result renderStateUpdate(int state, int terminal) {
-    return ghostty_render_state_update(
-      Pointer.fromAddress(state),
-      Pointer.fromAddress(terminal),
-    );
-  }
-
-  void rowCellsFree(int handle) {
-    ghostty_render_state_row_cells_free(Pointer.fromAddress(handle));
-  }
-
-  CResult<RgbColor> rowCellsGetBgColor(int cells) {
+  CResult<int> rowCellsGetColorArgb(int cells, RenderStateRowCellsData field) {
     final result = ghostty_render_state_row_cells_get(
       Pointer.fromAddress(cells),
-      .bgColor,
-      _outColorRgb.cast(),
-    );
-    if (result != .success) return (result, const RgbColor(0, 0, 0));
-    return (
-      result,
-      RgbColor(_outColorRgb.ref.r, _outColorRgb.ref.g, _outColorRgb.ref.b),
-    );
-  }
-
-  CResult<int> rowCellsGetBgColorArgb(int cells) {
-    final result = ghostty_render_state_row_cells_get(
-      Pointer.fromAddress(cells),
-      .bgColor,
+      field,
       _outColorRgb.cast(),
     );
     if (result != .success) return (result, 0);
-    final color = _outColorRgb.ref;
-    return (result, 0xFF000000 | (color.r << 16) | (color.g << 8) | color.b);
-  }
-
-  CResult<RgbColor> rowCellsGetFgColor(int cells) {
-    final result = ghostty_render_state_row_cells_get(
-      Pointer.fromAddress(cells),
-      .fgColor,
-      _outColorRgb.cast(),
-    );
-    if (result != .success) return (result, const RgbColor(0, 0, 0));
-    return (
-      result,
-      RgbColor(_outColorRgb.ref.r, _outColorRgb.ref.g, _outColorRgb.ref.b),
-    );
-  }
-
-  CResult<int> rowCellsGetFgColorArgb(int cells) {
-    final result = ghostty_render_state_row_cells_get(
-      Pointer.fromAddress(cells),
-      .fgColor,
-      _outColorRgb.cast(),
-    );
-    if (result != .success) return (result, 0);
-    final color = _outColorRgb.ref;
-    return (result, 0xFF000000 | (color.r << 16) | (color.g << 8) | color.b);
+    return (result, _packedColor(_outColorRgb.ref));
   }
 
   CResult<int> rowCellsGetGraphemeLen(int cells) {
@@ -972,7 +766,7 @@ final class _FfiRenderRaw() {
 
   CResult<List<int>> rowCellsGetGraphemes(int cells, int len) {
     if (len <= 0) return (.success, const []);
-    final buf = len <= 32 ? _graphemeBuf : calloc<Uint32>(len);
+    final buf = len <= 32 ? _textBuffer : calloc<Uint32>(len);
     try {
       _graphemeBuffer.ref
         ..ptr = buf
@@ -984,46 +778,14 @@ final class _FfiRenderRaw() {
         _graphemeBuffer.cast(),
       );
       if (result != .success) return (result, const <int>[]);
-      return (
-        result,
-        [for (var i = 0; i < _graphemeBuffer.ref.len; i++) buf[i]],
-      );
+      final written = _graphemeBuffer.ref.len;
+      if (written < 0 || written > len) {
+        throw StateError('Invalid grapheme codepoint count.');
+      }
+      return (result, List<int>.generate(written, (i) => buf[i]));
     } finally {
       if (len > 32) calloc.free(buf);
     }
-  }
-
-  CResult<String> rowCellsGetGraphemesUtf8(int cells) {
-    return using((arena) {
-      const inlineCap = 64;
-      var data = arena<Uint8>(inlineCap);
-      final buffer = Buffer.$allocate(arena, ptr: data, cap: inlineCap, len: 0);
-
-      var result = ghostty_render_state_row_cells_get(
-        Pointer.fromAddress(cells),
-        .graphemesUtf8,
-        buffer.cast(),
-      );
-      var len = buffer.ref.len;
-
-      if (result == .outOfSpace) {
-        data = arena<Uint8>(len);
-        buffer.ref
-          ..ptr = data
-          ..cap = len
-          ..len = 0;
-        result = ghostty_render_state_row_cells_get(
-          Pointer.fromAddress(cells),
-          .graphemesUtf8,
-          buffer.cast(),
-        );
-        len = buffer.ref.len;
-      }
-
-      if (result != .success) return (result, '');
-
-      return (result, len == 0 ? '' : utf8.decode(data.asTypedList(len)));
-    });
   }
 
   CResult<bool> rowCellsGetHasStyling(int cells) {
@@ -1036,16 +798,6 @@ final class _FfiRenderRaw() {
     return (result, _outBool.value);
   }
 
-  CResult<int> rowCellsGetRawCell(int cells) {
-    final result = ghostty_render_state_row_cells_get(
-      Pointer.fromAddress(cells),
-      .raw,
-      _outU64.cast(),
-    );
-    if (result != .success) return (result, 0);
-    return (result, _outU64.value);
-  }
-
   CResult<bool> rowCellsGetSelected(int cells) {
     final result = ghostty_render_state_row_cells_get(
       Pointer.fromAddress(cells),
@@ -1056,20 +808,25 @@ final class _FfiRenderRaw() {
     return (result, _outBool.value);
   }
 
-  CResult<Style> rowCellsGetStyle(int cells) {
-    final result = ghostty_render_state_row_cells_get(
-      Pointer.fromAddress(cells),
-      .style,
-      _outStyle.cast(),
+  void rowCellsGetStyle(RenderStateRowCells cells, CellStyleWords out) {
+    final code = _getCellStyle(
+      cells,
+      RenderStateRowCellsData.style.value,
+      _outStyle,
     );
-    if (result != .success) return (result, const Style());
-    return (result, _readNativeStyle(_outStyle.ref));
+    checkResultCode(code, operation: 'ghostty_render_state_row_cells_get');
+    if (Endian.host != Endian.little) {
+      copyNativeStyleBytes(_outStyle, out);
+      return;
+    }
+    final words = _styleWords;
+    out.set(words[0], words[1], words[2], words[3]);
   }
 
   RawRowCellsSummary rowCellsGetSummary(int cells) {
     final result = ghostty_render_state_row_cells_get_multi(
       Pointer.fromAddress(cells),
-      _rowCellsSummaryKeys.length,
+      rowCellsSummaryKeys.length,
       _rowCellsMultiKeys,
       _rowCellsMultiValues,
       _outSize,
@@ -1095,7 +852,7 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<int> rowCellsNew() {
+  static CResult<int> rowCellsNew() {
     return using((arena) {
       final ptr = arena<Pointer<RenderStateRowCellsImpl>>();
       final result = ghostty_render_state_row_cells_new(nullptr, ptr);
@@ -1103,34 +860,8 @@ final class _FfiRenderRaw() {
     });
   }
 
-  bool rowCellsNext(int cells) {
-    return ghostty_render_state_row_cells_next(Pointer.fromAddress(cells));
-  }
-
-  Result rowCellsSelect(int cells, int x) {
-    return ghostty_render_state_row_cells_select(Pointer.fromAddress(cells), x);
-  }
-
-  CResult<bool> rowGetDirty(int row) => _rowGetBool(row, .dirty);
-
-  CResult<bool> rowGetGrapheme(int row) => _rowGetBool(row, .grapheme);
-
-  CResult<bool> rowGetHyperlink(int row) => _rowGetBool(row, .hyperlink);
-
-  CResult<bool> rowGetKittyVirtualPlaceholder(int row) {
-    return _rowGetBool(row, .kittyVirtualPlaceholder);
-  }
-
-  CResult<RowSemanticPrompt> rowGetSemanticPrompt(int row) {
-    final result = ghostty_row_get(row, .semanticPrompt, _outI32.cast());
-    if (result != .success) return (result, .none);
-    return (result, .fromValue(_outI32.value));
-  }
-
-  CResult<bool> rowGetStyled(int row) => _rowGetBool(row, .styled);
-
   CResult<RawRowSummary> rowGetSummary(int row) {
-    const keys = _rowSummaryKeys;
+    const keys = rowSummaryKeys;
     for (var i = 0; i < keys.length; i++) {
       _multiKeys[i] = keys[i].value;
       _multiValues[i] = (_multiOut + i).cast();
@@ -1157,14 +888,9 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<bool> rowGetWrap(int row) => _rowGetBool(row, .wrap);
-
-  CResult<bool> rowGetWrapContinuation(int row) {
-    return _rowGetBool(row, .wrapContinuation);
-  }
-
-  void rowIteratorFree(int handle) {
-    ghostty_render_state_row_iterator_free(Pointer.fromAddress(handle));
+  CResult<bool> rowGetWrap(int row) {
+    final result = ghostty_row_get(row, .wrap, _outBool.cast());
+    return (result, result == .success && _outBool.value);
   }
 
   CResult<bool> rowIteratorGetDirty(int iterator) {
@@ -1187,8 +913,12 @@ final class _FfiRenderRaw() {
       return (result, RenderRowId(word0: BigInt.zero, word1: BigInt.zero));
     }
     final words = _outRowId.ref.bits;
-    final mask = (BigInt.one << 64) - BigInt.one;
-    BigInt readWord(int index) => BigInt.from(words[index]) & mask;
+    BigInt readWord(int index) {
+      final bits = words[index];
+      final word = BigInt.from(bits);
+      return bits < 0 ? word & _rowIdWordMask : word;
+    }
+
     return (result, RenderRowId(word0: readWord(0), word1: readWord(1)));
   }
 
@@ -1207,7 +937,11 @@ final class _FfiRenderRaw() {
     if (address == 0 && length != 0) {
       throw StateError('GhosttyCellsView has a null pointer with cells.');
     }
-    view.set(address: address, length: length);
+    view.set(
+      address: address,
+      length: length,
+      direct: _packedCellLayout.supportsDirectRead,
+    );
     return true;
   }
 
@@ -1222,47 +956,16 @@ final class _FfiRenderRaw() {
   }
 
   CResult<({int startCol, int endCol})> rowIteratorGetSelection(int iterator) {
-    return using((arena) {
-      final selection = RenderStateRowSelection.$allocate(
-        arena,
-        size: sizeOf<RenderStateRowSelection>(),
-        start_x: 0,
-        end_x: 0,
-      );
-      final result = ghostty_render_state_row_get(
-        Pointer.fromAddress(iterator),
-        .selection,
-        selection.cast(),
-      );
-      if (result == .noValue) return (result, (startCol: 0, endCol: 0));
-      if (result != .success) return (result, (startCol: 0, endCol: 0));
-      return (
-        result,
-        (startCol: selection.ref.start_x, endCol: selection.ref.end_x),
-      );
-    });
-  }
-
-  CResult<RawRowIteratorSummary> rowIteratorGetSummary(int iterator) {
-    const keys = _rowIteratorSummaryKeys;
-    for (var i = 0; i < keys.length; i++) {
-      _multiKeys[i] = keys[i].value;
-      _multiValues[i] = (_multiOut + i).cast();
-    }
-    final result = ghostty_render_state_row_get_multi(
+    final selection = _outSelection;
+    final result = ghostty_render_state_row_get(
       Pointer.fromAddress(iterator),
-      keys.length,
-      _multiKeys,
-      _multiValues,
-      _outSize,
+      .selection,
+      selection.cast(),
     );
-    if (result != .success) return (result, _emptyRowIteratorSummary);
+    if (result != .success) return (result, (startCol: 0, endCol: 0));
     return (
       result,
-      (
-        dirty: (_multiOut + 0).cast<Bool>().value,
-        rawRow: RawRow((_multiOut + 1).value),
-      ),
+      (startCol: selection.ref.start_x, endCol: selection.ref.end_x),
     );
   }
 
@@ -1286,18 +989,12 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<int> rowIteratorNew() {
+  static CResult<int> rowIteratorNew() {
     return using((arena) {
       final ptr = arena<Pointer<RenderStateRowIteratorImpl>>();
       final result = ghostty_render_state_row_iterator_new(nullptr, ptr);
       return (result, ptr.value.address);
     });
-  }
-
-  bool rowIteratorNext(int iterator) {
-    return ghostty_render_state_row_iterator_next(
-      Pointer.fromAddress(iterator),
-    );
   }
 
   int? rowIteratorNextDirty(int iterator) {
@@ -1322,21 +1019,19 @@ final class _FfiRenderRaw() {
     PointTag pointTag,
     Position position,
   ) {
-    return using((arena) {
-      final point = arena<Point>();
-      _writePoint(point.ref, pointTag, position);
-      final gridRef = arena<GridRef>();
-      final result = ghostty_terminal_grid_ref(
-        Pointer.fromAddress(terminal),
-        point.ref,
-        gridRef,
-      );
-      if (result != .success) return (result, (node: 0, x: 0, y: 0));
-      return (result, _readGridRef(gridRef.ref));
-    });
+    final point = _multiOut.cast<_GridQuery>().ref.point;
+    final grid = _multiOut.cast<GridRef>();
+    _writePoint(point, pointTag, position);
+    final result = ghostty_terminal_grid_ref(
+      Pointer.fromAddress(terminal),
+      point,
+      grid,
+    );
+    if (result != .success) return (result, (node: 0, x: 0, y: 0));
+    return (result, _readGridRef(grid.ref));
   }
 
-  CResult<int> terminalGridRefTrack(
+  static CResult<int> terminalGridRefTrack(
     int terminal,
     PointTag pointTag,
     Position position,
@@ -1354,7 +1049,7 @@ final class _FfiRenderRaw() {
     });
   }
 
-  CResult<Position> terminalPointFromGridRef(
+  static CResult<Position> terminalPointFromGridRef(
     int terminal,
     RawGridRef ref,
     PointTag pointTag,
@@ -1378,15 +1073,7 @@ final class _FfiRenderRaw() {
     });
   }
 
-  void trackedGridRefFree(int ref) {
-    ghostty_tracked_grid_ref_free(Pointer.fromAddress(ref));
-  }
-
-  bool trackedGridRefHasValue(int ref) {
-    return ghostty_tracked_grid_ref_has_value(Pointer.fromAddress(ref));
-  }
-
-  CResult<Position> trackedGridRefPoint(int ref, PointTag pointTag) {
+  static CResult<Position> trackedGridRefPoint(int ref, PointTag pointTag) {
     return using((arena) {
       final out = arena<PointCoordinate>();
       final result = ghostty_tracked_grid_ref_point(
@@ -1399,7 +1086,7 @@ final class _FfiRenderRaw() {
     });
   }
 
-  Result trackedGridRefSet(
+  static Result trackedGridRefSet(
     int ref,
     int terminal,
     PointTag pointTag,
@@ -1416,7 +1103,7 @@ final class _FfiRenderRaw() {
     });
   }
 
-  CResult<RawGridRef> trackedGridRefSnapshot(int ref) {
+  static CResult<RawGridRef> trackedGridRefSnapshot(int ref) {
     return using((arena) {
       final gridRef = arena<GridRef>();
       final result = ghostty_tracked_grid_ref_snapshot(
@@ -1440,12 +1127,6 @@ final class _FfiRenderRaw() {
     return (result, _outI32.value);
   }
 
-  CResult<int> _cellGetU32(int cell, CellData data) {
-    final result = ghostty_cell_get(cell, data, _outU32.cast());
-    if (result != .success) return (result, 0);
-    return (result, _outU32.value);
-  }
-
   CResult<RenderOverscan> _renderStateGetOverscan(
     int state,
     RenderStateData data,
@@ -1467,53 +1148,8 @@ final class _FfiRenderRaw() {
     );
   }
 
-  CResult<int> _renderStateGetU16(int state, RenderStateData data) {
-    final result = ghostty_render_state_get(
-      Pointer.fromAddress(state),
-      data,
-      _outU16.cast(),
-    );
-    if (result != .success) return (result, 0);
-    return (result, _outU16.value);
-  }
-
-  CResult<bool> _rowGetBool(int row, RowData data) {
-    final result = ghostty_row_get(row, data, _outBool.cast());
-    if (result != .success) return (result, false);
-    return (result, _outBool.value);
-  }
-
   static RawGridRef _readGridRef(GridRef ref) {
     return (node: ref.node.address, x: ref.x, y: ref.y);
-  }
-
-  static RawColor _readNativeColor(StyleColor c) => (
-    tag: .fromValue(c.tag),
-    palette: c.value.palette,
-    r: c.value.rgb.r,
-    g: c.value.rgb.g,
-    b: c.value.rgb.b,
-  );
-
-  static Style _readNativeStyle(native.Style s) {
-    final rawUnderlineColor = _readNativeColor(s.underline_color);
-    return Style(
-      foreground: cellColorFromRaw(_readNativeColor(s.fg_color)),
-      background: cellColorFromRaw(_readNativeColor(s.bg_color)),
-      underlineColor: switch (rawUnderlineColor.tag) {
-        .rgb || .palette => cellColorFromRaw(rawUnderlineColor),
-        .none => null,
-      },
-      bold: s.flags & (1 << 0) != 0,
-      italic: s.flags & (1 << 1) != 0,
-      faint: s.flags & (1 << 2) != 0,
-      blink: s.flags & (1 << 3) != 0,
-      inverse: s.flags & (1 << 4) != 0,
-      invisible: s.flags & (1 << 5) != 0,
-      strikethrough: s.flags & (1 << 6) != 0,
-      overline: s.flags & (1 << 7) != 0,
-      underline: .fromValue((s.flags >> 8) & 7),
-    );
   }
 
   static void _writePoint(Point target, PointTag pointTag, Position position) {

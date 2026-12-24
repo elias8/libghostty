@@ -1,48 +1,44 @@
 part of 'terminal.dart';
 
-/// Row-local selected column range in a [RenderState] snapshot.
-///
-/// Both columns are inclusive. [RowIterator.selection] returns null when the
-/// current row does not intersect the selection captured by the render state.
+/// The first and last selected columns in a row, both inclusive.
 typedef RowSelectionRange = ({int startCol, int endCol});
 
-/// Reusable iterator over the rows of a [RenderState] snapshot.
+/// Reads rows from a [RenderState] snapshot.
 ///
-/// Allocate once and reuse across frames. Advance with [next] and read the
-/// current row via the getter properties; there is no standalone row object.
+/// Call [reset] after each [RenderState.update]. Use [next] to visit every
+/// row or [nextDirty] to visit only rows that need repainting. Row properties
+/// throw [StateError] before the first row and after the last row.
 ///
-/// Bind to a [RenderState] with [reset]; call [reset] again after every
-/// [RenderState.update] so the iterator tracks the fresh snapshot.
-/// Do not access the iterator after a render update until it has been rebound.
-/// Access before a successful [next] throws [StateError].
-/// Calling [dispose] more than once is safe; every other member throws
-/// [StateError] after disposal.
+/// Moving or resetting this iterator invalidates any [CellIterator] reading
+/// its row. Call [CellIterator.reset] before reading the next row's cells.
 ///
 /// ```dart
 /// final rows = RowIterator();
-///
-/// rows.reset(renderState);
-/// while (rows.nextDirty()) {
-///   renderRow(rows.index);
+/// try {
+///   rows.reset(renderState);
+///   while (rows.nextDirty()) {
+///     renderRow(rows.viewportY);
+///   }
+/// } finally {
+///   rows.dispose();
 /// }
 /// ```
 final class RowIterator() {
   static final _finalizer = Finalizer(bindings.render.rowIteratorFree);
 
   final LibGhosttyHandle _handle;
-
   var _disposed = false;
   RenderState? _renderState;
   var _renderGeneration = 0;
   var _positionGeneration = 0;
   var _positioned = false;
-  late RawRowSummary _rowSummary;
-  var _rowSummaryValid = false;
+  RawRowSummary? _cachedSummary;
   var _index = -1;
+  var _selectionGeneration = -1;
+  RowSelectionRange? _selection;
 
   /// Creates an unbound row iterator.
   ///
-  /// Must be populated with [reset] before [next] is called.
   /// Throws [OutOfMemoryException] if the native allocation fails.
   this : _handle = bindings.render.rowIteratorNew() {
     _finalizer.attach(this, _handle, detach: this);
@@ -61,47 +57,17 @@ final class RowIterator() {
     bindings.render.rowIteratorSetDirty(_handle, dirty: value);
   }
 
-  /// Whether any cell in the current row contains a grapheme cluster
-  /// (multi-codepoint character).
-  bool get hasGrapheme {
-    _ensureMetadata();
-    return _rowSummary.grapheme;
-  }
+  /// Whether any cell in the current row contains multiple code points.
+  bool get hasGrapheme => _summary.grapheme;
 
   /// Whether any cell in the current row has a hyperlink (OSC 8).
-  bool get hasHyperlink {
-    _ensureMetadata();
-    return _rowSummary.hyperlink;
-  }
+  bool get hasHyperlink => _summary.hyperlink;
 
   /// Whether any cell in the current row has a Kitty virtual placeholder.
-  bool get hasKittyVirtualPlaceholder {
-    _ensureMetadata();
-    return _rowSummary.kittyVirtualPlaceholder;
-  }
+  bool get hasKittyVirtualPlaceholder => _summary.kittyVirtualPlaceholder;
 
   /// Whether any cell in the current row has non-default styling.
-  bool get hasStyled {
-    _ensureMetadata();
-    return _rowSummary.styled;
-  }
-
-  /// Zero-based position among rows captured by the render state.
-  ///
-  /// Undefined before the first successful [next] call.
-  int get index {
-    _ensurePositioned();
-    return _index;
-  }
-
-  /// Row position relative to the viewport top.
-  ///
-  /// This can be negative for rows above the viewport when overscan is
-  /// enabled. Rows below the viewport start at [RenderState.rows].
-  int get viewportY {
-    _ensurePositioned();
-    return bindings.render.rowIteratorGetViewportY(_handle);
-  }
+  bool get hasStyled => _summary.styled;
 
   /// Stable opaque identity for the current row across updates.
   ///
@@ -112,58 +78,65 @@ final class RowIterator() {
     return bindings.render.rowIteratorGetId(_handle);
   }
 
+  /// Zero-based position among rows captured by the render state.
+  int get index {
+    _ensurePositioned();
+    return _index;
+  }
+
   /// Selected column range for the current row, or null when the row does
   /// not intersect the selection captured by the render state.
   ///
   /// The returned columns are row-local and inclusive.
   RowSelectionRange? get selection {
     _ensurePositioned();
-    final selection = bindings.render.rowIteratorGetSelection(_handle);
-    if (selection case (startCol: final start, endCol: final end)) {
-      return (startCol: start, endCol: end);
+    if (_selectionGeneration != _positionGeneration) {
+      _selection = bindings.render.rowIteratorGetSelection(_handle);
+      _selectionGeneration = _positionGeneration;
     }
-    return null;
+    return _selection;
   }
 
   /// Semantic prompt state of the current row.
-  RowSemanticPrompt get semanticPrompt {
-    _ensureMetadata();
-    return _rowSummary.semanticPrompt;
+  RowSemanticPrompt get semanticPrompt => _summary.semanticPrompt;
+
+  /// Row position relative to the viewport top.
+  ///
+  /// This can be negative for rows above the viewport when overscan is
+  /// enabled. Rows below the viewport start at [RenderState.rows].
+  int get viewportY {
+    _ensurePositioned();
+    return bindings.render.rowIteratorGetViewportY(_handle);
   }
 
   /// Whether the current row is soft-wrapped into the next row.
-  bool get wrap {
-    _ensureMetadata();
-    return _rowSummary.wrap;
-  }
+  bool get wrap => _summary.wrap;
 
   /// Whether the current row is a continuation of a soft-wrap from the
   /// previous row.
-  bool get wrapContinuation {
-    _ensureMetadata();
-    return _rowSummary.wrapContinuation;
+  bool get wrapContinuation => _summary.wrapContinuation;
+
+  RawRowSummary get _summary {
+    _ensurePositioned();
+    return _cachedSummary ??= bindings.render.rowGetSummary(
+      bindings.render.rowIteratorGetRawRow(_handle),
+    );
   }
 
-  /// Releases the native iterator handle.
+  /// Releases the iterator. Repeated calls are safe.
   void dispose() {
     if (_disposed) return;
-    _positionGeneration++;
+    _clearPosition();
     _disposed = true;
     _renderState = null;
-    _positioned = false;
-    _rowSummaryValid = false;
     bindings.render.rowIteratorFree(_handle);
     _finalizer.detach(this);
   }
 
-  /// Advances to the next row. Returns true when a row is available and
-  /// the getter properties reflect it; returns false when the snapshot
-  /// is exhausted.
+  /// Advances to the next row and returns false at the end of the snapshot.
   bool next() {
     _ensureCurrent();
-    _positionGeneration++;
-    _positioned = false;
-    _rowSummaryValid = false;
+    _clearPosition();
     final bool hasNext;
     try {
       hasNext = bindings.render.rowIteratorNext(_handle);
@@ -187,9 +160,7 @@ final class RowIterator() {
   /// position when overscan is enabled.
   bool nextDirty() {
     _ensureCurrent();
-    _positionGeneration++;
-    _positioned = false;
-    _rowSummaryValid = false;
+    _clearPosition();
     final int? index;
     try {
       index = bindings.render.rowIteratorNextDirty(_handle);
@@ -205,27 +176,16 @@ final class RowIterator() {
     return false;
   }
 
-  /// Rebinds this iterator to [renderState] and rewinds to the start.
-  ///
-  /// The render state must have been populated via [RenderState.update].
-  /// Any [CellIterator] previously bound to this iterator must be rebound
-  /// via [CellIterator.reset] before further use.
+  /// Starts a new pass over the rows captured by [RenderState.update].
   void reset(RenderState renderState) {
-    final handle = _requireHandle();
+    if (_disposed) throw StateError('RowIterator has been disposed');
     final renderHandle = renderState._requireHandle();
-    _positionGeneration++;
+    _clearPosition();
     _renderState = null;
-    _rowSummaryValid = false;
     _index = -1;
-    _positioned = false;
-    bindings.render.rowIteratorInit(handle, renderHandle);
+    bindings.render.rowIteratorInit(_handle, renderHandle);
     _renderState = renderState;
     _renderGeneration = renderState._generation;
-  }
-
-  LibGhosttyHandle _requireHandle() {
-    if (_disposed) throw StateError('RowIterator has been disposed');
-    return _handle;
   }
 
   void _ensureCurrent() {
@@ -242,9 +202,11 @@ final class RowIterator() {
     }
   }
 
-  void _ensureMetadata() {
-    _ensurePositioned();
-    if (!_rowSummaryValid) _refreshMetadata();
+  void _clearPosition() {
+    // Invalidate cells even if advancing the underlying iterator fails.
+    _positionGeneration++;
+    _positioned = false;
+    _cachedSummary = null;
   }
 
   void _ensurePositioned() {
@@ -252,11 +214,5 @@ final class RowIterator() {
     if (!_positioned) {
       throw StateError('RowIterator is not positioned on a row');
     }
-  }
-
-  void _refreshMetadata() {
-    final rawRow = bindings.render.rowIteratorGetRawRow(_handle);
-    _rowSummary = bindings.render.rowGetSummary(rawRow);
-    _rowSummaryValid = true;
   }
 }

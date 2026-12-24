@@ -1,54 +1,33 @@
 part of 'terminal.dart';
 
-/// Dirty state of a render state after [RenderState.update].
+/// How much of the viewport needs redrawing after [RenderState.update].
 enum DirtyState {
-  /// Not dirty: rendering can be skipped entirely.
+  /// Nothing changed. Skip this frame.
   clean,
 
-  /// Some rows changed: renderer can redraw incrementally using per-row
-  /// dirty flags via [RowIterator.dirty].
+  /// Redraw the rows marked by [RowIterator.dirty].
   partial,
 
-  /// Global state changed (e.g. colors, cursor shape, screen switch):
-  /// renderer should redraw everything.
+  /// Redraw the entire viewport, for example after a change of screen.
   full;
 
   factory _fromRaw(RenderStateDirty value) => switch (value) {
-    RenderStateDirty.false$ => DirtyState.clean,
-    RenderStateDirty.partial => DirtyState.partial,
-    RenderStateDirty.full => DirtyState.full,
+    .false$ => .clean,
+    .partial => .partial,
+    .full => .full,
   };
 }
 
-/// Stateful render snapshot of a terminal's visible viewport, optimized for
-/// repeated updates and incremental redrawing of dirty regions.
+/// A reusable snapshot of a terminal's visible rows and colors.
 ///
-/// A [RenderState] holds one native snapshot handle and is reusable across
-/// frames. Pair it with pre-allocated [RowIterator] and [CellIterator]
-/// instances to walk the snapshot without per-frame allocation.
+/// Call [update] once per frame. You can read the snapshot independently
+/// of the terminal until the next update. If several views need the same
+/// data, share this snapshot because [update] consumes the terminal's
+/// record of which rows changed.
 ///
-/// ## Lifecycle
-///
-/// Construct once, call [update] each frame to refresh the snapshot from a
-/// [Terminal], then iterate rows and cells using [RowIterator] / [CellIterator]
-/// bound with [RowIterator.reset] / [CellIterator.reset]. After rendering,
-/// clear the global and per-row dirty flags with [clean]. When done with the
-/// state entirely, call [dispose].
-///
-/// The key design principle is that the render state only needs access to the
-/// [Terminal] during the [update] call. Between updates, all data can be read
-/// without holding any lock on the terminal, enabling safe multi-threaded
-/// rendering.
-///
-/// Calling [dispose] more than once is safe. Every other member throws a
-/// [StateError] after disposal.
-///
-/// ## Dirty Tracking
-///
-/// Dirty state is tracked at two independent layers: a global [dirty] state
-/// and per-row flags via [RowIterator.dirty]. [update] sets these but does
-/// not clear them. After rendering a complete frame, call [clean]. For a
-/// partial frame, use [RowIterator.dirty] to clear only the rows consumed.
+/// Reuse a [RowIterator] and [CellIterator] to walk the snapshot. After all
+/// views finish drawing, call [clean] to clear the change flags for the
+/// frame. Dispose the iterators and the snapshot when you finish using them.
 ///
 /// ```dart
 /// final renderState = RenderState();
@@ -56,17 +35,14 @@ enum DirtyState {
 /// final cells = CellIterator();
 ///
 /// void renderFrame(Terminal terminal) {
-///   final dirty = renderState.update(terminal);
-///   if (dirty == DirtyState.clean) return;
+///   if (renderState.update(terminal) == .clean) return;
 ///
 ///   rows.reset(renderState);
-///   while (rows.next()) {
-///     if (dirty == DirtyState.partial && !rows.dirty) continue;
+///   while (rows.nextDirty()) {
 ///     cells.reset(rows);
 ///     while (cells.next()) {
-///       drawCell(cells.col, rows.index, cells.codepoint, cells.style);
+///       drawCell(cells.col, rows.viewportY, cells.content, cells.style);
 ///     }
-///     rows.dirty = false;
 ///   }
 ///   renderState.clean();
 /// }
@@ -75,39 +51,12 @@ final class RenderState() {
   static final _finalizer = Finalizer(bindings.render.renderStateFree);
 
   final LibGhosttyHandle _handle;
-
   var _disposed = false;
   var _generation = 0;
   var _dirty = DirtyState.clean;
+  TerminalColors? _colors;
   var _cols = 0;
   var _rows = 0;
-
-  /// Number of rows captured above and below the viewport by the last update.
-  ///
-  /// The captured amount can be smaller than [overscanRequest] near the
-  /// beginning or end of the scrollback.
-  RenderOverscan get overscan {
-    return bindings.render.renderStateGetOverscan(_requireHandle());
-  }
-
-  /// Requested overscan for subsequent updates.
-  ///
-  /// Both values default to zero, which captures only the viewport. A new
-  /// request takes effect on the next [update].
-  RenderOverscan get overscanRequest {
-    return bindings.render.renderStateGetOverscanRequest(_requireHandle());
-  }
-
-  set overscanRequest(RenderOverscan value) {
-    final handle = _requireHandle();
-    if (value.above < 0 || value.above > 0xffff) {
-      throw RangeError.range(value.above, 0, 0xffff, 'above');
-    }
-    if (value.below < 0 || value.below > 0xffff) {
-      throw RangeError.range(value.below, 0, 0xffff, 'below');
-    }
-    bindings.render.renderStateSetOverscanRequest(handle, value);
-  }
 
   /// Creates an empty render state.
   ///
@@ -117,11 +66,13 @@ final class RenderState() {
     _finalizer.attach(this, _handle, detach: this);
   }
 
-  /// Resolved color information from the last [update]: foreground,
-  /// background, cursor color, and the full 256-color palette.
-  TerminalColors get colors {
-    return bindings.render.renderStateGetColors(_requireHandle());
-  }
+  /// The terminal colors captured by the last [update].
+  ///
+  /// You can keep this snapshot across updates. The 256-color palette is
+  /// read-only. This render state reuses the same list while its entries
+  /// stay unchanged, so you can compare palettes with [identical].
+  TerminalColors get colors =>
+      _colors = bindings.render.renderStateGetColors(_requireHandle(), _colors);
 
   /// Viewport width in cells from the last [update].
   int get cols {
@@ -144,12 +95,10 @@ final class RenderState() {
     return _dirty;
   }
 
-  /// Sets the global dirty state, typically to [DirtyState.clean] after a
-  /// frame has been rendered.
+  /// Sets the dirty state of the entire frame.
   ///
-  /// Only affects the render-state-wide flag. Per-row dirty flags are
-  /// independent; clear them via [RowIterator.dirty] during (or after)
-  /// the render loop.
+  /// Individual [RowIterator.dirty] flags stay unchanged. Call [clean] to
+  /// clear both the frame and row flags after drawing.
   set dirty(DirtyState value) {
     bindings.render.renderStateSetDirty(_requireHandle(), switch (value) {
       DirtyState.clean => RenderStateDirty.false$,
@@ -157,6 +106,32 @@ final class RenderState() {
       DirtyState.full => RenderStateDirty.full,
     });
     _dirty = value;
+  }
+
+  /// Number of rows captured above and below the viewport by the last update.
+  ///
+  /// The captured amount can be smaller than [overscanRequest] near the
+  /// beginning or end of the scrollback.
+  RenderOverscan get overscan {
+    return bindings.render.renderStateGetOverscan(_requireHandle());
+  }
+
+  /// Requested overscan for subsequent updates.
+  ///
+  /// Both values default to zero, which captures only the viewport. A new
+  /// request takes effect on the next [update].
+  RenderOverscan get overscanRequest {
+    return bindings.render.renderStateGetOverscanRequest(_requireHandle());
+  }
+
+  /// Sets how many extra rows to capture above and below the viewport.
+  ///
+  /// Throws [RangeError] if either row count is outside 0 through 65535.
+  set overscanRequest(RenderOverscan value) {
+    final handle = _requireHandle();
+    RangeError.checkValueInInterval(value.above, 0, 0xffff, 'above');
+    RangeError.checkValueInInterval(value.below, 0, 0xffff, 'below');
+    bindings.render.renderStateSetOverscanRequest(handle, value);
   }
 
   /// Viewport height in cells from the last [update].
@@ -179,22 +154,19 @@ final class RenderState() {
     if (_disposed) return;
     _generation++;
     _disposed = true;
+    _colors = null;
     bindings.render.renderStateFree(_handle);
     _finalizer.detach(this);
   }
 
-  /// Snapshots [terminal]'s state and consumes its dirty flag.
+  /// Refreshes the snapshot from [terminal] and returns what needs redrawing.
   ///
-  /// After this call, all render state properties ([cols], [rows], [colors],
-  /// [cursor]) reflect the terminal's current state, and [dirty] indicates
-  /// what changed. Does not clear this render state's own dirty tracking;
-  /// after rendering a complete frame, call [clean]. For partial rendering,
-  /// clear only consumed rows via [RowIterator.dirty].
+  /// This consumes the terminal's change flags. Updating another snapshot
+  /// independently can miss changes to rows or the selection.
   ///
-  /// Any [RowIterator] or [CellIterator] previously bound to this render
-  /// state must be rebound via [RowIterator.reset] / [CellIterator.reset]
-  /// before use. Do not access row or cell data through an iterator that was
-  /// bound before this update.
+  /// Call [RowIterator.reset] and [CellIterator.reset] before using the
+  /// iterators again. If you draw only some of the changed rows, clear
+  /// [RowIterator.dirty] on those rows and leave the others for later.
   ///
   /// Throws [OutOfMemoryException] if updating requires allocation and
   /// that allocation fails.

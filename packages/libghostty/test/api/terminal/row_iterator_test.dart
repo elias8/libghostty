@@ -2,6 +2,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:libghostty/libghostty.dart'
     show
+        CellIterator,
         DirtyState,
         GridRef,
         Position,
@@ -17,7 +18,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('RowIterator', () {
     late Terminal terminal;
@@ -72,9 +73,9 @@ void main() {
         renderState.update(terminal);
         rows.reset(renderState);
 
-        expect(() => rows.index, throwsA(isA<StateError>()));
-        expect(() => rows.hasStyled, throwsA(isA<StateError>()));
-        expect(() => rows.selection, throwsA(isA<StateError>()));
+        expect(() => rows.index, throwsStateError);
+        expect(() => rows.hasStyled, throwsStateError);
+        expect(() => rows.selection, throwsStateError);
       });
 
       test('rejects properties after iteration is exhausted', () {
@@ -85,9 +86,9 @@ void main() {
         rows.next();
 
         expect(rows.next(), isFalse);
-        expect(() => rows.index, throwsA(isA<StateError>()));
-        expect(() => rows.hasStyled, throwsA(isA<StateError>()));
-        expect(() => rows.selection, throwsA(isA<StateError>()));
+        expect(() => rows.index, throwsStateError);
+        expect(() => rows.hasStyled, throwsStateError);
+        expect(() => rows.selection, throwsStateError);
       });
 
       test('returns content flags for an empty row', () {
@@ -181,58 +182,96 @@ void main() {
       );
     }
 
-    void bindRows() {
+    void bindSecondRow() {
       renderState.update(terminal);
       rows.reset(renderState);
-    }
-
-    void moveToRow(int row) {
-      for (var i = 0; i <= row; i++) {
-        expect(rows.next(), isTrue);
-      }
-    }
-
-    int rowCount() {
-      var count = 0;
-      rows.reset(renderState);
-      while (rows.next()) {
-        count++;
-      }
-      return count;
+      expect(rows.next(), isTrue);
+      expect(rows.next(), isTrue);
     }
 
     group('selection', () {
-      test('returns null for an unselected row', () {
+      test('keeps selections independent across borrowed cells and rows', () {
+        final other = RowIterator();
+        final first = CellIterator();
+        final second = CellIterator();
+        addTearDown(() {
+          first.dispose();
+          second.dispose();
+          other.dispose();
+        });
         installSelection();
-        bindRows();
-        moveToRow(0);
-
-        final result = rows.selection;
-
-        expect(result, isNull);
+        bindSecondRow();
+        other.reset(renderState);
+        expect(other.next(), isTrue);
+        expect(other.selection, isNull);
+        first.reset(rows);
+        second.reset(rows);
+        first.select(1);
+        second.select(4);
+        expect(first.isSelected, isTrue);
+        expect(second.isSelected, isFalse);
+        expect(rows.selection, (startCol: 1, endCol: 3));
+        second.reset(other);
+        second.select(1);
+        expect(second.isSelected, isFalse);
+        expect(rows.selection, (startCol: 1, endCol: 3));
+        expect(other.selection, isNull);
+        second.reset(rows);
+        expect(rows.next(), isTrue);
+        expect(() => first.isSelected, throwsStateError);
+        expect(() => second.isSelected, throwsStateError);
+        first.reset(rows);
+        first.select(1);
+        expect(first.isSelected, isFalse);
+        terminal.selection = null;
+        bindSecondRow();
+        expect(() => other.selection, throwsStateError);
+        expect(rows.selection, isNull);
+        second.reset(rows);
+        second.select(1);
+        expect(second.isSelected, isFalse);
       });
 
-      test('returns row-local selected columns', () {
-        installSelection();
-        bindRows();
-        moveToRow(1);
+      test(
+        'invalidates selected rows on terminal mode and viewport updates',
+        () {
+          terminal.write(Uint8List.fromList(('line\r\n' * 20).codeUnits));
+          installSelection();
+          bindSecondRow();
+          final cells = CellIterator();
+          addTearDown(cells.dispose);
+          cells.reset(rows);
+          cells.select(2);
+          expect(cells.isSelected, isTrue);
+          expect(rows.selection, (startCol: 1, endCol: 3));
 
-        final result = rows.selection;
-
-        expect(result, (startCol: 1, endCol: 3));
-      });
+          terminal.modeSet(const .bracketedPaste(), value: true);
+          terminal.scrollViewport(-1);
+          terminal.selection = null;
+          renderState.update(terminal);
+          expect(() => rows.selection, throwsStateError);
+          expect(() => cells.isSelected, throwsStateError);
+          rows.reset(renderState);
+          while (rows.next()) {
+            cells.reset(rows);
+            cells.select(2);
+            expect(cells.isSelected, isFalse);
+            expect(rows.selection, isNull);
+          }
+        },
+      );
     });
 
-    group('reset', () {
-      test('rewinds iteration', () {
-        terminal.write(Uint8List.fromList('Hello'.codeUnits));
-        renderState.update(terminal);
-        final first = rowCount();
-
-        final second = rowCount();
-
-        expect(second, first);
-      });
+    test('reset rewinds after exhaustion', () {
+      renderState.update(terminal);
+      for (var pass = 0; pass < 2; pass++) {
+        rows.reset(renderState);
+        final indexes = <int>[];
+        while (rows.next()) {
+          indexes.add(rows.index);
+        }
+        expect(indexes, [0, 1, 2]);
+      }
     });
 
     group('nextDirty', () {

@@ -1,16 +1,17 @@
-import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocation_owner.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
+import '../wasm/style.dart';
 import 'render.dart';
 
 @JS('BigInt')
@@ -19,88 +20,16 @@ external JSBigInt _bigInt(JSNumber value);
 final _zeroRaw = _bigInt(0.toJS);
 
 const _wasmEnumSize = 4;
-const _wasmPointerSize = 4;
-const _wasmSizeSize = 4;
 const _wasmOutputSlotSize = 8;
-const _maxMultiQueryCount = 12;
 const _emptyRenderStateCursor = RenderStateCursor(visible: false);
-final RawRowIteratorSummary _emptyRowIteratorSummary = (
-  dirty: false,
-  rawRow: RawRow.fromOpaque(_zeroRaw),
-);
-final RawRowCellsSummary _emptyRowCellsSummary = (
-  rawCell: RawCell.fromOpaque(_zeroRaw),
-  graphemeLen: 0,
-  selected: false,
-);
-const RawCellSummary _emptyCellSummary = (
-  codepoint: 0,
-  styleId: 0,
-  wide: .narrow,
-);
-const RawRowSummary _emptyRowSummary = (
-  wrap: false,
-  wrapContinuation: false,
-  grapheme: false,
-  styled: false,
-  hyperlink: false,
-  semanticPrompt: .none,
-  kittyVirtualPlaceholder: false,
-);
-const _emptyTerminalColors = TerminalColors(
-  foreground: RgbColor(0, 0, 0),
-  background: RgbColor(0, 0, 0),
-  palette: [],
-);
-const _rowIteratorSummaryKeys = <RenderStateRowData>[.dirty, .raw];
-const _rowCellsSummaryKeys = <RenderStateRowCellsData>[
-  .raw,
-  .graphemesLen,
-  .selected,
-];
-const _cellSummaryKeys = <CellData>[.codepoint, .styleId, .wide];
-const _rowSummaryKeys = <RowData>[
-  .wrap,
-  .wrapContinuation,
-  .grapheme,
-  .styled,
-  .hyperlink,
-  .semanticPrompt,
-  .kittyVirtualPlaceholder,
-];
-const _renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
 
 final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
     implements RenderBindings {
   final _raw = _WasmRenderRaw(exports, layout);
 
   @override
-  int cellGetCodepoint(RawCell h) =>
-      _required(_raw.cellGetCodepoint(h), 'ghostty_cell_get');
-
-  @override
-  int cellGetColorPalette(RawCell h) =>
-      _required(_raw.cellGetColorPalette(h), 'ghostty_cell_get');
-
-  @override
-  RgbColor cellGetColorRgb(RawCell h) =>
-      _required(_raw.cellGetColorRgb(h), 'ghostty_cell_get');
-
-  @override
-  CellContentTag cellGetContentTag(RawCell h) =>
-      _required(_raw.cellGetContentTag(h), 'ghostty_cell_get');
-
-  @override
   bool cellGetHasHyperlink(RawCell h) =>
       _required(_raw.cellGetHasHyperlink(h), 'ghostty_cell_get');
-
-  @override
-  bool cellGetHasStyling(RawCell h) =>
-      _required(_raw.cellGetHasStyling(h), 'ghostty_cell_get');
-
-  @override
-  bool cellGetHasText(RawCell h) =>
-      _required(_raw.cellGetHasText(h), 'ghostty_cell_get');
 
   @override
   bool cellGetProtected(RawCell h) =>
@@ -111,12 +40,7 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
       _required(_raw.cellGetSemanticContent(h), 'ghostty_cell_get');
 
   @override
-  int cellGetStyleId(RawCell h) =>
-      _required(_raw.cellGetStyleId(h), 'ghostty_cell_get');
-
-  @override
-  RawCellSummary cellGetSummary(RawCell h) =>
-      _required(_raw.cellGetSummary(h), 'ghostty_cell_get_multi');
+  RawCellSummary cellGetSummary(RawCell h) => _raw.cellGetSummary(h);
 
   @override
   CellWide cellGetWide(RawCell h) =>
@@ -147,32 +71,18 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
       _required(_raw.gridRefStyle(r), 'ghostty_grid_ref_style');
 
   @override
-  void renderStateBeginUpdate(LibGhosttyHandle s, LibGhosttyHandle t) => _check(
-    _raw.renderStateBeginUpdate(s.value, t.value),
-    'ghostty_render_state_begin_update',
-  );
-
-  @override
   void renderStateClean(LibGhosttyHandle s) =>
       _check(_raw.renderStateClean(s.value), 'ghostty_render_state_clean');
-
-  @override
-  void renderStateEndUpdate(LibGhosttyHandle s) => _check(
-    _raw.renderStateEndUpdate(s.value),
-    'ghostty_render_state_end_update',
-  );
 
   @override
   void renderStateFree(LibGhosttyHandle state) =>
       _raw.renderStateFree(state.value);
 
   @override
-  TerminalColors renderStateGetColors(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetColors(s.value), 'ghostty_render_state_get');
-
-  @override
-  int renderStateGetCols(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetCols(s.value), 'ghostty_render_state_get');
+  TerminalColors renderStateGetColors(
+    LibGhosttyHandle s, [
+    TerminalColors? previous,
+  ]) => _raw.renderStateGetColors(s.value, previous);
 
   @override
   RenderStateCursor renderStateGetCursor(LibGhosttyHandle s) =>
@@ -189,14 +99,6 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
     _raw.renderStateGetOverscanRequest(s.value),
     'ghostty_render_state_get',
   );
-
-  @override
-  RenderStateDirty renderStateGetDirty(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetDirty(s.value), 'ghostty_render_state_get');
-
-  @override
-  int renderStateGetRows(LibGhosttyHandle s) =>
-      _required(_raw.renderStateGetRows(s.value), 'ghostty_render_state_get');
 
   @override
   RawRenderStateSummary renderStateGetSummary(LibGhosttyHandle s) =>
@@ -230,28 +132,12 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
   void rowCellsFree(LibGhosttyHandle h) => _raw.rowCellsFree(h.value);
 
   @override
-  RgbColor? rowCellsGetBgColor(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetBgColor(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  int? rowCellsGetBgColorArgb(LibGhosttyHandle h) =>
+      _optionalColor(_raw.rowCellsGetColorArgb(h.value, .bgColor));
 
   @override
-  int? rowCellsGetBgColorArgb(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetBgColorArgb(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  RgbColor? rowCellsGetFgColor(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetFgColor(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  int? rowCellsGetFgColorArgb(LibGhosttyHandle h) => _optionalColor(
-    _raw.rowCellsGetFgColorArgb(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  int? rowCellsGetFgColorArgb(LibGhosttyHandle h) =>
+      _optionalColor(_raw.rowCellsGetColorArgb(h.value, .fgColor));
 
   @override
   int rowCellsGetGraphemeLen(LibGhosttyHandle h) => _required(
@@ -266,20 +152,8 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
   );
 
   @override
-  String rowCellsGetGraphemesUtf8(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetGraphemesUtf8(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
   bool rowCellsGetHasStyling(LibGhosttyHandle h) => _required(
     _raw.rowCellsGetHasStyling(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
-
-  @override
-  RawCell rowCellsGetRawCell(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetRawCell(h.value),
     'ghostty_render_state_row_cells_get',
   );
 
@@ -290,16 +164,12 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
   );
 
   @override
-  Style rowCellsGetStyle(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetStyle(h.value),
-    'ghostty_render_state_row_cells_get',
-  );
+  void rowCellsGetStyle(LibGhosttyHandle h, CellStyleWords out) =>
+      _raw.rowCellsGetStyle(h.value, out);
 
   @override
-  RawRowCellsSummary rowCellsGetSummary(LibGhosttyHandle h) => _required(
-    _raw.rowCellsGetSummary(h.value),
-    'ghostty_render_state_row_cells_get_multi',
-  );
+  RawRowCellsSummary rowCellsGetSummary(LibGhosttyHandle h) =>
+      _raw.rowCellsGetSummary(h.value);
 
   @override
   void rowCellsInit(LibGhosttyHandle h, LibGhosttyHandle i) => _check(
@@ -322,39 +192,10 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
   );
 
   @override
-  bool rowGetDirty(RawRow h) =>
-      _required(_raw.rowGetDirty(h), 'ghostty_row_get');
-
-  @override
-  bool rowGetGrapheme(RawRow h) =>
-      _required(_raw.rowGetGrapheme(h), 'ghostty_row_get');
-
-  @override
-  bool rowGetHyperlink(RawRow h) =>
-      _required(_raw.rowGetHyperlink(h), 'ghostty_row_get');
-
-  @override
-  bool rowGetKittyVirtualPlaceholder(RawRow h) =>
-      _required(_raw.rowGetKittyVirtualPlaceholder(h), 'ghostty_row_get');
-
-  @override
-  RowSemanticPrompt rowGetSemanticPrompt(RawRow h) =>
-      _required(_raw.rowGetSemanticPrompt(h), 'ghostty_row_get');
-
-  @override
-  bool rowGetStyled(RawRow h) =>
-      _required(_raw.rowGetStyled(h), 'ghostty_row_get');
-
-  @override
-  RawRowSummary rowGetSummary(RawRow h) =>
-      _required(_raw.rowGetSummary(h), 'ghostty_row_get_multi');
+  RawRowSummary rowGetSummary(RawRow h) => _raw.rowGetSummary(h);
 
   @override
   bool rowGetWrap(RawRow h) => _required(_raw.rowGetWrap(h), 'ghostty_row_get');
-
-  @override
-  bool rowGetWrapContinuation(RawRow h) =>
-      _required(_raw.rowGetWrapContinuation(h), 'ghostty_row_get');
 
   @override
   void rowIteratorFree(LibGhosttyHandle h) => _raw.rowIteratorFree(h.value);
@@ -387,12 +228,6 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
         _raw.rowIteratorGetSelection(h.value),
         'ghostty_render_state_row_get',
       );
-
-  @override
-  RawRowIteratorSummary rowIteratorGetSummary(LibGhosttyHandle h) => _required(
-    _raw.rowIteratorGetSummary(h.value),
-    'ghostty_render_state_row_get_multi',
-  );
 
   @override
   bool rowIteratorGetRawCells(LibGhosttyHandle h, RawCellsView view) =>
@@ -491,11 +326,9 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
     return result.$2;
   }
 
-  T? _optionalColor<T>(CResult<T> result, String operation) {
-    if (result.$1 == Result.noValue || result.$1 == Result.invalidValue) {
-      return null;
-    }
-    _check(result.$1, operation);
+  int? _optionalColor(CResult<int> result) {
+    if (result.$1 == .noValue || result.$1 == .invalidValue) return null;
+    _check(result.$1, 'ghostty_render_state_row_cells_get');
     return result.$2;
   }
 
@@ -515,20 +348,17 @@ final class _WasmRenderRaw._(
     WasmExportScratchAllocator(_exports),
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
-  late final int _multiKeys;
-  late final int _multiValues;
-  late final int _multiOut;
-  late final int _multiWritten;
-  late final int _renderStateSummaryMultiKeys;
-  late final int _renderStateSummaryMultiValues;
-  late final int _renderStateSummaryMultiOut;
-  late final int _rowCellsMultiKeys;
-  late final int _rowCellsMultiValues;
-  late final int _rowCellsMultiOut;
-  late final int _cellMultiKeys;
-  late final int _cellMultiValues;
-
-  late final int _cellMultiOut;
+  final _styleOut = owner.allocate(_layout.styleSize);
+  late final int _rowKeys;
+  late final int _renderStateKeys;
+  late final int _rowCellsKeys;
+  late final int _cellKeys;
+  // Synchronous summaries share output slots, sized for the widest query.
+  final _multiValues = owner.allocate(
+    rowSummaryKeys.length * wasm32PointerSize,
+  );
+  final _multiOut = owner.allocate(rowSummaryKeys.length * _wasmOutputSlotSize);
+  final _multiWritten = owner.allocate(wasm32PointerSize);
 
   factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
     exports,
@@ -536,104 +366,26 @@ final class _WasmRenderRaw._(
   );
 
   this {
-    _multiKeys = owner.allocate(_maxMultiQueryCount * _wasmEnumSize);
-    _multiValues = owner.allocate(_maxMultiQueryCount * _wasmPointerSize);
-    _multiOut = owner.allocate(_maxMultiQueryCount * _wasmOutputSlotSize);
-    _multiWritten = _allocateSize(owner);
-    _renderStateSummaryMultiKeys = owner.allocate(
-      _renderStateSummaryKeys.length * _wasmEnumSize,
-    );
-    _renderStateSummaryMultiValues = owner.allocate(
-      _renderStateSummaryKeys.length * _wasmPointerSize,
-    );
-    _renderStateSummaryMultiOut = owner.allocate(
-      _renderStateSummaryKeys.length * _wasmOutputSlotSize,
-    );
-    _rowCellsMultiKeys = owner.allocate(
-      _rowCellsSummaryKeys.length * _wasmEnumSize,
-    );
-    _rowCellsMultiValues = owner.allocate(
-      _rowCellsSummaryKeys.length * _wasmPointerSize,
-    );
-    _rowCellsMultiOut = owner.allocate(
-      _rowCellsSummaryKeys.length * _wasmOutputSlotSize,
-    );
-    _cellMultiKeys = owner.allocate(_cellSummaryKeys.length * _wasmEnumSize);
-    _cellMultiValues = owner.allocate(
-      _cellSummaryKeys.length * _wasmPointerSize,
-    );
-    _cellMultiOut = owner.allocate(
-      _cellSummaryKeys.length * _wasmOutputSlotSize,
-    );
-    _writeMultiKeys(
-      _renderStateSummaryKeys,
-      _renderStateSummaryMultiKeys,
-      _renderStateSummaryMultiValues,
-      _renderStateSummaryMultiOut,
-    );
-    _writeMultiKeys(
-      _rowCellsSummaryKeys,
-      _rowCellsMultiKeys,
-      _rowCellsMultiValues,
-      _rowCellsMultiOut,
-    );
-    _writeMultiKeys(
-      _cellSummaryKeys,
-      _cellMultiKeys,
-      _cellMultiValues,
-      _cellMultiOut,
-    );
-  }
-
-  CResult<int> cellGetCodepoint(RawCell cell) => _cellGetU32(cell, .codepoint);
-
-  CResult<int> cellGetColorPalette(RawCell cell) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, 1);
-      final result = Result.fromValue(
-        _callCellGet(cell, .colorPalette, outPtr),
+    for (var i = 0; i < rowSummaryKeys.length; i++) {
+      _memory.writePtr(
+        _multiValues + i * wasm32PointerSize,
+        _multiOut + i * _wasmOutputSlotSize,
       );
-      if (result != .success) return (result, 0);
-      return (result, _memory.readU8(outPtr));
-    } finally {
-      frame.release();
     }
-  }
-
-  CResult<RgbColor> cellGetColorRgb(RawCell cell) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
-      final result = Result.fromValue(
-        _callCellGet(cell, CellData.colorRgb, outPtr),
-      );
-      if (result != .success) return (result, const RgbColor(0, 0, 0));
-      return (
-        result,
-        RgbColor(
-          _memory.readU8(outPtr + _layout.colorRgbR),
-          _memory.readU8(outPtr + _layout.colorRgbG),
-          _memory.readU8(outPtr + _layout.colorRgbB),
-        ),
-      );
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<CellContentTag> cellGetContentTag(RawCell cell) {
-    final raw = _cellGetI32(cell, .contentTag);
-    return (raw.$1, CellContentTag.fromValue(raw.$2));
+    _rowKeys = _writeKeys(owner, rowSummaryKeys.map((key) => key.value));
+    _renderStateKeys = _writeKeys(
+      owner,
+      renderStateSummaryKeys.map((key) => key.value),
+    );
+    _rowCellsKeys = _writeKeys(
+      owner,
+      rowCellsSummaryKeys.map((key) => key.value),
+    );
+    _cellKeys = _writeKeys(owner, cellSummaryKeys.map((key) => key.value));
   }
 
   CResult<bool> cellGetHasHyperlink(RawCell cell) =>
       _cellGetBool(cell, .hasHyperlink);
-
-  CResult<bool> cellGetHasStyling(RawCell cell) =>
-      _cellGetBool(cell, .hasStyling);
-
-  CResult<bool> cellGetHasText(RawCell cell) => _cellGetBool(cell, .hasText);
 
   CResult<bool> cellGetProtected(RawCell cell) =>
       _cellGetBool(cell, .protected);
@@ -643,28 +395,21 @@ final class _WasmRenderRaw._(
     return (raw.$1, CellSemanticContent.fromValue(raw.$2));
   }
 
-  CResult<int> cellGetStyleId(RawCell cell) => _cellGetU16(cell, .styleId);
-
-  CResult<RawCellSummary> cellGetSummary(RawCell cell) {
-    final result = Result.fromValue(
+  RawCellSummary cellGetSummary(RawCell cell) {
+    checkRequiredCode(
       _exports.ghostty_cell_get_multi(
         cell.opaque as JSBigInt,
-        _cellSummaryKeys.length,
-        _cellMultiKeys,
-        _cellMultiValues,
+        cellSummaryKeys.length,
+        _cellKeys,
+        _multiValues,
         _multiWritten,
       ),
+      operation: 'ghostty_cell_get_multi',
     );
-    if (result != .success) return (result, _emptyCellSummary);
     return (
-      result,
-      (
-        codepoint: _memory.readU32(_cellMultiOut),
-        styleId: _memory.readU16(_cellMultiOut + _wasmOutputSlotSize),
-        wide: .fromValue(
-          _memory.readI32(_cellMultiOut + 2 * _wasmOutputSlotSize),
-        ),
-      ),
+      codepoint: _memory.readU32(_multiOut),
+      styleId: _memory.readU16(_multiOut + _wasmOutputSlotSize),
+      wide: .fromValue(_memory.readI32(_multiOut + 2 * _wasmOutputSlotSize)),
     );
   }
 
@@ -767,11 +512,14 @@ final class _WasmRenderRaw._(
         if (result != .success) return (result, '');
         return (
           result,
-          len == 0 ? '' : utf8.decode(_memory.readBytes(buf, len)),
+          len == 0 ? '' : decodeBorrowedUtf8(_memory.readBytes(buf, len)),
         );
       }
       if (result != .success) return (result, '');
-      return (result, len == 0 ? '' : utf8.decode(_memory.readBytes(buf, len)));
+      return (
+        result,
+        len == 0 ? '' : decodeBorrowedUtf8(_memory.readBytes(buf, len)),
+      );
     } finally {
       frame.release();
     }
@@ -802,31 +550,24 @@ final class _WasmRenderRaw._(
       _writeGridRef(refPtr, ref);
       final result = _exports.ghostty_grid_ref_style(refPtr, stylePtr);
       if (result != 0) return (.fromValue(result), const Style());
-      return (.fromValue(result), _readStyle(stylePtr));
+      return (
+        .fromValue(result),
+        readWasmStyle(_memory.view, _layout, stylePtr),
+      );
     } finally {
       frame.release();
     }
-  }
-
-  Result renderStateBeginUpdate(int state, int terminal) {
-    return .fromValue(
-      _exports.ghostty_render_state_begin_update(state, terminal),
-    );
   }
 
   Result renderStateClean(int state) {
     return .fromValue(_exports.ghostty_render_state_clean(state));
   }
 
-  Result renderStateEndUpdate(int state) {
-    return .fromValue(_exports.ghostty_render_state_end_update(state));
-  }
-
   void renderStateFree(int handle) {
     _exports.ghostty_render_state_free(handle);
   }
 
-  CResult<TerminalColors> renderStateGetColors(int state) {
+  TerminalColors renderStateGetColors(int state, TerminalColors? previous) {
     final frame = _scratch.acquire();
     try {
       final colorsPtr = frame.variableAddress(
@@ -835,50 +576,48 @@ final class _WasmRenderRaw._(
         alignment: _layout.maxAlignment,
       );
       _memory.writeU32(colorsPtr, _layout.colorsSize);
-      final result = Result.fromValue(
+      checkResultCode(
         _exports.ghostty_render_state_get(
           state,
           RenderStateData.colors.value,
           colorsPtr,
         ),
+        operation: 'ghostty_render_state_get',
       );
-      if (result != .success) return (result, _emptyTerminalColors);
 
       final bytes = _memory.view;
-      RgbColor rgbAt(int offset) => RgbColor(
-        bytes.getUint8(colorsPtr + offset),
-        bytes.getUint8(colorsPtr + offset + 1),
-        bytes.getUint8(colorsPtr + offset + 2),
-      );
-
-      final bg = rgbAt(_layout.colorsBg);
-      final fg = rgbAt(_layout.colorsFg);
-      final cursorHasValue =
-          bytes.getUint8(colorsPtr + _layout.colorsCursorHasValue) != 0;
-      final cursor = cursorHasValue ? rgbAt(_layout.colorsCursor) : null;
-
-      final palette = <RgbColor>[
-        for (var i = 0; i < 256; i++)
-          rgbAt(_layout.colorsPalette + i * _layout.colorRgbSize),
-      ];
-
-      return (
-        result,
-        TerminalColors(
-          foreground: fg,
-          background: bg,
-          cursor: cursor,
-          palette: palette,
-        ),
+      final palette = previous?.palette;
+      List<RgbColor>? updatedPalette;
+      for (var i = 0; i < 256; i++) {
+        final color = _packedColor(
+          bytes,
+          colorsPtr + _layout.colorsPalette + i * _layout.colorRgbSize,
+        );
+        if (palette != null && palette[i].toArgb32 == color) continue;
+        updatedPalette ??= palette == null
+            ? List.filled(256, const RgbColor(0, 0, 0))
+            : List.of(palette, growable: false);
+        updatedPalette[i] = unpackRgb(color);
+      }
+      return snapshotColors(
+        previous,
+        updatedPalette,
+        foreground: _packedColor(bytes, colorsPtr + _layout.colorsFg),
+        background: _packedColor(bytes, colorsPtr + _layout.colorsBg),
+        cursor: bytes.getUint8(colorsPtr + _layout.colorsCursorHasValue) != 0
+            ? _packedColor(bytes, colorsPtr + _layout.colorsCursor)
+            : null,
       );
     } finally {
       frame.release();
     }
   }
 
-  CResult<int> renderStateGetCols(int state) {
-    return _renderStateGetU16(state, .cols);
-  }
+  int _packedColor(ByteData bytes, int offset) =>
+      0xFF000000 |
+      (bytes.getUint8(offset + _layout.colorRgbR) << 16) |
+      (bytes.getUint8(offset + _layout.colorRgbG) << 8) |
+      bytes.getUint8(offset + _layout.colorRgbB);
 
   CResult<RenderStateCursor> renderStateGetCursor(int state) {
     final frame = _scratch.acquire();
@@ -964,35 +703,21 @@ final class _WasmRenderRaw._(
     }
   }
 
-  CResult<RenderStateDirty> renderStateGetDirty(int state) {
-    final raw = _renderStateGetI32(state, .dirty);
-    return (raw.$1, RenderStateDirty.fromValue(raw.$2));
-  }
-
-  CResult<int> renderStateGetRows(int state) {
-    return _renderStateGetU16(state, .rows);
-  }
-
   RawRenderStateSummary renderStateGetSummary(int state) {
-    final result = Result.fromValue(
+    checkRequiredCode(
       _exports.ghostty_render_state_get_multi(
         state,
-        _renderStateSummaryKeys.length,
-        _renderStateSummaryMultiKeys,
-        _renderStateSummaryMultiValues,
+        renderStateSummaryKeys.length,
+        _renderStateKeys,
+        _multiValues,
         _multiWritten,
       ),
-    );
-    checkRequiredCode(
-      result.value,
       operation: 'ghostty_render_state_get_multi',
     );
     return (
-      cols: _memory.readU16(_renderStateSummaryMultiOut),
-      rows: _memory.readU16(_renderStateSummaryMultiOut + _wasmOutputSlotSize),
-      dirty: .fromValue(
-        _memory.readI32(_renderStateSummaryMultiOut + 2 * _wasmOutputSlotSize),
-      ),
+      cols: _memory.readU16(_multiOut),
+      rows: _memory.readU16(_multiOut + _wasmOutputSlotSize),
+      dirty: .fromValue(_memory.readI32(_multiOut + 2 * _wasmOutputSlotSize)),
     );
   }
 
@@ -1060,99 +785,15 @@ final class _WasmRenderRaw._(
     _exports.ghostty_render_state_row_cells_free(handle);
   }
 
-  CResult<RgbColor> rowCellsGetBgColor(int cells) {
+  CResult<int> rowCellsGetColorArgb(int cells, RenderStateRowCellsData field) {
     final frame = _scratch.acquire();
     try {
       final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
       final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.bgColor.value,
-          outPtr,
-        ),
-      );
-      if (result != .success) return (result, const RgbColor(0, 0, 0));
-      return (
-        result,
-        RgbColor(
-          _memory.readU8(outPtr + _layout.colorRgbR),
-          _memory.readU8(outPtr + _layout.colorRgbG),
-          _memory.readU8(outPtr + _layout.colorRgbB),
-        ),
-      );
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<int> rowCellsGetBgColorArgb(int cells) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.bgColor.value,
-          outPtr,
-        ),
+        _exports.ghostty_render_state_row_cells_get(cells, field.value, outPtr),
       );
       if (result != .success) return (result, 0);
-      return (
-        result,
-        0xFF000000 |
-            (_memory.readU8(outPtr + _layout.colorRgbR) << 16) |
-            (_memory.readU8(outPtr + _layout.colorRgbG) << 8) |
-            _memory.readU8(outPtr + _layout.colorRgbB),
-      );
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<RgbColor> rowCellsGetFgColor(int cells) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.fgColor.value,
-          outPtr,
-        ),
-      );
-      if (result != .success) return (result, const RgbColor(0, 0, 0));
-      return (
-        result,
-        RgbColor(
-          _memory.readU8(outPtr + _layout.colorRgbR),
-          _memory.readU8(outPtr + _layout.colorRgbG),
-          _memory.readU8(outPtr + _layout.colorRgbB),
-        ),
-      );
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<int> rowCellsGetFgColorArgb(int cells) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, _layout.colorRgbSize);
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.fgColor.value,
-          outPtr,
-        ),
-      );
-      if (result != .success) return (result, 0);
-      return (
-        result,
-        0xFF000000 |
-            (_memory.readU8(outPtr + _layout.colorRgbR) << 16) |
-            (_memory.readU8(outPtr + _layout.colorRgbG) << 8) |
-            _memory.readU8(outPtr + _layout.colorRgbB),
-      );
+      return (result, _packedColor(_memory.view, outPtr));
     } finally {
       frame.release();
     }
@@ -1208,55 +849,6 @@ final class _WasmRenderRaw._(
     }
   }
 
-  CResult<String> rowCellsGetGraphemesUtf8(int cells) {
-    const inlineCap = 64;
-    final frame = _scratch.acquire();
-    try {
-      final bufferPtr = frame.variableAddress(0, _layout.bufferSize);
-
-      int writeBuffer(int capacity) {
-        final address = frame.variableAddress(1, capacity);
-        _memory.writeU32(bufferPtr + _layout.bufferPtr, address);
-        _memory.writeU32(bufferPtr + _layout.bufferCap, capacity);
-        _memory.writeU32(bufferPtr + _layout.bufferLen, 0);
-        return address;
-      }
-
-      var data = writeBuffer(inlineCap);
-      var result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.graphemesUtf8.value,
-          bufferPtr,
-        ),
-      );
-      var len = result == .success || result == .outOfSpace
-          ? _memory.readU32(bufferPtr + _layout.bufferLen)
-          : 0;
-
-      if (result == .outOfSpace) {
-        data = writeBuffer(len);
-        result = Result.fromValue(
-          _exports.ghostty_render_state_row_cells_get(
-            cells,
-            RenderStateRowCellsData.graphemesUtf8.value,
-            bufferPtr,
-          ),
-        );
-        if (result == .success || result == .outOfSpace) {
-          len = _memory.readU32(bufferPtr + _layout.bufferLen);
-        }
-      }
-
-      final value = result == .success && len > 0
-          ? utf8.decode(_memory.readBytes(data, len))
-          : '';
-      return (result, value);
-    } finally {
-      frame.release();
-    }
-  }
-
   CResult<bool> rowCellsGetHasStyling(int cells) {
     final frame = _scratch.acquire();
     try {
@@ -1270,24 +862,6 @@ final class _WasmRenderRaw._(
       );
       if (result != .success) return (result, false);
       return (result, _memory.readU8(outPtr) != 0);
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<RawCell> rowCellsGetRawCell(int cells) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, 8, alignment: 8);
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.raw.value,
-          outPtr,
-        ),
-      );
-      if (result != .success) return (result, RawCell.fromOpaque(_zeroRaw));
-      return (result, RawCell.fromOpaque(_memory.readU64BigInt(outPtr)));
     } finally {
       frame.release();
     }
@@ -1311,44 +885,33 @@ final class _WasmRenderRaw._(
     }
   }
 
-  CResult<Style> rowCellsGetStyle(int cells) {
-    final size = _layout.styleSize;
-    final frame = _scratch.acquire();
-    try {
-      final stylePtr = frame.variableAddress(0, size);
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_cells_get(
-          cells,
-          RenderStateRowCellsData.style.value,
-          stylePtr,
-        ),
-      );
-      if (result != .success) return (result, const Style());
-      return (result, _readStyle(stylePtr));
-    } finally {
-      frame.release();
-    }
+  void rowCellsGetStyle(int cells, CellStyleWords out) {
+    // This selector has no callbacks, so a single output slot suffices.
+    // Read through the current memory view in case the export grew memory.
+    final code = _exports.ghostty_render_state_row_cells_get(
+      cells,
+      RenderStateRowCellsData.style.value,
+      _styleOut,
+    );
+    checkResultCode(code, operation: 'ghostty_render_state_row_cells_get');
+    copyWasmStyle(_memory.view, _layout, _styleOut, out);
   }
 
-  CResult<RawRowCellsSummary> rowCellsGetSummary(int cells) {
-    final result = Result.fromValue(
+  RawRowCellsSummary rowCellsGetSummary(int cells) {
+    checkRequiredCode(
       _exports.ghostty_render_state_row_cells_get_multi(
         cells,
-        _rowCellsSummaryKeys.length,
-        _rowCellsMultiKeys,
-        _rowCellsMultiValues,
+        rowCellsSummaryKeys.length,
+        _rowCellsKeys,
+        _multiValues,
         _multiWritten,
       ),
+      operation: 'ghostty_render_state_row_cells_get_multi',
     );
-    if (result != .success) return (result, _emptyRowCellsSummary);
     return (
-      result,
-      (
-        rawCell: RawCell.fromOpaque(_memory.readU64BigInt(_rowCellsMultiOut)),
-        graphemeLen: _memory.readU32(_rowCellsMultiOut + _wasmOutputSlotSize),
-        selected:
-            _memory.readU8(_rowCellsMultiOut + 2 * _wasmOutputSlotSize) != 0,
-      ),
+      rawCell: RawCell.fromOpaque(_memory.readU64BigInt(_multiOut)),
+      graphemeLen: _memory.readU32(_multiOut + _wasmOutputSlotSize),
+      selected: _memory.readU8(_multiOut + 2 * _wasmOutputSlotSize) != 0,
     );
   }
 
@@ -1399,74 +962,46 @@ final class _WasmRenderRaw._(
     );
   }
 
-  CResult<bool> rowGetDirty(RawRow row) => _rowGetBool(row, .dirty);
-
-  CResult<bool> rowGetGrapheme(RawRow row) => _rowGetBool(row, .grapheme);
-
-  CResult<bool> rowGetHyperlink(RawRow row) => _rowGetBool(row, .hyperlink);
-
-  CResult<bool> rowGetKittyVirtualPlaceholder(RawRow row) {
-    return _rowGetBool(row, .kittyVirtualPlaceholder);
+  RawRowSummary rowGetSummary(RawRow row) {
+    checkRequiredCode(
+      _exports.ghostty_row_get_multi(
+        row.opaque as JSBigInt,
+        rowSummaryKeys.length,
+        _rowKeys,
+        _multiValues,
+        _multiWritten,
+      ),
+      operation: 'ghostty_row_get_multi',
+    );
+    return (
+      wrap: _memory.readU8(_multiOut) != 0,
+      wrapContinuation: _memory.readU8(_multiOut + _wasmOutputSlotSize) != 0,
+      grapheme: _memory.readU8(_multiOut + 2 * _wasmOutputSlotSize) != 0,
+      styled: _memory.readU8(_multiOut + 3 * _wasmOutputSlotSize) != 0,
+      hyperlink: _memory.readU8(_multiOut + 4 * _wasmOutputSlotSize) != 0,
+      semanticPrompt: .fromValue(
+        _memory.readI32(_multiOut + 5 * _wasmOutputSlotSize),
+      ),
+      kittyVirtualPlaceholder:
+          _memory.readU8(_multiOut + 6 * _wasmOutputSlotSize) != 0,
+    );
   }
 
-  CResult<RowSemanticPrompt> rowGetSemanticPrompt(RawRow row) {
+  CResult<bool> rowGetWrap(RawRow row) {
     final frame = _scratch.acquire();
     try {
-      final outPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
+      final outPtr = frame.variableAddress(0, 1);
+      final result = _exports.ghostty_row_get(
+        row.opaque as JSBigInt,
+        RowData.wrap.value,
+        outPtr,
       );
-      final result = _callRowGet(row, .semanticPrompt, outPtr);
-      if (result != Result.success.value) return (.fromValue(result), .none);
-      return (.fromValue(result), .fromValue(_memory.readI32(outPtr)));
+      if (result != 0) return (.fromValue(result), false);
+      return (.fromValue(result), _memory.readU8(outPtr) != 0);
     } finally {
       frame.release();
     }
   }
-
-  CResult<bool> rowGetStyled(RawRow row) => _rowGetBool(row, .styled);
-
-  CResult<RawRowSummary> rowGetSummary(RawRow row) {
-    const keys = _rowSummaryKeys;
-    for (var i = 0; i < keys.length; i++) {
-      _memory.writeU32(_multiKeys + i * _wasmEnumSize, keys[i].value);
-      _memory.writeU32(
-        _multiValues + i * _wasmPointerSize,
-        _multiOut + i * _wasmOutputSlotSize,
-      );
-    }
-    final result = Result.fromValue(
-      _exports.ghostty_row_get_multi(
-        row.opaque as JSBigInt,
-        keys.length,
-        _multiKeys,
-        _multiValues,
-        _multiWritten,
-      ),
-    );
-    if (result != .success) return (result, _emptyRowSummary);
-    return (
-      result,
-      (
-        wrap: _memory.readU8(_multiOut) != 0,
-        wrapContinuation: _memory.readU8(_multiOut + _wasmOutputSlotSize) != 0,
-        grapheme: _memory.readU8(_multiOut + 2 * _wasmOutputSlotSize) != 0,
-        styled: _memory.readU8(_multiOut + 3 * _wasmOutputSlotSize) != 0,
-        hyperlink: _memory.readU8(_multiOut + 4 * _wasmOutputSlotSize) != 0,
-        semanticPrompt: .fromValue(
-          _memory.readI32(_multiOut + 5 * _wasmOutputSlotSize),
-        ),
-        kittyVirtualPlaceholder:
-            _memory.readU8(_multiOut + 6 * _wasmOutputSlotSize) != 0,
-      ),
-    );
-  }
-
-  CResult<bool> rowGetWrap(RawRow row) => _rowGetBool(row, .wrap);
-
-  CResult<bool> rowGetWrapContinuation(RawRow row) =>
-      _rowGetBool(row, .wrapContinuation);
 
   void rowIteratorFree(int handle) {
     _exports.ghostty_render_state_row_iterator_free(handle);
@@ -1581,36 +1116,6 @@ final class _WasmRenderRaw._(
     }
   }
 
-  CResult<RawRowIteratorSummary> rowIteratorGetSummary(int iterator) {
-    const keys = _rowIteratorSummaryKeys;
-    for (var i = 0; i < keys.length; i++) {
-      _memory.writeU32(_multiKeys + i * _wasmEnumSize, keys[i].value);
-      _memory.writeU32(
-        _multiValues + i * _wasmPointerSize,
-        _multiOut + i * _wasmOutputSlotSize,
-      );
-    }
-    final result = Result.fromValue(
-      _exports.ghostty_render_state_row_get_multi(
-        iterator,
-        keys.length,
-        _multiKeys,
-        _multiValues,
-        _multiWritten,
-      ),
-    );
-    if (result != .success) return (result, _emptyRowIteratorSummary);
-    return (
-      result,
-      (
-        dirty: _memory.readU8(_multiOut) != 0,
-        rawRow: RawRow.fromOpaque(
-          _memory.readU64BigInt(_multiOut + _wasmOutputSlotSize),
-        ),
-      ),
-    );
-  }
-
   bool rowIteratorGetRawCells(int iterator, RawCellsView view) {
     final frame = _scratch.acquire();
     try {
@@ -1636,25 +1141,25 @@ final class _WasmRenderRaw._(
         throw StateError('GhosttyCellsView has a null pointer with cells.');
       }
       final byteLength = length * _layout.cellLayout.size;
-      var copiedCells = view.copiedCells;
-      if (copiedCells == null || copiedCells.lengthInBytes != byteLength) {
-        copiedCells = ByteData(byteLength);
-        view.copiedCells = copiedCells;
+      if (usesCellAddress) {
+        _memory.checkRange(address, byteLength);
+        var reader = view.webCells;
+        if (reader == null || !identical(reader.memory, _memory)) {
+          reader = view.webCells = WebCells.borrowed(_memory);
+        }
+        reader.reset();
+      } else {
+        var reader = view.webCells;
+        if (reader == null || reader.bytes!.length != byteLength) {
+          final data = JSDataView(JSArrayBuffer(byteLength)).toDart;
+          reader = view.webCells = WebCells.copied(data);
+        }
+        _memory.copyInto(address, reader.bytes!.toJS);
       }
-      copiedCells.buffer.asUint8List().setRange(
-        0,
-        byteLength,
-        _memory.readBytes(address, byteLength),
-      );
-      final selection = rowIteratorGetSelection(iterator);
-      final hasSelection = checkOptionalCode(
-        selection.$1.value,
-        operation: 'ghostty_render_state_row_get',
-      );
       view.set(
         address: address,
         length: length,
-        selection: hasSelection ? selection.$2 : null,
+        direct: _layout.cellLayout.supportsDirectRead,
       );
       return true;
     } finally {
@@ -1664,8 +1169,9 @@ final class _WasmRenderRaw._(
 
   bool decodeRawCell(RawCellsView view, int index, RawCellData output) {
     if (index < 0 || index >= view.length) return false;
-    final address = index * _layout.cellLayout.size;
-    final bytes = view.copiedCells!;
+    final address =
+        (usesCellAddress ? view.address : 0) + index * _layout.cellLayout.size;
+    final bytes = view.webCells!.data;
     _layout.cellLayout.decodeWordsInto(
       bytes.getUint32(address, Endian.little),
       bytes.getUint32(address + 4, Endian.little),
@@ -1882,19 +1388,8 @@ final class _WasmRenderRaw._(
     }
   }
 
-  int _allocateSize(WasmAllocationOwner owner) {
-    final pointer = owner.allocate(4);
-    if (pointer % _wasmSizeSize != 0) {
-      throw StateError('libghostty WASM allocator returned misaligned memory.');
-    }
-    return pointer;
-  }
-
   int _callCellGet(RawCell cell, CellData data, int outPtr) =>
       _exports.ghostty_cell_get(cell.opaque as JSBigInt, data.value, outPtr);
-
-  int _callRowGet(RawRow row, RowData data, int outPtr) =>
-      _exports.ghostty_row_get(row.opaque as JSBigInt, data.value, outPtr);
 
   CResult<bool> _cellGetBool(RawCell cell, CellData data) {
     final frame = _scratch.acquire();
@@ -1924,38 +1419,6 @@ final class _WasmRenderRaw._(
     }
   }
 
-  CResult<int> _cellGetU16(RawCell cell, CellData data) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _callCellGet(cell, data, outPtr);
-      if (result != 0) return (.fromValue(result), 0);
-      return (.fromValue(result), _memory.readU16(outPtr));
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<int> _cellGetU32(RawCell cell, CellData data) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _callCellGet(cell, data, outPtr);
-      if (result != 0) return (.fromValue(result), 0);
-      return (.fromValue(result), _memory.readU32(outPtr));
-    } finally {
-      frame.release();
-    }
-  }
-
   RawGridRef _readGridRef(int ptr) {
     return (
       node: _memory.readPtr(ptr + _layout.gridRefNode),
@@ -1964,121 +1427,20 @@ final class _WasmRenderRaw._(
     );
   }
 
-  RawColor _readRawColor(ByteData bytes, int addr) {
-    return (
-      tag: StyleColorTag.fromValue(bytes.getUint8(addr)),
-      palette: bytes.getUint8(addr + _layout.styleColorR),
-      r: bytes.getUint8(addr + _layout.styleColorR),
-      g: bytes.getUint8(addr + _layout.styleColorG),
-      b: bytes.getUint8(addr + _layout.styleColorB),
-    );
-  }
-
-  Style _readStyle(int stylePtr) {
-    final bytes = _memory.view;
-    final ulRaw = _readRawColor(bytes, stylePtr + _layout.styleUnderlineColor);
-    final flags = bytes.getUint16(stylePtr + _layout.styleFlags, Endian.little);
-    return Style(
-      foreground: cellColorFromRaw(
-        _readRawColor(bytes, stylePtr + _layout.styleFg),
-      ),
-      background: cellColorFromRaw(
-        _readRawColor(bytes, stylePtr + _layout.styleBg),
-      ),
-      underlineColor: switch (ulRaw.tag) {
-        .rgb || .palette => cellColorFromRaw(ulRaw),
-        .none => null,
-      },
-      bold: flags & (1 << 0) != 0,
-      italic: flags & (1 << 1) != 0,
-      faint: flags & (1 << 2) != 0,
-      blink: flags & (1 << 3) != 0,
-      inverse: flags & (1 << 4) != 0,
-      invisible: flags & (1 << 5) != 0,
-      strikethrough: flags & (1 << 6) != 0,
-      overline: flags & (1 << 7) != 0,
-      underline: .fromValue((flags >> 8) & 7),
-    );
-  }
-
-  CResult<int> _renderStateGetI32(int state, RenderStateData data) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _exports.ghostty_render_state_get(
-        state,
-        data.value,
-        outPtr,
-      );
-      if (result != 0) return (.fromValue(result), 0);
-      return (.fromValue(result), _memory.readI32(outPtr));
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<int> _renderStateGetU16(int state, RenderStateData data) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _exports.ghostty_render_state_get(
-        state,
-        data.value,
-        outPtr,
-      );
-      if (result != 0) return (.fromValue(result), 0);
-      return (.fromValue(result), _memory.readU16(outPtr));
-    } finally {
-      frame.release();
-    }
-  }
-
-  CResult<bool> _rowGetBool(RawRow row, RowData data) {
-    final frame = _scratch.acquire();
-    try {
-      final outPtr = frame.variableAddress(0, 1);
-      final result = _callRowGet(row, data, outPtr);
-      if (result != 0) return (.fromValue(result), false);
-      return (.fromValue(result), _memory.readU8(outPtr) != 0);
-    } finally {
-      frame.release();
-    }
-  }
-
   void _writeGridRef(int ptr, RawGridRef ref) {
     _memory.writeU32(ptr + _layout.gridRefNode, ref.node);
     _memory.writeU16(ptr + _layout.gridRefX, ref.x);
     _memory.writeU16(ptr + _layout.gridRefY, ref.y);
   }
 
-  void _writeMultiKeys<T extends Enum>(
-    List<T> keys,
-    int keyPtr,
-    int valuePtr,
-    int outPtr,
-  ) {
-    for (var i = 0; i < keys.length; i++) {
-      final key = switch (keys[i]) {
-        final RenderStateData value => value.value,
-        final RenderStateRowData value => value.value,
-        final RenderStateRowCellsData value => value.value,
-        final CellData value => value.value,
-        _ => throw StateError('Unsupported render query key.'),
-      };
-      _memory.writeU32(keyPtr + i * _wasmEnumSize, key);
-      _memory.writeU32(
-        valuePtr + i * _wasmPointerSize,
-        outPtr + i * _wasmOutputSlotSize,
-      );
+  int _writeKeys(WasmAllocationOwner owner, Iterable<int> keys) {
+    final pointer = owner.allocate(keys.length * _wasmEnumSize);
+    var offset = pointer;
+    for (final key in keys) {
+      _memory.writeU32(offset, key);
+      offset += _wasmEnumSize;
     }
+    return pointer;
   }
 
   void _writePoint(int pointPtr, PointTag pointTag, Position position) {

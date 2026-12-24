@@ -73,10 +73,16 @@ void main() {
         const fail =
           mode === 'rowInit' && name === 'ghostty_render_state_get' && callArgs[1] === 4 ||
           mode === 'cellInit' && name === 'ghostty_render_state_row_get' && callArgs[1] === 3 ||
-          mode === 'cellView' && name === 'ghostty_render_state_row_get' && callArgs[1] === 4 ||
           mode === 'update' && name === 'ghostty_render_state_update' ||
           mode === 'summary' && name === 'ghostty_render_state_get_multi';
         if (fail) { mode = ''; return -1; }
+        if ((mode === 'cellView' || mode === 'cellRange') && name === 'ghostty_render_state_row_get' &&
+            callArgs[1] === 5 && value === 0) {
+          const address = mode === 'cellRange' ? memory.buffer.byteLength - 1 : 0;
+          new DataView(memory.buffer).setUint32(callArgs[2], address, true);
+          faultFired++;
+          mode = '';
+        }
         if (mode === 'shortView' && name === 'ghostty_render_state_row_get' &&
             callArgs[1] === 5 && value === 0) {
           new DataView(memory.buffer).setUint32(callArgs[2] + 4, 1, true);
@@ -188,6 +194,7 @@ void main() {
     'rowInit',
     'cellInit',
     'cellView',
+    'cellRange',
     'next',
     'nextDirty',
     'update',
@@ -223,7 +230,7 @@ void main() {
       _arm(mode.toJS);
       final void Function() mutate = switch (mode) {
         'rowInit' => () => rows.reset(state),
-        'cellInit' || 'cellView' => () => cells.reset(rows),
+        'cellInit' || 'cellView' || 'cellRange' => () => cells.reset(rows),
         'next' => rows.next,
         'nextDirty' => rows.nextDirty,
         _ => () => state.update(terminal),
@@ -238,6 +245,8 @@ void main() {
                   ),
                 ),
               )
+            : mode == 'cellView' || mode == 'cellRange'
+            ? throwsStateError
             : throwsA(isA<OutOfMemoryException>()),
       );
 
