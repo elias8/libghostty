@@ -1,6 +1,3 @@
-@Tags(['ffi'])
-library;
-
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -10,7 +7,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('Terminal', () {
     group('kittyGraphics', () {
