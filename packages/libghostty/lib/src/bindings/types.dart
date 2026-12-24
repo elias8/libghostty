@@ -6,6 +6,7 @@ import 'raw_values.dart';
 import 'result_helpers.dart';
 
 export 'raw_values.dart';
+export 'wasm/layouts.dart' show PackedCell, RawCellData, usesCellAddress;
 
 typedef RawOscUnknownCommandData = ({
   Uint8List content,
@@ -37,53 +38,6 @@ typedef CResult<T> = (Result code, T value);
 
 /// Scalar cell metadata captured by one boundary query.
 typedef RawCellSummary = ({int codepoint, int styleId, CellWide wide});
-
-/// Decoded fields from one borrowed packed cell value.
-///
-/// The caller owns and reuses the instance. Read or copy its fields before the
-/// next cell is decoded.
-final class RawCellData() {
-  CellContentTag contentTag = .codepoint;
-  var codepoint = 0;
-  var hasGrapheme = false;
-  var styleId = 0;
-  CellWide wide = .narrow;
-  var isProtected = false;
-  var hasHyperlink = false;
-  CellSemanticContent semanticContent = .output;
-  var hasBackgroundRgb = false;
-  var backgroundR = 0;
-  var backgroundG = 0;
-  var backgroundB = 0;
-
-  void set({
-    required CellContentTag contentTag,
-    required int codepoint,
-    required bool hasGrapheme,
-    required int styleId,
-    required CellWide wide,
-    required bool isProtected,
-    required bool hasHyperlink,
-    required CellSemanticContent semanticContent,
-    required bool hasBackgroundRgb,
-    required int backgroundR,
-    required int backgroundG,
-    required int backgroundB,
-  }) {
-    this.contentTag = contentTag;
-    this.codepoint = codepoint;
-    this.hasGrapheme = hasGrapheme;
-    this.styleId = styleId;
-    this.wide = wide;
-    this.isProtected = isProtected;
-    this.hasHyperlink = hasHyperlink;
-    this.semanticContent = semanticContent;
-    this.hasBackgroundRgb = hasBackgroundRgb;
-    this.backgroundR = backgroundR;
-    this.backgroundG = backgroundG;
-    this.backgroundB = backgroundB;
-  }
-}
 
 /// C tagged union for a color.
 typedef RawColor = ({StyleColorTag tag, int palette, int r, int g, int b});

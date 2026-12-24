@@ -365,7 +365,7 @@ final class CellIterator() {
       _rawCellsAvailable = false;
     }
 
-    _rawCellData.hasBackgroundRgb = false;
+    _rawCellData.contentTag = .codepoint;
     _ensureNativePosition();
     final rowCell = bindings.render.rowCellsGetSummary(_handle);
     final rawCell = rowCell.rawCell;
