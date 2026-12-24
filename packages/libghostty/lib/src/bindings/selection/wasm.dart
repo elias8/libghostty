@@ -1,7 +1,6 @@
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
-import '../formatter/wasm.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocation_owner.dart';
@@ -15,8 +14,6 @@ const RawGridRef _emptyGridRef = (node: 0, x: 0, y: 0);
 const _wasmEnumSize = 4;
 const _wasmOutputSlotSize = 8;
 
-const _wasmPointerSize = 4;
-
 final class WasmSelectionBindings._(
   final GhosttyExports _exports,
   final Layouts _layout,
@@ -27,25 +24,16 @@ final class WasmSelectionBindings._(
     WasmExportScratchAllocator(_exports),
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
-  late final int _outSize;
-  late final _formatter = WasmFormatterBindings(_exports, _layout);
-  late final int _multiKeys;
-  late final int _multiValues;
-  late final int _multiOut;
-  late final int _multiGridRef;
+  final _outSize = owner.allocate(wasm32PointerSize);
+  final _multiKeys = owner.allocate(5 * _wasmEnumSize);
+  final _multiValues = owner.allocate(5 * wasm32PointerSize);
+  final _multiOut = owner.allocate(5 * _wasmOutputSlotSize);
+  final _multiGridRef = owner.allocate(_layout.gridRefSize);
 
   factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
     exports,
     (owner) => WasmSelectionBindings._(exports, layout, owner),
   );
-
-  this {
-    _outSize = _allocatePersistentSize(owner);
-    _multiKeys = owner.allocate(5 * _wasmEnumSize);
-    _multiValues = owner.allocate(5 * _wasmPointerSize);
-    _multiOut = owner.allocate(5 * _wasmOutputSlotSize);
-    _multiGridRef = owner.allocate(_layout.gridRefSize);
-  }
 
   @override
   RawSelection? selectionGestureEvent(
@@ -237,59 +225,6 @@ final class WasmSelectionBindings._(
   ) => _exports.ghostty_selection_gesture_free(gesture.value, terminal.value);
 
   @override
-  RawGridRef? selectionGestureGetAnchor(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    final ptr = _allocGridRef(_emptyGridRef);
-    try {
-      final result = Result.fromValue(
-        _exports.ghostty_selection_gesture_get(
-          gesture.value,
-          terminal.value,
-          SelectionGestureData.anchor.value,
-          ptr,
-        ),
-      );
-      if (result == .noValue) return null;
-      _check(result, 'ghostty_selection_gesture_get');
-      return _readGridRef(ptr);
-    } finally {
-      _freeGridRef(ptr);
-    }
-  }
-
-  @override
-  SelectionGestureAutoscroll selectionGestureGetAutoscroll(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    final value = _getU32(gesture, terminal, .autoscroll);
-    return SelectionGestureAutoscroll.fromValue(value);
-  }
-
-  @override
-  SelectionGestureBehavior selectionGestureGetBehavior(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    final value = _getU32(gesture, terminal, .behavior);
-    return SelectionGestureBehavior.fromValue(value);
-  }
-
-  @override
-  int selectionGestureGetClickCount(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) => _getByte(gesture, terminal, .clickCount);
-
-  @override
-  bool selectionGestureGetDragged(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) => _getByte(gesture, terminal, .dragged) != 0;
-
-  @override
   RawSelectionGestureState selectionGestureGetState(
     LibGhosttyHandle gesture,
     LibGhosttyHandle terminal,
@@ -304,12 +239,12 @@ final class WasmSelectionBindings._(
     for (var i = 0; i < keys.length; i++) {
       _memory.writeU32(_multiKeys + i * _wasmEnumSize, keys[i].value);
       _memory.writeU32(
-        _multiValues + i * _wasmPointerSize,
+        _multiValues + i * wasm32PointerSize,
         _multiOut + i * _wasmOutputSlotSize,
       );
     }
     _writeGridRef(_multiGridRef, _emptyGridRef);
-    _memory.writeU32(_multiValues + 4 * _wasmPointerSize, _multiGridRef);
+    _memory.writeU32(_multiValues + 4 * wasm32PointerSize, _multiGridRef);
     final result = Result.fromValue(
       _exports.ghostty_selection_gesture_get_multi(
         gesture.value,
@@ -471,30 +406,6 @@ final class WasmSelectionBindings._(
       return _memory.readU8(out) != 0;
     } finally {
       frame.release();
-    }
-  }
-
-  @override
-  String? terminalSelectionFormat(
-    LibGhosttyHandle terminal,
-    FormatterFormat format, {
-    bool unwrap = false,
-    bool trim = false,
-    RawSelection? selection,
-  }) {
-    final selected = selection ?? terminalGetSelection(terminal);
-    if (selected == null) return null;
-    final formatter = _formatter.formatterTerminalNew(
-      terminal,
-      format,
-      unwrap: unwrap,
-      trim: trim,
-      selection: selected,
-    );
-    try {
-      return _formatter.formatterFormat(formatter);
-    } finally {
-      _formatter.formatterFree(formatter);
     }
   }
 
@@ -742,14 +653,6 @@ final class WasmSelectionBindings._(
     return ptr;
   }
 
-  int _allocatePersistentSize(WasmAllocationOwner owner) {
-    final ptr = owner.allocate(4);
-    if (ptr % 4 != 0) {
-      throw StateError('libghostty WASM allocator returned misaligned memory.');
-    }
-    return ptr;
-  }
-
   int _allocGridRef(RawGridRef ref) {
     final ptr = _allocateBytes(_layout.gridRefSize);
     _writeGridRef(ptr, ref);
@@ -772,56 +675,6 @@ final class WasmSelectionBindings._(
   }
 
   void _freeGridRef(int ptr) => _freeBytes(ptr, _layout.gridRefSize);
-
-  int _getByte(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-    SelectionGestureData data,
-  ) {
-    final frame = _scratch.acquire();
-    try {
-      final ptr = frame.variableAddress(0, 1);
-      final result = Result.fromValue(
-        _exports.ghostty_selection_gesture_get(
-          gesture.value,
-          terminal.value,
-          data.value,
-          ptr,
-        ),
-      );
-      _check(result, 'ghostty_selection_gesture_get');
-      return _memory.readU8(ptr);
-    } finally {
-      frame.release();
-    }
-  }
-
-  int _getU32(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-    SelectionGestureData data,
-  ) {
-    final frame = _scratch.acquire();
-    try {
-      final ptr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = Result.fromValue(
-        _exports.ghostty_selection_gesture_get(
-          gesture.value,
-          terminal.value,
-          data.value,
-          ptr,
-        ),
-      );
-      _check(result, 'ghostty_selection_gesture_get');
-      return _memory.readU32(ptr);
-    } finally {
-      frame.release();
-    }
-  }
 
   RawGridRef _readGridRef(int ptr) => (
     node: _memory.readPtr(ptr + _layout.gridRefNode),

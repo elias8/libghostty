@@ -893,13 +893,23 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     bool trim = false,
     Selection? selection,
   }) {
-    return bindings.selection.terminalSelectionFormat(
-      _requireHandle(),
+    final terminal = _requireHandle();
+    final selected =
+        _checkedSelection(selection) ??
+        bindings.selection.terminalGetSelection(terminal);
+    if (selected == null) return null;
+    final formatter = bindings.formatter.formatterTerminalNew(
+      terminal,
       format,
       unwrap: unwrap,
       trim: trim,
-      selection: _checkedSelection(selection),
     );
+    try {
+      bindings.formatter.formatterSetSelection(formatter, selected);
+      return bindings.formatter.formatterFormat(formatter);
+    } finally {
+      bindings.formatter.formatterFree(formatter);
+    }
   }
 
   /// Queries whether the given terminal [mode] is currently enabled.
@@ -1295,6 +1305,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       throw ArgumentError.value(ref, name, 'must belong to this terminal');
     }
   }
+
+  void _notifyContentChanged() => notifyListeners();
 
   void _notifyListenersFromSearch() => notifyListeners();
 }

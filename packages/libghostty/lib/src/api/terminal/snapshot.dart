@@ -1,15 +1,20 @@
 part of 'terminal.dart';
 
-/// Incrementally or completely restores a terminal snapshot.
+/// Restores a [Terminal] from bytes produced by [Terminal.encodeSnapshot].
 ///
-/// The decoder owns a copy of [bytes], so callers may reuse or modify their
-/// list after construction. Use [decode] for one-shot restoration, or [ready]
-/// followed by [next] to render the active screen before older history pages
-/// and Kitty image pixels finish loading. A decoder supports only one of
-/// those flows.
+/// The decoder copies the bytes, so you can reuse the original buffer.
+/// Each decoder supports one of two approaches.
 ///
-/// Dispose the decoder after restoration. A terminal returned by [ready] must
-/// remain alive until [next] reaches the end or the decoder is disposed.
+/// * Call [decode] to load the entire snapshot before displaying it.
+/// * Call [ready] to display the active screen first. Then call [next] until
+///   it returns null to load scrollback and Kitty images.
+///
+/// Dispose the decoder when you finish. You own the returned terminal and
+/// can keep using it after disposing the decoder. For incremental loading,
+/// keep the terminal alive until loading ends or you dispose the decoder.
+///
+/// After a decoding error, you can still read [primaryHistoryRows] and
+/// [alternateHistoryRows] if available. Use a new decoder to try again.
 final class SnapshotDecoder(
   Uint8List bytes, {
   int? maxContinuationBytes,
@@ -20,12 +25,20 @@ final class SnapshotDecoder(
 
   final LibGhosttyHandle _handle = bindings.snapshot.snapshotDecoderNew(
     bytes,
-    maxContinuationBytes: _checkedContinuationLimit(maxContinuationBytes),
+    maxContinuationBytes: maxContinuationBytes == null
+        ? null
+        : RangeError.checkValueInInterval(
+            maxContinuationBytes,
+            0,
+            0xffffffff,
+            'maxContinuationBytes',
+          ),
     retainContinuation: retainContinuation,
     compressHistory: compressHistory,
   );
   var _state = _SnapshotDecoderState.initial;
   Terminal? _terminal;
+  ({int? primary, int? alternate})? _failedHistoryRows;
 
   /// Creates a decoder over an owned copy of [bytes].
   ///
@@ -40,27 +53,21 @@ final class SnapshotDecoder(
   }
 
   /// Declared alternate-screen history rows, or null when unavailable.
-  int? get alternateHistoryRows => bindings.snapshot.snapshotDecoderHistoryRows(
-    _requireMetadataHandle(),
-    .alternate,
-  );
+  int? get alternateHistoryRows => _historyRows(.alternate);
+
+  /// Whether scrollback history is compressed while it is restored.
+  bool get compressHistory {
+    return bindings.snapshot.snapshotDecoderCompressHistory(_requireHandle());
+  }
 
   /// Declared primary-screen history rows, or null before they are available.
-  int? get primaryHistoryRows => bindings.snapshot.snapshotDecoderHistoryRows(
-    _requireMetadataHandle(),
-    .primary,
-  );
+  int? get primaryHistoryRows => _historyRows(.primary);
 
   /// Whether restored terminals retain continuation tracking.
   bool get retainContinuation {
     return bindings.snapshot.snapshotDecoderRetainContinuation(
       _requireHandle(),
     );
-  }
-
-  /// Whether scrollback history is compressed while it is restored.
-  bool get compressHistory {
-    return bindings.snapshot.snapshotDecoderCompressHistory(_requireHandle());
   }
 
   /// Number of source bytes consumed by the decoder.
@@ -81,11 +88,10 @@ final class SnapshotDecoder(
       final terminal = Terminal._fromHandle(
         bindings.snapshot.snapshotDecoderDecode(_handle),
       );
-      _terminal = terminal;
       _state = _SnapshotDecoderState.complete;
       return terminal;
     } catch (_) {
-      _state = _SnapshotDecoderState.failed;
+      _fail();
       rethrow;
     }
   }
@@ -95,42 +101,52 @@ final class SnapshotDecoder(
   /// Any terminal already returned by [decode] or [ready] remains usable.
   void dispose() {
     if (_state == _SnapshotDecoderState.disposed) return;
-    bindings.snapshot.snapshotDecoderFree(_handle);
-    _finalizer.detach(this);
+    if (_state != _SnapshotDecoderState.failed) _releaseHandle();
     _terminal = null;
+    _failedHistoryRows = null;
     _state = _SnapshotDecoderState.disposed;
   }
 
   /// Restores one history page or Kitty image frame.
   ///
-  /// Returns progress for the decoded record, or null after the final snapshot
-  /// marker is validated.
+  /// Each successful step notifies listeners on the terminal returned by
+  /// [ready] synchronously and returns the progress for that step. Returns
+  /// null when the decoder confirms the end of the snapshot.
+  ///
+  /// Wait for terminal callbacks to finish before calling [next].
+  ///
+  /// Throws [StateError] if you start incremental loading without calling
+  /// [ready] or dispose the terminal before loading finishes.
   SnapshotProgress? next() {
     final state = _state;
     if (state == _SnapshotDecoderState.complete) return null;
     if (state != _SnapshotDecoderState.ready) {
       throw StateError('ready() must be called before next()');
     }
-    if (_terminal!._disposed) {
+    final terminal = _terminal!;
+    if (terminal._disposed) {
       throw StateError('The terminal returned by ready() has been disposed');
     }
+    final SnapshotProgress? progress;
     try {
-      final progress = bindings.snapshot.snapshotDecoderNext(_handle);
-      if (progress == null) {
-        _state = _SnapshotDecoderState.complete;
-        return null;
-      }
-      return progress;
+      progress = bindings.snapshot.snapshotDecoderNext(_handle);
     } catch (_) {
-      _state = _SnapshotDecoderState.failed;
+      _fail();
       rethrow;
     }
+    if (progress == null) {
+      _terminal = null;
+      _state = _SnapshotDecoderState.complete;
+    } else {
+      terminal._notifyContentChanged();
+    }
+    return progress;
   }
 
-  /// Restores a renderable terminal before history and image pixels finish.
+  /// Restores the active screen so you can display it immediately.
   ///
-  /// Continue with [next] until it returns null. The returned terminal remains
-  /// caller-owned after the decoder is disposed.
+  /// Call [next] until it returns null. If a later step fails, you can keep
+  /// using the partially restored terminal.
   Terminal ready() {
     _requireInitial('ready');
     try {
@@ -141,9 +157,42 @@ final class SnapshotDecoder(
       _state = _SnapshotDecoderState.ready;
       return terminal;
     } catch (_) {
-      _state = _SnapshotDecoderState.failed;
+      _fail();
       rethrow;
     }
+  }
+
+  void _fail() {
+    _state = _SnapshotDecoderState.failed;
+    _terminal = null;
+    try {
+      final snapshot = bindings.snapshot;
+      _failedHistoryRows = (
+        primary: snapshot.snapshotDecoderHistoryRows(_handle, .primary),
+        alternate: snapshot.snapshotDecoderHistoryRows(_handle, .alternate),
+      );
+    } on Object {
+      // A metadata read must not replace the original decoding error.
+    } finally {
+      _releaseHandle();
+    }
+  }
+
+  int? _historyRows(TerminalScreen screen) {
+    if (_state == _SnapshotDecoderState.failed) {
+      return screen == .primary
+          ? _failedHistoryRows?.primary
+          : _failedHistoryRows?.alternate;
+    }
+    return bindings.snapshot.snapshotDecoderHistoryRows(
+      _requireHandle(),
+      screen,
+    );
+  }
+
+  void _releaseHandle() {
+    bindings.snapshot.snapshotDecoderFree(_handle);
+    _finalizer.detach(this);
   }
 
   LibGhosttyHandle _requireHandle() {
@@ -163,21 +212,6 @@ final class SnapshotDecoder(
     if (_state != _SnapshotDecoderState.initial) {
       throw StateError('$operation() requires a new SnapshotDecoder');
     }
-  }
-
-  LibGhosttyHandle _requireMetadataHandle() {
-    if (_state == _SnapshotDecoderState.disposed) {
-      throw StateError('SnapshotDecoder has been disposed');
-    }
-    return _handle;
-  }
-
-  static int? _checkedContinuationLimit(int? value) {
-    if (value == null) return null;
-    if (value < 0 || value > 0xffffffff) {
-      throw RangeError.range(value, 0, 0xffffffff, 'maxContinuationBytes');
-    }
-    return value;
   }
 }
 

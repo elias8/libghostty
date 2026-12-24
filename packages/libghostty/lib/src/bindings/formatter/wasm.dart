@@ -1,8 +1,8 @@
-import 'dart:convert';
-
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
+import '../output_size.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocation_owner.dart';
@@ -22,43 +22,51 @@ final class WasmFormatterBindings._(
     WasmExportScratchAllocator(_exports),
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
-  late int _formatBuffer;
-  late int _formatBufferCapacity;
-  late int _written;
+  final _outputSize = OutputSize();
+  final _formatBuffer = owner.allocate(OutputSize.scratchCapacity);
+  final _written = owner.allocate(4);
 
   factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
     exports,
     (owner) => WasmFormatterBindings._(exports, layout, owner),
   );
 
-  this {
-    _formatBufferCapacity = 4096;
-    _formatBuffer = owner.allocate(_formatBufferCapacity);
-    _written = owner.allocate(4);
-  }
-
   @override
   String formatterFormat(LibGhosttyHandle formatter) {
-    var result = _exports.ghostty_formatter_format_buf(
-      formatter.value,
-      _formatBuffer,
-      _formatBufferCapacity,
-      _written,
-    );
-    if (result == Result.outOfSpace.value) {
-      _growFormatBuffer(_memory.readU32(_written));
-      result = _exports.ghostty_formatter_format_buf(
-        formatter.value,
-        _formatBuffer,
-        _formatBufferCapacity,
-        _written,
-      );
+    final handle = formatter.value;
+    int? requiredCapacity;
+    while (true) {
+      final capacity = requiredCapacity ?? _outputSize.capacity;
+      final useTemporaryBuffer = capacity > OutputSize.scratchCapacity;
+      final buffer = useTemporaryBuffer
+          ? _allocateBytes(capacity)
+          : _formatBuffer;
+      try {
+        final result = _exports.ghostty_formatter_format_buf(
+          handle,
+          buffer,
+          capacity,
+          _written,
+        );
+        if (requiredCapacity == null && result == Result.outOfSpace.value) {
+          requiredCapacity = _memory.readU32(_written);
+          continue;
+        }
+        checkResultCode(result, operation: 'ghostty_formatter_format_buf');
+        final length = _memory.readU32(_written);
+        if (length > capacity) {
+          throw StateError(
+            'ghostty_formatter_format_buf returned an invalid length: $length',
+          );
+        }
+        _outputSize.recordLength(length);
+        return length == 0
+            ? ''
+            : decodeBorrowedUtf8(_memory.readBytes(buffer, length));
+      } finally {
+        if (useTemporaryBuffer) _exports.freeBytes(buffer, capacity);
+      }
     }
-    checkResultCode(result, operation: 'ghostty_formatter_format_buf');
-    final length = _memory.readU32(_written);
-    return length == 0
-        ? ''
-        : utf8.decode(_memory.readBytes(_formatBuffer, length));
   }
 
   @override
@@ -107,7 +115,6 @@ final class WasmFormatterBindings._(
     bool unwrap = false,
     bool trim = false,
     FormatterExtra extra = const FormatterExtra(),
-    RawSelection? selection,
   }) {
     final frame = _scratch.acquire();
     try {
@@ -140,27 +147,6 @@ final class WasmFormatterBindings._(
         set(.trim);
         _memory.writeU32(value, formatterExtrasMask(extra));
         set(.extras);
-        if (selection != null) {
-          final selected = frame.variableAddress(
-            2,
-            _layout.selectionSize,
-            alignment: wasm32PointerSize,
-          );
-          _writeGridRef(selected + _layout.selectionStart, selection.start);
-          _writeGridRef(selected + _layout.selectionEnd, selection.end);
-          _memory.writeU8(
-            selected + _layout.selectionRectangle,
-            selection.rectangle ? 1 : 0,
-          );
-          checkResultCode(
-            _exports.ghostty_formatter_set(
-              formatter,
-              FormatterOption.selection.value,
-              selected,
-            ),
-            operation: 'ghostty_formatter_set',
-          );
-        }
         return .fromAddress(formatter);
       } on Object {
         _exports.ghostty_formatter_free(formatter);
@@ -169,14 +155,6 @@ final class WasmFormatterBindings._(
     } finally {
       frame.release();
     }
-  }
-
-  void _growFormatBuffer(int required) {
-    if (required <= _formatBufferCapacity) return;
-    final replacement = _allocateBytes(required);
-    _exports.freeBytes(_formatBuffer, _formatBufferCapacity);
-    _formatBuffer = replacement;
-    _formatBufferCapacity = required;
   }
 
   int _allocateBytes(int length) {

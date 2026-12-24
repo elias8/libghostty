@@ -20,6 +20,30 @@ void terminalKittySet(void Function() operation) {
   }
 }
 
+/// Callbacks cannot throw through Ghostty. Rethrow the first error when
+/// control returns to Dart, preserving any pending error of an outer call.
+final class CallbackErrors() {
+  ({Object error, StackTrace stack})? _pending;
+
+  void capture(Object error, StackTrace stack) {
+    _pending ??= (error: error, stack: stack);
+  }
+
+  T run<T>(T Function() operation) {
+    final previous = _pending;
+    _pending = null;
+    try {
+      return operation();
+    } finally {
+      final failure = _pending;
+      _pending = previous;
+      if (failure != null) {
+        Error.throwWithStackTrace(failure.error, failure.stack);
+      }
+    }
+  }
+}
+
 abstract interface class TerminalBindings() {
   TerminalCompressionResult terminalCompress(
     LibGhosttyHandle terminal,

@@ -29,6 +29,39 @@ void main() {
   tearDownAll(fixture.close);
 
   group('WasmTerminalBindings', () {
+    test('reuses linear memory and table slots after callback failures', () {
+      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final memory = Memory(fixture.exports);
+      final table = fixture.exports['__indirect_function_table']! as web.Table;
+      final bytes = Uint8List(65536)..[0] = 7;
+      final failure = StateError('bell');
+      void cycle() {
+        final terminal = bindings.terminalNew(80, 24);
+        try {
+          bindings.terminalSetOnBell(terminal, () => throw failure);
+          expect(
+            () => bindings.terminalVtWrite(terminal, bytes),
+            throwsA(same(failure)),
+          );
+          bindings.terminalSetOnBell(terminal, () {});
+          bindings.terminalVtWrite(terminal, bytes);
+        } finally {
+          bindings.terminalFree(terminal);
+        }
+      }
+
+      for (var i = 0; i < 8; i++) {
+        cycle();
+      }
+      final length = table.length;
+      final size = memory.view.lengthInBytes;
+      for (var i = 0; i < 64; i++) {
+        cycle();
+      }
+      expect(table.length, length);
+      expect(memory.view.lengthInBytes, size);
+    });
+
     test('distinguishes unlimited scrollback from the upstream reset', () {
       final bindings = WasmTerminalBindings(fixture.exports, layout);
       final terminal = bindings.terminalNew(8, 4);
@@ -518,6 +551,42 @@ void main() {
     });
 
     group('terminalVtWrite', () {
+      test('short writes survive allocation failure, growth and nesting', () {
+        final harness = FaultExports()..failAt = 1;
+        harness.object['__indirect_function_table'] = web.Table(
+          web.TableDescriptor(element: 'anyfunc', initial: 0),
+        );
+        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final memory = Memory(harness.exports);
+        final inner = Uint8List.fromList([0xff, 0, 0x80]);
+        var nestedWrites = 0;
+        late Uint8List outer;
+        harness.object['ghostty_terminal_vt_write'] =
+            (JSNumber terminal, JSNumber pointer, JSNumber size) {
+              final address = pointer.toDartInt;
+              final length = size.toDartInt;
+              if (terminal.toDartInt == 8) {
+                expect(memory.readBytes(address, length), inner);
+                nestedWrites++;
+                return;
+              }
+              harness.memory.grow(0);
+              bindings.terminalVtWrite(const .fromAddress(8), inner);
+              expect(memory.readBytes(address, length), outer);
+            }.toJS;
+
+        void write() => bindings.terminalVtWrite(const .fromAddress(7), outer);
+        outer = Uint8List.fromList([0xff]);
+        expect(write, throwsA(isA<OutOfMemoryException>()));
+        write();
+        for (final length in [8, 9, 256, 257, 1]) {
+          final bytes = Uint8List(length + 1)..fillRange(1, length + 1, 0xa5);
+          outer = Uint8List.sublistView(bytes, 1);
+          write();
+        }
+        expect(nestedWrites, 6);
+      });
+
       for (final length in [70 * 1024, 1024 * 1024, 16 * 1024 * 1024]) {
         test('write storage retention at $length bytes', () {
           final harness = FaultExports();
@@ -627,7 +696,7 @@ void main() {
     });
 
     group('terminalSetOnEnquiry', () {
-      test('reply buffers reuse exact sizes and preserve storage on OOM', () {
+      test('reuses reply buffers after an allocation failure', () {
         final harness = FaultExports();
         final table = web.Table(
           web.TableDescriptor(element: 'anyfunc', initial: 0),

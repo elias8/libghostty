@@ -8,6 +8,9 @@ import 'package:ffi/ffi.dart';
 import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
+import '../borrowed_utf8.dart';
+import '../native_scratch.dart';
+import '../native_style.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'terminal.dart';
@@ -30,54 +33,42 @@ void _invokeOpaqueReply(
 
 final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     implements TerminalBindings {
+  final _scratch = ScratchBuffer(terminalScratch, _TerminalScratch.new);
+
   final _callbacks = <int, Map<TerminalOption, NativeCallable>>{};
   final _stringBuffers = <int, Map<TerminalOption, _StringBuffer>>{};
   List<_StringBuffer>? _retiredStringBuffers;
   var _replyWriteDepth = 0;
 
-  ({Object error, StackTrace stackTrace})? _callbackError;
-
-  final _outU8 = calloc<Uint8>();
-  final _outU16 = calloc<Uint16>();
-  final _outU32 = calloc<Uint32>();
-  final _outU64 = calloc<Uint64>();
-  final _outI32 = calloc<Int32>();
-  final _outBool = calloc<Bool>();
-  final _outModeConfig = calloc<native.TerminalModeConfig>();
-  final _outStyle = calloc<native.Style>();
-  final _outScrollbar = calloc<native.TerminalScrollbar>();
-  final _outSize = calloc<Size>();
-  final _outString = calloc<native.String>();
-  final _outColor = calloc<native.ColorRgb>();
-  final _multiKeys = calloc<UnsignedInt>(4);
-  final _multiValues = calloc<Pointer<Void>>(4);
-  final _multiOut = calloc<Uint64>(4);
+  final _errors = CallbackErrors();
 
   @override
   TerminalCompressionResult terminalCompress(
     LibGhosttyHandle terminal,
     TerminalCompressionMode mode,
   ) {
+    final out = _scratch.value.outU32;
     final result = native.ghostty_terminal_compress(
       .fromAddress(terminal.value),
       mode,
-      _outU32.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_compress');
-    return .fromValue(_outU32.value);
+    return .fromValue(out.value);
   }
 
   @override
   int terminalCompressionActivity(LibGhosttyHandle terminal) {
+    final out = _scratch.value.outU64;
     final result = native.ghostty_terminal_compression_activity(
       .fromAddress(terminal.value),
-      _outU64,
+      out,
     );
     checkRequiredCode(
       result.value,
       operation: 'ghostty_terminal_compression_activity',
     );
-    return _outU64.value;
+    return out.value;
   }
 
   @override
@@ -120,62 +111,46 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     LibGhosttyHandle terminal,
     ContinuationWriter writer,
   ) {
-    void write() {
-      final callable = NativeCallable<native.WriterFnFunction>.isolateLocal((
-        Pointer<Void> _,
-        Pointer<Uint8> data,
-        int length,
-      ) {
-        try {
-          return writer(Uint8List.fromList(data.asTypedList(length)));
-        } on Object catch (error, stackTrace) {
-          _captureCallbackError(error, stackTrace);
-          return false;
-        }
-      }, exceptionalReturn: false);
-      Object? resultError;
-      StackTrace? resultStackTrace;
+    final callable = NativeCallable<native.WriterFnFunction>.isolateLocal((
+      Pointer<Void> _,
+      Pointer<Uint8> data,
+      int length,
+    ) {
       try {
-        using((arena) {
-          final nativeWriter = native.Writer.$allocate(
-            arena,
-            write: callable.nativeFunction,
-            userdata: nullptr,
-          );
-          try {
-            checkResultCode(
-              native
-                  .ghostty_terminal_continuation_write(
-                    .fromAddress(terminal.value),
-                    nativeWriter.ref,
-                  )
-                  .value,
-              operation: 'ghostty_terminal_continuation_write',
-            );
-          } on Object catch (error, stackTrace) {
-            resultError = error;
-            resultStackTrace = stackTrace;
-          }
-        });
-      } finally {
-        callable.close();
+        return writer(Uint8List.fromList(data.asTypedList(length)));
+      } on Object catch (error, stackTrace) {
+        _errors.capture(error, stackTrace);
+        return false;
       }
-      _rethrowCallbackError();
-      if (resultError case final error?) {
-        Error.throwWithStackTrace(error, resultStackTrace!);
-      }
-    }
-
-    if (_callbackError != null) {
-      _withIsolatedCallbackError<void>(write);
-    } else {
-      write();
+    }, exceptionalReturn: false);
+    try {
+      using((arena) {
+        final nativeWriter = native.Writer.$allocate(
+          arena,
+          write: callable.nativeFunction,
+          userdata: nullptr,
+        );
+        final result = _errors.run(
+          () => native.ghostty_terminal_continuation_write(
+            .fromAddress(terminal.value),
+            nativeWriter.ref,
+          ),
+        );
+        checkResultCode(
+          result.value,
+          operation: 'ghostty_terminal_continuation_write',
+        );
+      });
+    } finally {
+      callable.close();
     }
   }
 
   @override
   void terminalFree(LibGhosttyHandle terminal) {
     native.ghostty_terminal_free(.fromAddress(terminal.value));
+    releaseTerminal();
+    if (_callbacks.isEmpty && _stringBuffers.isEmpty) return;
     final callbacks = _callbacks.remove(terminal.value);
     if (callbacks != null) {
       for (final callback in callbacks.values) {
@@ -192,18 +167,19 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   TerminalScreen terminalGetActiveScreen(LibGhosttyHandle terminal) {
+    final out = _scratch.value.outI32;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       .activeScreen,
-      _outI32.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
-    return .fromValue(_outI32.value);
+    return .fromValue(out.value);
   }
 
   @override
   int terminalGetClipboardWriteMaxBytes(LibGhosttyHandle terminal) =>
-      _getU64(terminal, .clipboardWriteMaxBytes)!;
+      _getSize(terminal, .clipboardWriteMaxBytes, requiredValue: true)!;
 
   @override
   RgbColor? terminalGetColorBackground(LibGhosttyHandle terminal) =>
@@ -238,8 +214,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _getPalette(terminal, .colorPaletteDefault);
 
   @override
-  int terminalGetCols(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cols, 'ghostty_terminal_get');
+  int terminalGetCols(LibGhosttyHandle terminal) => _getU16(terminal, .cols);
 
   @override
   int terminalGetContinuationMaxBytes(LibGhosttyHandle terminal) =>
@@ -247,61 +222,63 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   bool terminalGetCursorAtPrompt(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorAtPrompt, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorAtPrompt);
 
   @override
   bool terminalGetCursorPendingWrap(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorPendingWrap, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorPendingWrap);
 
   @override
   Style terminalGetCursorStyle(LibGhosttyHandle terminal) {
+    final out = _scratch.value.outStyle;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       .cursorSgrStyle,
-      _outStyle.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
-    return _readStyle(_outStyle.ref);
+    return readNativeStyle(out);
   }
 
   @override
   bool terminalGetCursorVisible(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorVisible, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorVisible);
 
   @override
   int terminalGetCursorX(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cursorX, 'ghostty_terminal_get');
+      _getU16(terminal, .cursorX);
 
   @override
   int terminalGetCursorY(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cursorY, 'ghostty_terminal_get');
+      _getU16(terminal, .cursorY);
 
   @override
   TerminalGeometry terminalGetGeometry(LibGhosttyHandle terminal) {
+    final scratch = _scratch.value;
     const keys = <TerminalData>[.cols, .rows, .widthPx, .heightPx];
     for (var i = 0; i < keys.length; i++) {
-      _multiKeys[i] = keys[i].value;
-      _multiValues[i] = (_multiOut + i).cast();
+      scratch.multiKeys[i] = keys[i].value;
+      scratch.multiValues[i] = (scratch.multiOut + i).cast();
     }
     final result = native.ghostty_terminal_get_multi(
       .fromAddress(terminal.value),
       keys.length,
-      _multiKeys,
-      _multiValues,
-      _outSize,
+      scratch.multiKeys,
+      scratch.multiValues,
+      scratch.outSize,
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get_multi');
     return TerminalGeometry(
-      cols: (_multiOut + 0).cast<Uint16>().value,
-      rows: (_multiOut + 1).cast<Uint16>().value,
-      widthPx: (_multiOut + 2).cast<Uint32>().value,
-      heightPx: (_multiOut + 3).cast<Uint32>().value,
+      cols: (scratch.multiOut + 0).cast<Uint16>().value,
+      rows: (scratch.multiOut + 1).cast<Uint16>().value,
+      widthPx: (scratch.multiOut + 2).cast<Uint32>().value,
+      heightPx: (scratch.multiOut + 3).cast<Uint32>().value,
     );
   }
 
   @override
   int terminalGetHeightPx(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .heightPx, 'ghostty_terminal_get');
+      _getU32(terminal, .heightPx);
 
   @override
   bool? terminalGetKittyImageMediumFile(LibGhosttyHandle terminal) =>
@@ -327,18 +304,19 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   int terminalGetKittyKeyboardFlags(LibGhosttyHandle terminal) {
+    final out = _scratch.value.outU8;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       .kittyKeyboardFlags,
-      _outU8.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
-    return _outU8.value;
+    return out.value;
   }
 
   @override
   bool terminalGetMouseTracking(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .mouseTracking, 'ghostty_terminal_get');
+      _getBool(terminal, .mouseTracking);
 
   @override
   bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal) =>
@@ -346,7 +324,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal) =>
-      .fromValue(_getU32(terminal, .mouseShape, 'ghostty_terminal_get'));
+      .fromValue(_getU32(terminal, .mouseShape));
 
   @override
   TerminalMemoryUsage terminalGetMemoryUsage(LibGhosttyHandle terminal) {
@@ -383,8 +361,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _getString(terminal, .pwd, requiredValue: true)!;
 
   @override
-  int terminalGetRows(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .rows, 'ghostty_terminal_get');
+  int terminalGetRows(LibGhosttyHandle terminal) => _getU16(terminal, .rows);
 
   @override
   int? terminalGetScrollbackMaxBytes(LibGhosttyHandle terminal) =>
@@ -400,16 +377,17 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   Scrollbar terminalGetScrollbar(LibGhosttyHandle terminal) {
+    final out = _scratch.value.outScrollbar;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       .scrollbar,
-      _outScrollbar.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
     return Scrollbar(
-      total: _outScrollbar.ref.total,
-      offset: _outScrollbar.ref.offset,
-      visible: _outScrollbar.ref.len,
+      total: out.ref.total,
+      offset: out.ref.offset,
+      visible: out.ref.len,
     );
   }
 
@@ -423,30 +401,31 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   bool terminalGetViewportActive(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .viewportActive, 'ghostty_terminal_get');
+      _getBool(terminal, .viewportActive);
 
   @override
   bool terminalGetVtGround(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .vtGround, 'ghostty_terminal_get');
+      _getBool(terminal, .vtGround);
 
   @override
   bool terminalGetVtProcessingError(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .vtProcessingError, 'ghostty_terminal_get');
+      _getBool(terminal, .vtProcessingError);
 
   @override
   int terminalGetWidthPx(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .widthPx, 'ghostty_terminal_get');
+      _getU32(terminal, .widthPx);
 
   @override
   bool terminalModeGet(LibGhosttyHandle terminal, int mode) {
-    _outModeConfig.ref.mode = mode;
+    final out = _scratch.value.outModeConfig;
+    out.ref.mode = mode;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       .mode,
-      _outModeConfig.cast(),
+      out.cast(),
     );
     checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
-    return _outModeConfig.ref.value;
+    return out.ref.value;
   }
 
   @override
@@ -465,90 +444,93 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   LibGhosttyHandle terminalNew(int cols, int rows) {
-    return using((arena) {
-      final out = arena<Pointer<native.TerminalImpl>>();
+    // The first terminal needs no persistent storage until its first query.
+    // Subsequent creations reuse an output slot while the scope is live.
+    final shared = terminalScratch.hasOwners;
+    final out = shared
+        ? _scratch.value.terminal
+        : malloc<Pointer<native.TerminalImpl>>();
+    try {
       final result = native.ghostty_terminal_new(nullptr, out, cols, rows);
       checkRequiredCode(result.value, operation: 'ghostty_terminal_new');
+      retainTerminal();
       return .fromAddress(out.value.address);
-    });
+    } finally {
+      if (!shared) malloc.free(out);
+    }
   }
 
   @override
   bool terminalPaste(LibGhosttyHandle terminal, PasteRequest request) {
-    final outerError = _callbackError;
-    _callbackError = null;
-    try {
-      return using((arena) {
-        final paste = arena<native.Paste>();
-        paste.ref
-          ..size = sizeOf<native.Paste>()
-          ..allow_unsafe = request.allowUnsafe;
-        final reader = paste.ref.reader;
-        int? token;
-        switch (request) {
-          case TextPaste(:final data):
-            final bytes = arena<Uint8>(data.isEmpty ? 1 : data.length);
-            bytes.asTypedList(data.length).setAll(0, data);
-            final mimeBytes = arena<Uint8>(10);
-            mimeBytes.asTypedList(10).setAll(0, 'text/plain'.codeUnits);
-            final mime = arena<native.String>();
-            mime.ref
-              ..ptr = mimeBytes
-              ..len = 10;
-            final content = arena<native.String>();
-            content.ref
+    return using((arena) {
+      final paste = arena<native.Paste>();
+      paste.ref
+        ..size = sizeOf<native.Paste>()
+        ..allow_unsafe = request.allowUnsafe;
+      final reader = paste.ref.reader;
+      int? token;
+      switch (request) {
+        case TextPaste(:final data):
+          final bytes = arena<Uint8>(data.isEmpty ? 1 : data.length);
+          bytes.asTypedList(data.length).setAll(0, data);
+          final mimeBytes = arena<Uint8>(10);
+          mimeBytes.asTypedList(10).setAll(0, 'text/plain'.codeUnits);
+          final mime = arena<native.String>();
+          mime.ref
+            ..ptr = mimeBytes
+            ..len = 10;
+          final content = arena<native.String>();
+          content.ref
+            ..ptr = bytes
+            ..len = data.length;
+          paste.ref
+            ..location = ClipboardLocation.standard
+            ..source = PasteSource.text
+            ..mimes = mime
+            ..mimes_len = 1;
+          reader
+            ..read = _pasteReader.cast()
+            ..userdata = content.cast();
+        case MimePaste(:final source, :final location, :final mimes):
+          final descriptors = arena<native.String>(
+            mimes.isEmpty ? 1 : mimes.length,
+          );
+          for (var i = 0; i < mimes.length; i++) {
+            final encoded = utf8.encode(mimes[i]);
+            final bytes = arena<Uint8>(encoded.isEmpty ? 1 : encoded.length);
+            bytes.asTypedList(encoded.length).setAll(0, encoded);
+            descriptors[i]
               ..ptr = bytes
-              ..len = data.length;
-            paste.ref
-              ..location = ClipboardLocation.standard
-              ..source = PasteSource.text
-              ..mimes = mime
-              ..mimes_len = 1;
-            reader
-              ..read = _pasteReader.cast()
-              ..userdata = content.cast();
-          case MimePaste(:final source, :final location, :final mimes):
-            final descriptors = arena<native.String>(
-              mimes.isEmpty ? 1 : mimes.length,
-            );
-            for (var i = 0; i < mimes.length; i++) {
-              final encoded = utf8.encode(mimes[i]);
-              final bytes = arena<Uint8>(encoded.isEmpty ? 1 : encoded.length);
-              bytes.asTypedList(encoded.length).setAll(0, encoded);
-              descriptors[i]
-                ..ptr = bytes
-                ..len = encoded.length;
-            }
-            token = _nextPasteToken++;
-            paste.ref
-              ..location = location
-              ..source = source
-              ..mimes = descriptors
-              ..mimes_len = mimes.length;
-            reader
-              ..read = _mimePasteReader.cast()
-              ..userdata = Pointer<Void>.fromAddress(token);
-        }
-        try {
-          if (request case MimePaste(:final read)) {
-            _pasteOperations[token!] = _PasteOperation(this, read);
+              ..len = encoded.length;
           }
-          final written = arena<Bool>();
-          final result = native.ghostty_terminal_paste(
+          token = _nextPasteToken++;
+          paste.ref
+            ..location = location
+            ..source = source
+            ..mimes = descriptors
+            ..mimes_len = mimes.length;
+          reader
+            ..read = _mimePasteReader.cast()
+            ..userdata = Pointer<Void>.fromAddress(token);
+      }
+      try {
+        if (request case MimePaste(:final read)) {
+          _pasteOperations[token!] = _PasteOperation(this, read);
+        }
+        final written = arena<Bool>();
+        final result = _errors.run(
+          () => native.ghostty_terminal_paste(
             .fromAddress(terminal.value),
             paste,
             written,
-          );
-          _rethrowCallbackError();
-          checkResultCode(result.value, operation: 'ghostty_terminal_paste');
-          return written.value;
-        } finally {
-          if (token != null) _pasteOperations.remove(token);
-        }
-      });
-    } finally {
-      _callbackError = outerError;
-    }
+          ),
+        );
+        checkResultCode(result.value, operation: 'ghostty_terminal_paste');
+        return written.value;
+      } finally {
+        if (token != null) _pasteOperations.remove(token);
+      }
+    });
   }
 
   static final _pasteReader = Pointer.fromFunction<native.MimeReaderFnFunction>(
@@ -586,7 +568,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       final accepted = operation.read(_readString(mime), sink);
       return accepted && !sink._failed;
     } on Object catch (error, stackTrace) {
-      operation.bindings._captureCallbackError(error, stackTrace);
+      operation.bindings._errors.capture(error, stackTrace);
       return false;
     } finally {
       sink?._close();
@@ -595,13 +577,9 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
 
   @override
   void terminalReset(LibGhosttyHandle terminal) {
-    void reset() => native.ghostty_terminal_reset(.fromAddress(terminal.value));
-    if (_callbackError != null) {
-      _withIsolatedCallbackError<void>(reset);
-      return;
-    }
-    reset();
-    _rethrowCallbackError();
+    _errors.run(
+      () => native.ghostty_terminal_reset(.fromAddress(terminal.value)),
+    );
   }
 
   @override
@@ -612,27 +590,16 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     int cellWidthPx,
     int cellHeightPx,
   ) {
-    void resize() {
-      final result = native.ghostty_terminal_resize(
+    final result = _errors.run(
+      () => native.ghostty_terminal_resize(
         .fromAddress(terminal.value),
         cols,
         rows,
         cellWidthPx,
         cellHeightPx,
-      );
-      checkResultCode(result.value, operation: 'ghostty_terminal_resize');
-    }
-
-    if (_callbacks[terminal.value]?.isEmpty ?? true) {
-      resize();
-      return;
-    }
-    if (_callbackError != null) {
-      _withIsolatedCallbackError<void>(resize);
-      return;
-    }
-    resize();
-    _rethrowCallbackError();
+      ),
+    );
+    checkResultCode(result.value, operation: 'ghostty_terminal_resize');
   }
 
   @override
@@ -785,7 +752,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             try {
               callback();
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .bell, callable);
@@ -818,7 +785,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
               );
               _replyClipboardRead(pointer, callback(request));
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
               _replyClipboardRead(
                 pointer,
                 const ClipboardReadReply(result: .ioError),
@@ -845,7 +812,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
               final contents = [
                 for (var i = 0; i < write.contents_len; i++)
                   ClipboardContent(
-                    mime: utf8.decode(
+                    mime: decodeBorrowedUtf8(
                       write.contents[i].mime.ptr.asTypedList(
                         write.contents[i].mime.len,
                       ),
@@ -880,7 +847,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 );
               });
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
               using((arena) {
                 final reply = native.ClipboardWriteReply.$allocate(
                   arena,
@@ -917,7 +884,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
               output.value = scheme.value;
               return true;
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
               return false;
             }
           }, exceptionalReturn: false);
@@ -947,7 +914,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 ),
               );
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .desktopNotification, callable);
@@ -984,7 +951,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
               output.ref.tertiary.unit_id = attributes.tertiary.unitId;
               return true;
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
               return false;
             }
           }, exceptionalReturn: false);
@@ -1013,7 +980,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             _replaceStringData(buffer, bytes);
             return buffer.string.ref;
           } on Object catch (error, stackTrace) {
-            _captureCallbackError(error, stackTrace);
+            _errors.capture(error, stackTrace);
             buffer.string.ref
               ..ptr = nullptr
               ..len = 0;
@@ -1044,7 +1011,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 ),
               );
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .progressReport, callable);
@@ -1076,7 +1043,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 ),
               );
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .programStatus, callable);
@@ -1106,7 +1073,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 ),
               );
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .semanticPrompt, callable);
@@ -1127,7 +1094,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             try {
               callback(held);
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .renderHold, callable);
@@ -1165,7 +1132,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                 ..cell_height = size.cellHeight;
               return true;
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
               return false;
             }
           }, exceptionalReturn: false);
@@ -1214,7 +1181,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
                   ),
                 );
               } on Object catch (error, stackTrace) {
-                _captureCallbackError(error, stackTrace);
+                _errors.capture(error, stackTrace);
               }
             },
           );
@@ -1237,7 +1204,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             try {
               callback(Uint8List.fromList(data.asTypedList(length)));
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, .writePty, callable);
@@ -1264,7 +1231,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             _replaceStringData(buffer, utf8.encode(callback()));
             return buffer.string.ref;
           } on Object catch (error, stackTrace) {
-            _captureCallbackError(error, stackTrace);
+            _errors.capture(error, stackTrace);
             buffer.string.ref
               ..ptr = nullptr
               ..len = 0;
@@ -1305,9 +1272,10 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setOption(terminal, .xtChecksumExtension, nullptr.cast());
       return;
     }
+    final out = _scratch.value.outU8;
     RangeError.checkValueInInterval(value, 0, 31, 'value');
-    _outU8.value = value;
-    _setOption(terminal, .xtChecksumExtension, _outU8.cast());
+    out.value = value;
+    _setOption(terminal, .xtChecksumExtension, out.cast());
   }
 
   @override
@@ -1334,34 +1302,45 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
   void terminalVtWrite(LibGhosttyHandle terminal, Uint8List data) {
     if (data.isEmpty) return;
 
-    void write() {
-      final bytes = calloc<Uint8>(data.length);
-      try {
-        bytes.asTypedList(data.length).setAll(0, data);
-        native.ghostty_terminal_vt_write(
-          .fromAddress(terminal.value),
-          bytes,
-          data.length,
-        );
-      } finally {
-        calloc.free(bytes);
-      }
-    }
-
-    if (_callbacks[terminal.value]?.isEmpty ?? true) {
-      write();
+    if (_callbacks.isEmpty || !_callbacks.containsKey(terminal.value)) {
+      _write(terminal, data);
       return;
     }
     _replyWriteDepth++;
     try {
-      if (_callbackError != null) {
-        _withIsolatedCallbackError<void>(write);
-        return;
-      }
-      write();
-      _rethrowCallbackError();
+      _errors.run(() => _write(terminal, data));
     } finally {
       _finishReplyWrite();
+    }
+  }
+
+  void _write(LibGhosttyHandle terminal, Uint8List data) {
+    final pointer = Pointer<native.TerminalImpl>.fromAddress(terminal.value);
+    final length = data.length;
+    // A nested write must not overwrite the outer call's unread bytes.
+    if (length <= _TerminalScratch.inputCapacity) {
+      final scratch = _scratch.value;
+      if (!scratch.writing) {
+        scratch.writing = true;
+        try {
+          if (length == 1) {
+            scratch.input.value = data[0];
+          } else {
+            scratch.inputView.setAll(0, data);
+          }
+          native.ghostty_terminal_vt_write(pointer, scratch.input, length);
+        } finally {
+          scratch.writing = false;
+        }
+        return;
+      }
+    }
+    final bytes = malloc<Uint8>(length);
+    try {
+      bytes.asTypedList(length).setAll(0, data);
+      native.ghostty_terminal_vt_write(pointer, bytes, length);
+    } finally {
+      malloc.free(bytes);
     }
   }
 
@@ -1396,12 +1375,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     }
     _replyWriteDepth++;
     try {
-      if (_callbackError != null) {
-        return _withIsolatedCallbackError<int?>(write);
-      }
-      final result = write();
-      _rethrowCallbackError();
-      return result;
+      return _errors.run(write);
     } finally {
       _finishReplyWrite();
     }
@@ -1422,10 +1396,6 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     _callbackAllocator.free(buffer.string);
   }
 
-  void _captureCallbackError(Object error, StackTrace stackTrace) {
-    _callbackError ??= (error: error, stackTrace: stackTrace);
-  }
-
   void _freeStringBuffer(int handle, TerminalOption option) {
     final buffers = _stringBuffers[handle];
     final buffer = buffers?.remove(option);
@@ -1440,44 +1410,43 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     if (buffers?.isEmpty ?? false) _stringBuffers.remove(handle);
   }
 
-  bool _getBool(
-    LibGhosttyHandle terminal,
-    TerminalData data,
-    String operation,
-  ) {
+  bool _getBool(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outBool;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outBool.cast(),
+      out.cast(),
     );
-    checkRequiredCode(result.value, operation: operation);
-    return _outBool.value;
+    checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
+    return out.value;
   }
 
   bool? _getBoolOptional(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outBool;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outBool.cast(),
+      out.cast(),
     );
     if (result == .unsupported && data == .mouseShiftCapture) {
       return null;
     }
     return checkOptionalCode(result.value, operation: 'ghostty_terminal_get')
-        ? _outBool.value
+        ? out.value
         : null;
   }
 
   RgbColor? _getColor(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outColor;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outColor.cast(),
+      out.cast(),
     );
     if (!checkOptionalCode(result.value, operation: 'ghostty_terminal_get')) {
       return null;
     }
-    return RgbColor(_outColor.ref.r, _outColor.ref.g, _outColor.ref.b);
+    return RgbColor(out.ref.r, out.ref.g, out.ref.b);
   }
 
   List<RgbColor> _getPalette(LibGhosttyHandle terminal, TerminalData data) {
@@ -1501,15 +1470,16 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     TerminalData data, {
     bool requiredValue = false,
   }) {
+    final out = _scratch.value.outSize;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outSize.cast(),
+      out.cast(),
     );
     final present = requiredValue
         ? checkRequiredCode(result.value, operation: 'ghostty_terminal_get')
         : checkOptionalCode(result.value, operation: 'ghostty_terminal_get');
-    return present ? _outSize.value : null;
+    return present ? out.value : null;
   }
 
   String? _getString(
@@ -1517,46 +1487,50 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     TerminalData data, {
     bool requiredValue = false,
   }) {
+    final out = _scratch.value.outString;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outString.cast(),
+      out.cast(),
     );
     final present = requiredValue
         ? checkRequiredCode(result.value, operation: 'ghostty_terminal_get')
         : checkOptionalCode(result.value, operation: 'ghostty_terminal_get');
     if (!present) return null;
-    return _readString(_outString.ref);
+    return _readString(out.ref);
   }
 
-  int _getU16(LibGhosttyHandle terminal, TerminalData data, String operation) {
+  int _getU16(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outU16;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outU16.cast(),
+      out.cast(),
     );
-    checkRequiredCode(result.value, operation: operation);
-    return _outU16.value;
+    checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
+    return out.value;
   }
 
-  int _getU32(LibGhosttyHandle terminal, TerminalData data, String operation) {
+  int _getU32(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outU32;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outU32.cast(),
+      out.cast(),
     );
-    checkRequiredCode(result.value, operation: operation);
-    return _outU32.value;
+    checkRequiredCode(result.value, operation: 'ghostty_terminal_get');
+    return out.value;
   }
 
   int? _getU64(LibGhosttyHandle terminal, TerminalData data) {
+    final out = _scratch.value.outU64;
     final result = native.ghostty_terminal_get(
       .fromAddress(terminal.value),
       data,
-      _outU64.cast(),
+      out.cast(),
     );
     return checkOptionalCode(result.value, operation: 'ghostty_terminal_get')
-        ? _outU64.value
+        ? out.value
         : null;
   }
 
@@ -1679,41 +1653,14 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     });
   }
 
-  void _rethrowCallbackError() {
-    final failure = _callbackError;
-    if (failure == null) return;
-    _callbackError = null;
-    Error.throwWithStackTrace(failure.error, failure.stackTrace);
-  }
-
-  T _withIsolatedCallbackError<T>(T Function() operation) {
-    final previousFailure = _callbackError!;
-    _callbackError = null;
-    late final T result;
-    ({Object error, StackTrace stackTrace})? operationFailure;
-    late final ({Object error, StackTrace stackTrace})? callbackFailure;
-    try {
-      result = operation();
-    } on Object catch (error, stackTrace) {
-      operationFailure = (error: error, stackTrace: stackTrace);
-    } finally {
-      callbackFailure = _callbackError;
-      _callbackError = previousFailure;
-    }
-    final failure = callbackFailure ?? operationFailure;
-    if (failure != null) {
-      Error.throwWithStackTrace(failure.error, failure.stackTrace);
-    }
-    return result;
-  }
-
   void _setBool(LibGhosttyHandle terminal, TerminalOption option, bool? value) {
     if (value == null) {
       _setOption(terminal, option, nullptr.cast());
       return;
     }
-    _outBool.value = value;
-    _setOption(terminal, option, _outBool.cast());
+    final out = _scratch.value.outBool;
+    out.value = value;
+    _setOption(terminal, option, out.cast());
   }
 
   void _setColor(
@@ -1725,11 +1672,12 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setOption(terminal, option, nullptr.cast());
       return;
     }
-    _outColor.ref
+    final out = _scratch.value.outColor;
+    out.ref
       ..r = color.r
       ..g = color.g
       ..b = color.b;
-    _setOption(terminal, option, _outColor.cast());
+    _setOption(terminal, option, out.cast());
   }
 
   void _setI32(LibGhosttyHandle terminal, TerminalOption option, int? value) {
@@ -1737,8 +1685,9 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setOption(terminal, option, nullptr.cast());
       return;
     }
-    _outI32.value = value;
-    _setOption(terminal, option, _outI32.cast());
+    final out = _scratch.value.outI32;
+    out.value = value;
+    _setOption(terminal, option, out.cast());
   }
 
   void _setMode(
@@ -1747,10 +1696,11 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     int mode,
     bool value,
   ) {
-    _outModeConfig.ref
+    final out = _scratch.value.outModeConfig;
+    out.ref
       ..mode = mode
       ..value = value;
-    _setOption(terminal, option, _outModeConfig.cast());
+    _setOption(terminal, option, out.cast());
   }
 
   void _setOption(
@@ -1771,8 +1721,9 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setOption(terminal, option, nullptr.cast());
       return;
     }
-    _outSize.value = value;
-    _setOption(terminal, option, _outSize.cast());
+    final out = _scratch.value.outSize;
+    out.value = value;
+    _setOption(terminal, option, out.cast());
   }
 
   void _setString(
@@ -1802,8 +1753,9 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setOption(terminal, option, nullptr.cast());
       return;
     }
-    _outU64.value = value;
-    _setOption(terminal, option, _outU64.cast());
+    final out = _scratch.value.outU64;
+    out.value = value;
+    _setOption(terminal, option, out.cast());
   }
 
   void _setVoidCallback(
@@ -1819,7 +1771,7 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
             try {
               callback();
             } on Object catch (error, stackTrace) {
-              _captureCallbackError(error, stackTrace);
+              _errors.capture(error, stackTrace);
             }
           });
     _replaceCallback(terminal, option, callable);
@@ -1838,38 +1790,9 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
     return Uint8List.fromList(value.ptr.cast<Uint8>().asTypedList(value.len));
   }
 
-  static RawColor _readColor(native.StyleColor color) => (
-    tag: .fromValue(color.tag),
-    palette: color.value.palette,
-    r: color.value.rgb.r,
-    g: color.value.rgb.g,
-    b: color.value.rgb.b,
-  );
-
   static String _readString(native.String value) {
     if (value.ptr == nullptr || value.len == 0) return '';
-    return utf8.decode(value.ptr.cast<Uint8>().asTypedList(value.len));
-  }
-
-  static Style _readStyle(native.Style style) {
-    final underlineColor = _readColor(style.underline_color);
-    return Style(
-      foreground: cellColorFromRaw(_readColor(style.fg_color)),
-      background: cellColorFromRaw(_readColor(style.bg_color)),
-      underlineColor: switch (underlineColor.tag) {
-        .rgb || .palette => cellColorFromRaw(underlineColor),
-        .none => null,
-      },
-      bold: style.flags & (1 << 0) != 0,
-      italic: style.flags & (1 << 1) != 0,
-      faint: style.flags & (1 << 2) != 0,
-      blink: style.flags & (1 << 3) != 0,
-      inverse: style.flags & (1 << 4) != 0,
-      invisible: style.flags & (1 << 5) != 0,
-      strikethrough: style.flags & (1 << 6) != 0,
-      overline: style.flags & (1 << 7) != 0,
-      underline: .fromValue((style.flags >> 8) & 0x7),
-    );
+    return decodeBorrowedUtf8(value.ptr.cast<Uint8>().asTypedList(value.len));
   }
 }
 
@@ -1920,4 +1843,29 @@ final class _NativePasteSink(final native.Writer _writer) implements PasteSink {
     calloc.free(_buffer);
     _buffer = nullptr;
   }
+}
+
+final class _TerminalScratch(final Allocator _alloc) {
+  static const inputCapacity = 4096;
+  late final input = _alloc<Uint8>(inputCapacity);
+  late final inputView = input.asTypedList(inputCapacity);
+  var writing = false;
+
+  late final terminal = _alloc<Pointer<native.TerminalImpl>>();
+  late final outU8 = _alloc<Uint8>();
+  late final outU16 = _alloc<Uint16>();
+  late final outU32 = _alloc<Uint32>();
+  late final outU64 = _alloc<Uint64>();
+  late final outI32 = _alloc<Int32>();
+  late final outBool = _alloc<Bool>();
+  late final outModeConfig = _alloc<native.TerminalModeConfig>();
+  late final outStyle = _alloc<native.Style>();
+  late final outScrollbar = _alloc<native.TerminalScrollbar>();
+  late final outSize = _alloc<Size>();
+  late final outString = _alloc<native.String>();
+  late final outColor = _alloc<native.ColorRgb>();
+
+  late final multiKeys = _alloc<UnsignedInt>(4);
+  late final multiValues = _alloc<Pointer<Void>>(4);
+  late final multiOut = _alloc<Uint64>(4);
 }

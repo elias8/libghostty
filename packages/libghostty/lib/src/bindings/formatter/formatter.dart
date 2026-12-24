@@ -2,28 +2,6 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
-abstract interface class FormatterBindings() {
-  String formatterFormat(LibGhosttyHandle formatter);
-
-  void formatterFree(LibGhosttyHandle formatter);
-
-  /// The selection must be refreshed or cleared after any terminal mutation.
-  void formatterSetSelection(
-    LibGhosttyHandle formatter,
-    RawSelection? selection,
-  );
-
-  /// A supplied selection is valid only until the next terminal mutation.
-  LibGhosttyHandle formatterTerminalNew(
-    LibGhosttyHandle terminal,
-    FormatterFormat format, {
-    bool unwrap = false,
-    bool trim = false,
-    FormatterExtra extra = const FormatterExtra(),
-    RawSelection? selection,
-  });
-}
-
 int formatterExtrasMask(FormatterExtra extra) {
   final flags = [
     extra.palette,
@@ -44,4 +22,24 @@ int formatterExtrasMask(FormatterExtra extra) {
     if (flags[i]) mask |= 1 << i;
   }
   return mask;
+}
+
+abstract interface class FormatterBindings() {
+  String formatterFormat(LibGhosttyHandle formatter);
+
+  void formatterFree(LibGhosttyHandle formatter);
+
+  /// The selection must be refreshed or cleared after any terminal mutation.
+  void formatterSetSelection(
+    LibGhosttyHandle formatter,
+    RawSelection? selection,
+  );
+
+  LibGhosttyHandle formatterTerminalNew(
+    LibGhosttyHandle terminal,
+    FormatterFormat format, {
+    bool unwrap = false,
+    bool trim = false,
+    FormatterExtra extra = const FormatterExtra(),
+  });
 }

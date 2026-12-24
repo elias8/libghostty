@@ -2,21 +2,16 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-import '../../generated/libghostty.g.dart' hide String;
+import '../../generated/libghostty.g.dart' hide Allocator, String;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
-import '../formatter/ffi.dart';
+import '../native_scratch.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import 'selection.dart';
 
 final class FfiSelectionBindings() implements SelectionBindings {
-  final _outSize = calloc<Size>();
-  final _multiKeys = calloc<UnsignedInt>(5);
-  final _multiValues = calloc<Pointer<Void>>(5);
-  final _multiOut = calloc<Uint64>(5);
-  final _multiGridRef = calloc<GridRef>();
-  late final _formatter = FfiFormatterBindings();
+  static final _scratch = ScratchBuffer(terminalScratch, _SelectionScratch.new);
 
   @override
   RawSelection? selectionGestureEvent(
@@ -301,101 +296,11 @@ final class FfiSelectionBindings() implements SelectionBindings {
   }
 
   @override
-  RawGridRef? selectionGestureGetAnchor(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    return using((arena) {
-      final out = arena<GridRef>();
-      final result = ghostty_selection_gesture_get(
-        .fromAddress(gesture.value),
-        .fromAddress(terminal.value),
-        .anchor,
-        out.cast(),
-      );
-      if (result == .noValue) return null;
-      checkResultCode(result.value, operation: 'ghostty_selection_gesture_get');
-      return _readGridRef(out.ref);
-    });
-  }
-
-  @override
-  SelectionGestureAutoscroll selectionGestureGetAutoscroll(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    return using((arena) {
-      final out = arena<UnsignedInt>();
-      final result = ghostty_selection_gesture_get(
-        .fromAddress(gesture.value),
-        .fromAddress(terminal.value),
-        .autoscroll,
-        out.cast(),
-      );
-      checkResultCode(result.value, operation: 'ghostty_selection_gesture_get');
-      return .fromValue(out.value);
-    });
-  }
-
-  @override
-  SelectionGestureBehavior selectionGestureGetBehavior(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    return using((arena) {
-      final out = arena<UnsignedInt>();
-      final result = ghostty_selection_gesture_get(
-        .fromAddress(gesture.value),
-        .fromAddress(terminal.value),
-        .behavior,
-        out.cast(),
-      );
-      checkResultCode(result.value, operation: 'ghostty_selection_gesture_get');
-      return .fromValue(out.value);
-    });
-  }
-
-  @override
-  int selectionGestureGetClickCount(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    return using((arena) {
-      final out = arena<Uint8>();
-      final result = ghostty_selection_gesture_get(
-        .fromAddress(gesture.value),
-        .fromAddress(terminal.value),
-        .clickCount,
-        out.cast(),
-      );
-      checkResultCode(result.value, operation: 'ghostty_selection_gesture_get');
-      return out.value;
-    });
-  }
-
-  @override
-  bool selectionGestureGetDragged(
-    LibGhosttyHandle gesture,
-    LibGhosttyHandle terminal,
-  ) {
-    return using((arena) {
-      final out = arena<Bool>();
-      final result = ghostty_selection_gesture_get(
-        .fromAddress(gesture.value),
-        .fromAddress(terminal.value),
-        .dragged,
-        out.cast(),
-      );
-      checkResultCode(result.value, operation: 'ghostty_selection_gesture_get');
-      return out.value;
-    });
-  }
-
-  @override
   RawSelectionGestureState selectionGestureGetState(
     LibGhosttyHandle gesture,
     LibGhosttyHandle terminal,
   ) {
+    final scratch = _scratch.value;
     const keys = <SelectionGestureData>[
       .clickCount,
       .dragged,
@@ -404,19 +309,19 @@ final class FfiSelectionBindings() implements SelectionBindings {
       .anchor,
     ];
     for (var i = 0; i < keys.length; i++) {
-      _multiKeys[i] = keys[i].value;
-      _multiValues[i] = (_multiOut + i).cast();
+      scratch.multiKeys[i] = keys[i].value;
+      scratch.multiValues[i] = (scratch.multiOut + i).cast();
     }
-    _multiValues[4] = _multiGridRef.cast();
+    scratch.multiValues[4] = scratch.multiGridRef.cast();
     final result = ghostty_selection_gesture_get_multi(
       .fromAddress(gesture.value),
       .fromAddress(terminal.value),
       keys.length,
-      _multiKeys,
-      _multiValues,
-      _outSize,
+      scratch.multiKeys,
+      scratch.multiValues,
+      scratch.outSize,
     );
-    final anchorAbsent = result == .noValue && _outSize.value == 4;
+    final anchorAbsent = result == .noValue && scratch.outSize.value == 4;
     if (result != .success && !anchorAbsent) {
       checkResultCode(
         result.value,
@@ -424,11 +329,11 @@ final class FfiSelectionBindings() implements SelectionBindings {
       );
     }
     return (
-      clickCount: (_multiOut + 0).cast<Uint8>().value,
-      dragged: (_multiOut + 1).cast<Bool>().value,
-      autoscroll: .fromValue((_multiOut + 2).cast<Int32>().value),
-      behavior: .fromValue((_multiOut + 3).cast<Int32>().value),
-      anchor: anchorAbsent ? null : _readGridRef(_multiGridRef.ref),
+      clickCount: (scratch.multiOut + 0).cast<Uint8>().value,
+      dragged: (scratch.multiOut + 1).cast<Bool>().value,
+      autoscroll: .fromValue((scratch.multiOut + 2).cast<Int32>().value),
+      behavior: .fromValue((scratch.multiOut + 3).cast<Int32>().value),
+      anchor: anchorAbsent ? null : _readGridRef(scratch.multiGridRef.ref),
     );
   }
 
@@ -555,30 +460,6 @@ final class FfiSelectionBindings() implements SelectionBindings {
       );
       return out.value;
     });
-  }
-
-  @override
-  String? terminalSelectionFormat(
-    LibGhosttyHandle terminal,
-    FormatterFormat format, {
-    bool unwrap = false,
-    bool trim = false,
-    RawSelection? selection,
-  }) {
-    final selected = selection ?? terminalGetSelection(terminal);
-    if (selected == null) return null;
-    final formatter = _formatter.formatterTerminalNew(
-      terminal,
-      format,
-      unwrap: unwrap,
-      trim: trim,
-      selection: selected,
-    );
-    try {
-      return _formatter.formatterFormat(formatter);
-    } finally {
-      _formatter.formatterFree(formatter);
-    }
   }
 
   @override
@@ -799,4 +680,12 @@ final class FfiSelectionBindings() implements SelectionBindings {
     _writeGridRef(target.start, value.start);
     _writeGridRef(target.end, value.end);
   }
+}
+
+final class _SelectionScratch(Allocator alloc) {
+  final Pointer<Size> outSize = alloc<Size>();
+  final Pointer<UnsignedInt> multiKeys = alloc<UnsignedInt>(5);
+  final Pointer<Pointer<Void>> multiValues = alloc<Pointer<Void>>(5);
+  final Pointer<Uint64> multiOut = alloc<Uint64>(5);
+  final Pointer<GridRef> multiGridRef = alloc<GridRef>();
 }
