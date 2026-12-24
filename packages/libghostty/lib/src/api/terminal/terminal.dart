@@ -109,7 +109,10 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   var _activeCalls = 0;
   var _writing = false;
   var _writingContinuation = false;
+  var _generation = 0;
   var _appearanceNotificationPending = false;
+
+  var _contentRevision = 0;
 
   this {
     _finalizer.attach(this, _handle, detach: this);
@@ -400,6 +403,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   set kittyImageStorageLimit(int? value) {
     _checkLimit(value);
+    _generation++;
     final previous = kittyImageStorageLimit;
     final generation = previous != null && (value == null || value < previous)
         ? KittyGraphics.of(this)?.generation
@@ -823,6 +827,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// disable scrollback by bytes.
   set scrollbackMaxBytes(int? value) {
     _checkLimit(value, scrollback: true);
+    _generation++;
     bindings.terminal.terminalSetScrollbackMaxBytes(_requireHandle(), value);
     _notifyContentChanged();
   }
@@ -841,6 +846,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// disable scrollback by lines.
   set scrollbackMaxLines(int? value) {
     _checkLimit(value, scrollback: true);
+    _generation++;
     bindings.terminal.terminalSetScrollbackMaxLines(_requireHandle(), value);
     _notifyContentChanged();
   }
@@ -944,7 +950,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     );
   }
 
-  _TerminalCallbacks get _callbacks => _callbackOwner ??= _TerminalCallbacks();
+  _TerminalCallbacks get _callbacks =>
+      _callbackOwner ??= _TerminalCallbacks(this);
 
   LibGhosttyHandle? get _handleOrNull => _disposed ? null : _handle;
 
@@ -974,6 +981,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   TerminalCompressionResult compress({
     TerminalCompressionMode mode = .incremental,
   }) {
+    _generation++;
     return bindings.terminal.terminalCompress(_requireHandle(), mode);
   }
 
@@ -1054,6 +1062,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   void modeSet(TerminalMode mode, {required bool value}) {
     final releaseHold =
         !value && mode == const TerminalMode.syncOutput() && modeGet(mode);
+    _generation++;
     bindings.terminal.terminalModeSet(
       _requireHandle(),
       mode.value,
@@ -1072,6 +1081,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// and throw [InvalidValueException].
   void modeSetDefault(TerminalMode mode, {required bool value}) {
     final changed = modeGet(mode) != value;
+    _generation++;
     bindings.terminal.terminalModeSetDefault(
       _requireHandle(),
       mode.value,
@@ -1423,6 +1433,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       throw StateError('Cannot write recursively to the same terminal');
     }
     _writing = true;
+    _generation++;
     int? consumed;
     try {
       if (untilGround) {
@@ -1435,13 +1446,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       _contentChangeFailed(error, stackTrace);
     }
     _writing = false;
-    _notifyContentChanged();
+    _finishContentChange();
     return consumed;
   }
 
   void _changeContent(void Function(LibGhosttyHandle) operation) {
     final handle = _requireHandle();
     _activeCalls++;
+    _generation++;
     try {
       operation(handle);
     } on Object catch (error, stackTrace) {
@@ -1449,12 +1461,19 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       _contentChangeFailed(error, stackTrace);
     }
     _activeCalls--;
+    _finishContentChange();
+  }
+
+  // References obtained in a callback may already be stale. Invalidate them
+  // before notifying listeners, which may themselves write.
+  void _finishContentChange() {
+    _generation++;
     _notifyContentChanged();
   }
 
   Never _contentChangeFailed(Object error, StackTrace stackTrace) {
     try {
-      _notifyContentChanged();
+      _finishContentChange();
     } finally {
       Error.throwWithStackTrace(error, stackTrace);
     }
@@ -1479,11 +1498,19 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     return selection._raw;
   }
 
+  void _checkGeneration(int generation) {
+    _requireHandle();
+    if (generation != _generation) {
+      throw StateError('Terminal data has been invalidated by a mutation');
+    }
+  }
+
   void _notifyContentChanged() {
+    _contentRevision++;
     if (hasListeners) notifyListeners();
   }
 
-  void _notifyListenersFromSearch() => notifyListeners();
+  void _notifySearchSelectionChanged() => notifyListeners();
 
   LibGhosttyHandle _requireHandle() {
     if (_disposed) throw StateError('Terminal has been disposed');

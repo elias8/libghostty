@@ -1,11 +1,10 @@
 part of 'terminal.dart';
 
-/// Mutable state machine for terminal text selection gestures.
+/// Builds a text selection from pointer events.
 ///
-/// The gesture converts reusable [SelectionGestureEvent] values into selection
-/// snapshots. Returned selections are not installed automatically. The
-/// creating terminal must outlive this gesture for [state], [apply], and
-/// [reset].
+/// Call [apply] for each [SelectionGestureEvent]. To display the resulting
+/// selection, assign it to [Terminal.selection]. Keep the terminal alive
+/// until the gesture ends.
 ///
 /// Members other than [dispose] throw [StateError] after this gesture or its
 /// creating terminal has been disposed. Invalid event data throws
@@ -34,30 +33,32 @@ final class SelectionGesture(Terminal terminal) {
 
   /// Current readable gesture state.
   SelectionGestureState get state {
-    final handle = _requireHandle();
+    final terminal = _requireTerminal();
     final raw = bindings.selection.selectionGestureGetState(
-      handle,
-      _terminal!._requireHandle(),
+      _handle,
+      terminal._requireHandle(),
     );
     return SelectionGestureState(
       clickCount: raw.clickCount,
       dragged: raw.dragged,
       autoscroll: raw.autoscroll,
       behavior: raw.behavior,
-      anchor: raw.anchor == null ? null : ._fromValue(_terminal!, raw.anchor!),
+      anchor: raw.anchor == null ? null : ._fromValue(terminal, raw.anchor!),
     );
   }
 
   /// Applies [event] and returns the produced selection snapshot, if any.
   Selection? apply(SelectionGestureEvent event) {
-    final handle = _requireHandle();
-    event._ensureRefFor(_terminal!);
+    final terminal = _requireTerminal();
+    final eventHandle = event._requireHandle();
+    final ref = event._ref;
+    if (ref != null) terminal._checkedRef(ref, 'event');
     final raw = bindings.selection.selectionGestureEvent(
-      handle,
-      _terminal!._requireHandle(),
-      event._requireHandle(),
+      _handle,
+      terminal._requireHandle(),
+      eventHandle,
     );
-    return raw == null ? null : Selection._fromRaw(_terminal!, raw);
+    return raw == null ? null : Selection._fromRaw(terminal, raw);
   }
 
   /// Releases the native gesture handle.
@@ -78,19 +79,15 @@ final class SelectionGesture(Terminal terminal) {
 
   /// Clears active gesture state while keeping this gesture reusable.
   void reset() {
-    final handle = _requireHandle();
+    final terminal = _requireTerminal();
     bindings.selection.selectionGestureReset(
-      handle,
-      _terminal!._requireHandle(),
+      _handle,
+      terminal._requireHandle(),
     );
   }
 
-  LibGhosttyHandle _requireHandle() {
-    if (_terminal == null) {
-      throw StateError('SelectionGesture has been disposed');
-    }
-    return _handle;
-  }
+  Terminal _requireTerminal() =>
+      _terminal ?? (throw StateError('SelectionGesture has been disposed'));
 }
 
 /// Selection behavior table for single-, double-, and triple-click gestures.
@@ -132,6 +129,10 @@ final class SelectionGestureEvent._(SelectionGestureEventType type) {
   var _disposed = false;
   GridRef? _ref;
 
+  this {
+    _finalizer.attach(this, _handle, detach: this);
+  }
+
   /// Creates an autoscroll tick event.
   new autoscrollTick() : this._(.autoscrollTick);
 
@@ -146,10 +147,6 @@ final class SelectionGestureEvent._(SelectionGestureEventType type) {
 
   /// Creates a release event.
   new release() : this._(.release);
-
-  this {
-    _finalizer.attach(this, _handle, detach: this);
-  }
 
   /// Clears the surface-space pointer position.
   void clearPosition() => _clear(.position);
@@ -270,13 +267,13 @@ final class SelectionGestureEvent._(SelectionGestureEventType type) {
     }
     bindings.selection.selectionGestureEventSetViewport(
       _requireHandle(),
-      position: position,
+      position: _checkedPosition(position),
     );
   }
 
-  /// Sets word-boundary codepoints. The codepoints are copied into
-  /// event-owned storage. An empty list is an explicit empty boundary set;
-  /// null restores libghostty's default boundaries.
+  /// Copies the Unicode code points that separate words during selection.
+  ///
+  /// An empty list removes all boundaries. Pass null to restore the defaults.
   void setWordBoundaryCodepoints(List<int>? codepoints) {
     if (codepoints == null) {
       _clear(.wordBoundaryCodepoints);
@@ -290,19 +287,6 @@ final class SelectionGestureEvent._(SelectionGestureEventType type) {
 
   void _clear(SelectionGestureEventOption option) {
     bindings.selection.selectionGestureEventClear(_requireHandle(), option);
-  }
-
-  void _ensureRefFor(Terminal terminal) {
-    _requireHandle();
-    final ref = _ref;
-    if (ref == null) return;
-    if (!identical(ref._terminal, terminal)) {
-      throw ArgumentError.value(
-        ref,
-        'event',
-        'must belong to gesture terminal',
-      );
-    }
   }
 
   LibGhosttyHandle _requireHandle() {

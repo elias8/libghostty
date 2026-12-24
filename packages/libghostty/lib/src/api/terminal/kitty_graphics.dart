@@ -1,18 +1,13 @@
 part of 'terminal.dart';
 
-/// Image storage associated with a terminal's active screen, exposing the
-/// images and placements stored via the
-/// [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+/// Images and placements on the terminal's active screen.
 ///
-/// Obtained via [KittyGraphics.of]. The handle is borrowed from the
-/// terminal and is invalidated by any mutating terminal call
-/// ([Terminal.write], [Terminal.reset], [Terminal.resize]); re-read via
-/// [of] after such operations rather than retaining the previous value.
+/// Call [KittyGraphics.of] to read the current screen. After changing the
+/// [Terminal] or calling [SnapshotDecoder.next], get a new reference before
+/// reading images or placements. A stale reference throws [StateError].
 ///
-/// Before any images are stored, Kitty graphics must be enabled on the
-/// terminal by setting a non-zero [Terminal.kittyImageStorageLimit]. PNG
-/// payloads additionally require a decoder installed via
-/// [LibGhostty.setPngDecoder].
+/// To receive images, set [Terminal.kittyImageStorageLimit] to a positive
+/// byte count. Register a `LibGhostty.setPngDecoder` callback for PNG images.
 ///
 /// ```dart
 /// final kitty = KittyGraphics.of(terminal);
@@ -32,58 +27,39 @@ part of 'terminal.dart';
 final class const KittyGraphics._(
   final LibGhosttyHandle _handle,
   final Terminal _terminal,
+  final int _generation,
 ) {
-  /// Storage-wide generation stamp for image content and placement changes.
+  /// Identifies the last change to the stored images or their placements.
   ///
-  /// A changed value means the placement set or image data may be stale. If
-  /// the value is unchanged since a previous query, the placement set and all
-  /// image data are identical, so placement iteration and image staleness
-  /// checks can be skipped.
+  /// If the value stays the same, you can reuse the image data. Scrolling
+  /// and resizing can still move placements, so refresh their geometry with
+  /// [placements] when the viewport changes.
   ///
-  /// Geometry can still change when this value is unchanged, for example when
-  /// scrolling or resizing moves placements through the viewport. Recompute
-  /// placement [KittyPlacementRenderInfo] on frames where terminal geometry or
-  /// scroll state
-  /// may have changed.
-  ///
-  /// Generation stamps are unique and monotonically increasing process-wide.
-  /// Zero means the storage has never been mutated and is empty.
+  /// Values increase across the process. Zero means storage has never changed.
   int get generation =>
       bindings.kittyGraphics.kittyGraphicsGetGeneration(_requireHandle());
 
-  /// Looks up an image by its Kitty graphics [imageId].
+  /// Returns the image with [imageId], or null if it isn't stored.
   ///
-  /// Returns null when no image with that id is stored or when Kitty
-  /// graphics are disabled in the native library build. The returned
-  /// [KittyImage] handle is borrowed from the storage and is invalidated
-  /// by any mutating terminal call. Reacquire both this storage handle and the
-  /// image after a mutation.
+  /// Read or copy its pixels before changing the terminal.
   KittyImage? image(int imageId) {
     final handle = bindings.kittyGraphics.kittyGraphicsImage(
       _requireHandle(),
       imageId,
     );
     if (handle == null) return null;
-    return KittyImage._(handle, _terminal);
+    return KittyImage._(handle, _terminal, _generation);
   }
 
-  /// Snapshots every placement currently stored, optionally filtered by
-  /// z-layer.
+  /// Returns the current placements in [layer], or in all layers if omitted.
   ///
-  /// Each [KittyPlacement] captures placement metadata and resolved render
-  /// geometry at the time of this call. The snapshot data is stable
-  /// across subsequent terminal mutations, but the image referenced via
-  /// [KittyPlacement.imageId] is not; resolve it with [image] afresh when you
-  /// need pixel bytes after a mutation.
-  ///
-  /// Passing a [layer] filters placements by their z-index layer. When
-  /// omitted, placements in all layers are returned. See [ImageLayer] for
-  /// the layer boundaries.
+  /// Each [KittyPlacement] keeps its position and size at the time of the
+  /// call. To read pixels after a terminal change, use [KittyGraphics.of]
+  /// again and look up the image by [KittyPlacement.imageId].
   ///
   /// Throws [OutOfMemoryException] if the iterator allocation fails.
   List<KittyPlacement> placements({ImageLayer? layer}) {
     final handle = _requireHandle();
-    final terminalHandle = _terminal._requireHandle();
     final iterator = bindings.kittyGraphics.kittyGraphicsPlacementIteratorNew();
     try {
       bindings.kittyGraphics.kittyGraphicsGetPlacements(handle, iterator);
@@ -99,7 +75,7 @@ final class const KittyGraphics._(
           bindings.kittyGraphics.kittyGraphicsPlacementGet(
             iterator,
             handle,
-            terminalHandle,
+            _terminal._handle,
           ),
         );
       }
@@ -110,38 +86,34 @@ final class const KittyGraphics._(
   }
 
   LibGhosttyHandle _requireHandle() {
-    if (_terminal._disposed) {
-      throw StateError('KittyGraphics terminal is disposed');
-    }
+    _terminal._checkGeneration(_generation);
     return _handle;
   }
 
-  /// Returns the Kitty graphics image storage for [terminal]'s active
-  /// screen, or null when Kitty graphics are disabled in the native
-  /// library build.
+  /// Returns image storage for the active screen of [terminal].
+  ///
+  /// Returns null on builds without Kitty graphics, including the
+  /// freestanding WebAssembly build.
   static KittyGraphics? of(Terminal terminal) {
     final handle = bindings.kittyGraphics.kittyGraphicsGet(
       terminal._requireHandle(),
     );
-    return handle == null ? null : KittyGraphics._(handle, terminal);
+    return handle == null
+        ? null
+        : KittyGraphics._(handle, terminal, terminal._generation);
   }
 }
 
-/// A single image stored under the Kitty graphics protocol.
+/// A Kitty image in the terminal's current image storage.
 ///
-/// Obtained via [KittyGraphics.image]. The handle is borrowed from the
-/// terminal's image storage: every accessor reads live data and is
-/// invalidated by any mutating terminal call ([Terminal.write],
-/// [Terminal.reset], [Terminal.resize]). Read the values you need
-/// immediately. Do not access a [KittyImage] after mutating the terminal;
-/// reacquire it through [KittyGraphics.image] first.
-///
-/// [copyPixelDataInto] is the exception. It copies the bytes into Dart-owned
-/// storage that remains valid after mutations.
+/// Accessing an image after a terminal change throws [StateError]. Look it
+/// up again through [KittyGraphics.of] and [KittyGraphics.image], or use
+/// [copyPixelDataInto] before the change to keep a copy of the pixels.
 @immutable
 final class const KittyImage._(
   final LibGhosttyHandle _handle,
   final Terminal _owner,
+  final int _generation,
 ) {
   /// Compression of the stored pixel data.
   KittyImageCompression get compression {
@@ -188,13 +160,11 @@ final class const KittyImage._(
 
   /// Copies the raw pixel bytes into [destination] and returns the byte count.
   ///
-  /// Stored images are already decoded and decompressed. PNG payloads are
-  /// decoded through the callback installed via [LibGhostty.setPngDecoder]
-  /// and copied as RGBA. The destination must be large enough for the complete
-  /// payload; otherwise a [RangeError] is thrown. If the image pixels have not
-  /// arrived yet, a [NoValueException] is thrown. The copy completes
-  /// synchronously, so the written bytes remain valid after subsequent
-  /// terminal mutations.
+  /// The bytes remain valid after the terminal changes. PNG images are
+  /// decoded to RGBA by the callback set with `LibGhostty.setPngDecoder`.
+  ///
+  /// Throws [RangeError] if [destination] is too small or [NoValueException]
+  /// if the pixels have not arrived yet.
   int copyPixelDataInto(Uint8List destination) {
     return bindings.kittyGraphics.kittyGraphicsImageGetPixelData(
       _requireHandle(),
@@ -203,7 +173,7 @@ final class const KittyImage._(
   }
 
   LibGhosttyHandle _requireHandle() {
-    if (_owner._disposed) throw StateError('KittyImage terminal is disposed');
+    _owner._checkGeneration(_generation);
     return _handle;
   }
 }

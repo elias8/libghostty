@@ -6,10 +6,9 @@ part of 'terminal.dart';
 /// [end] in terminal order. When [rectangle] is true, the endpoints are
 /// interpreted as opposite corners of a block selection.
 ///
-/// The endpoint refs are untracked snapshots and follow normal [GridRef]
-/// lifetime rules. A selection does not track terminal mutations. If the
-/// endpoints must survive mutations, keep [TrackedGridRef]s separately and
-/// create a fresh [Selection] from their snapshots immediately before use.
+/// Both endpoints are [GridRef] snapshots. To follow a range across terminal
+/// changes, keep a [TrackedGridRef] for each endpoint and create a selection
+/// from their snapshots just before you use it.
 ///
 /// ```dart
 /// final start = GridRef.at(terminal, const Position(row: 0, col: 0));
@@ -29,9 +28,8 @@ final class const Selection._(
 ) {
   /// Creates a selection from two grid-reference snapshots.
   ///
-  /// Both refs must come from the same [Terminal]. The refs are values and are
-  /// not consumed by the selection. The created selection follows normal
-  /// [GridRef] lifetime rules. Do not reuse it after mutating the terminal.
+  /// Throws [ArgumentError] if [start] and [end] belong to different
+  /// terminals. Read the selection before changing the terminal.
   factory fromRefs({
     required GridRef start,
     required GridRef end,
@@ -54,14 +52,10 @@ final class const Selection._(
   int get hashCode => Object.hash(Selection, start, end, rectangle);
 
   /// The current endpoint order.
-  SelectionOrder get order {
-    final terminal = start._terminal;
-    return bindings.selection.terminalSelectionOrder(
-      terminal._requireHandle(),
-      _raw,
-    );
-  }
+  SelectionOrder get order =>
+      bindings.selection.terminalSelectionOrder(start._terminal._handle, _raw);
 
+  // Reading each endpoint checks the terminal lifetime and its generation.
   RawSelection get _raw {
     return (start: start._value, end: end._value, rectangle: rectangle);
   }
@@ -79,7 +73,7 @@ final class const Selection._(
     return Selection._fromRaw(
       terminal,
       bindings.selection.terminalSelectionAdjust(
-        terminal._requireHandle(),
+        terminal._handle,
         _raw,
         adjustment,
       ),
@@ -88,21 +82,26 @@ final class const Selection._(
 
   /// Whether this selection includes [position].
   bool contains(Position position, {PointTag pointTag = .active}) {
-    final terminal = start._terminal;
     return bindings.selection.terminalSelectionContains(
-      terminal._requireHandle(),
+      start._terminal._handle,
       _raw,
       pointTag,
-      position,
+      _checkedPosition(position),
     );
   }
 
   /// Whether this selection is equal to [other] according to libghostty.
   bool equal(Selection other) {
     final terminal = start._terminal;
-    _checkSameTerminal(other, terminal);
+    if (!identical(other.start._terminal, terminal)) {
+      throw ArgumentError.value(
+        other,
+        'other',
+        'must belong to this selection terminal',
+      );
+    }
     return bindings.selection.terminalSelectionEqual(
-      terminal._requireHandle(),
+      terminal._handle,
       _raw,
       other._raw,
     );
@@ -128,7 +127,7 @@ final class const Selection._(
     return Selection._fromRaw(
       terminal,
       bindings.selection.terminalSelectionOrdered(
-        terminal._requireHandle(),
+        terminal._handle,
         _raw,
         desired,
       ),
@@ -138,15 +137,5 @@ final class const Selection._(
   @override
   String toString() {
     return 'Selection($start -> $end${rectangle ? ', rectangle' : ''})';
-  }
-
-  void _checkSameTerminal(Selection other, Terminal terminal) {
-    if (!identical(other.start._terminal, terminal)) {
-      throw ArgumentError.value(
-        other,
-        'other',
-        'must belong to this selection terminal',
-      );
-    }
   }
 }

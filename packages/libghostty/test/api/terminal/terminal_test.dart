@@ -147,6 +147,55 @@ void main() {
       expect(terminal.continuation, [27, 91]);
     });
 
+    test('grid borrows expire between callbacks in a single write', () {
+      GridRef? cell;
+      var delivered = 0;
+      terminal.onBell = () {
+        delivered++;
+        if (cell == null) {
+          cell = GridRef.at(terminal, const Position(row: 0, col: 0));
+          expect(cell!.content, 'a');
+        } else {
+          expect(() => cell!.content, throwsStateError);
+        }
+      };
+      terminal.write(utf8.encode('a\x07more\x07'));
+      expect(delivered, 2);
+      expect(() => cell!.content, throwsStateError);
+    });
+
+    test('stale grid, selection and gesture handles fail before reuse', () {
+      terminal.write(utf8.encode('text'));
+      final ref = GridRef.at(terminal, const Position(row: 0, col: 0));
+      final selection = Selection.fromRefs(start: ref, end: ref);
+      final gesture = SelectionGesture(terminal);
+      final press = SelectionGestureEvent.press()..setRef(ref);
+      addTearDown(gesture.dispose);
+      addTearDown(press.dispose);
+      final hash = ref.hashCode;
+      terminal.resize(cols: 40, rows: 2);
+      expect(ref.hashCode, hash);
+      expect(() => ref.content, throwsStateError);
+      expect(() => ref.positionIn(.active), throwsStateError);
+      expect(() => terminal.selectWord(ref), throwsStateError);
+      expect(selection.format, throwsStateError);
+      expect(() => terminal.selection = selection, throwsStateError);
+      expect(() => gesture.apply(press), throwsStateError);
+      for (final position in [
+        const Position(row: 0, col: 65536),
+        const Position(row: 0x100000000, col: 0),
+      ]) {
+        expect(
+          () => GridRef.at(terminal, position),
+          throwsA(isA<InvalidValueException>()),
+        );
+        expect(
+          () => TrackedGridRef.at(terminal, position),
+          throwsA(isA<InvalidValueException>()),
+        );
+      }
+    });
+
     group('dispose', () {
       test('is idempotent for the terminal', () {
         terminal.dispose();

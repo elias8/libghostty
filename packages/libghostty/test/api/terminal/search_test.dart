@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:libghostty/libghostty.dart';
 import 'package:test/test.dart';
@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  setUp(() => testEnvironment);
+  setUpAll(() => testEnvironment);
 
   group('Search', () {
     late Terminal terminal;
@@ -53,7 +53,7 @@ void main() {
     });
 
     test('finds matches after running the search', () {
-      terminal.write(Uint8List.fromList('hello world hello'.codeUnits));
+      terminal.write(utf8.encode('hello world hello'));
 
       search.setNeedle('hello');
       search.run();
@@ -64,8 +64,65 @@ void main() {
       expect(search.viewportMatches, hasLength(2));
     });
 
+    group('after a completed search', () {
+      final text = utf8.encode('hello ');
+
+      setUp(() {
+        terminal.write(text);
+        search.setNeedle('hello');
+        search.run();
+      });
+
+      test('keeps results after selection and color changes', () {
+        terminal.selection = terminal.selectAll();
+        terminal.background = const RgbColor(1, 2, 3);
+
+        expect(search.status, SearchStatus.complete);
+        expect(search.matches, hasLength(1));
+      });
+
+      test('rejects stale match locations until the next feed', () {
+        terminal.write(text);
+
+        expect(search.status, SearchStatus.feedRequired);
+        expect(search.tick(), SearchStatus.feedRequired);
+        expect(() => search.matches, throwsStateError);
+        expect(() => search.viewportMatches, throwsStateError);
+        expect(() => search.selectedMatch, throwsStateError);
+        search.feed();
+        expect(search.totalMatches, 2);
+      });
+
+      for (final forward in [true, false]) {
+        test(
+          '${forward ? 'selectNext' : 'selectPrevious'} refreshes after output',
+          () {
+            terminal.write(text);
+
+            if (forward) {
+              search.selectNext();
+            } else {
+              search.selectPrevious();
+            }
+
+            expect(search.totalMatches, 2);
+            expect(search.selectedMatch?.format(), 'hello');
+            expect(search.matches, hasLength(2));
+          },
+        );
+      }
+
+      test('ignores new output after clearing the query', () {
+        search.setNeedle(null);
+
+        terminal.write(text);
+
+        expect(search.status, SearchStatus.complete);
+      });
+    });
+
     test('selects matches and exposes the selected range', () {
-      terminal.write(Uint8List.fromList('hello world hello'.codeUnits));
+      terminal.write(utf8.encode('hello world hello'));
 
       search.setNeedle('hello');
       search.run();
