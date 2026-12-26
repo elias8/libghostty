@@ -1,15 +1,26 @@
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:libghostty/libghostty.dart';
 
 void main() {
-  final terminal = Terminal(cols: 40, rows: 5);
-  terminal.write(Uint8List.fromList('Hello, World!'.codeUnits));
+  final terminal = Terminal(cols: 40, rows: 2);
+  try {
+    terminal.scrollbackMaxLines = 100;
+    terminal.write(utf8.encode('A\r\nB'));
 
-  for (var col = 0; col < 13; col++) {
-    final ref = GridRef.at(terminal, Position(row: 0, col: col));
-    print('($col, 0): "${ref.content}"');
+    const topLeft = Position(row: 0, col: 0);
+    final trackedCell = TrackedGridRef.at(terminal, topLeft);
+    try {
+      // The new line pushes A into scrollback. B now occupies its cell.
+      terminal.write(utf8.encode('\r\nC'));
+
+      final currentCell = GridRef.at(terminal, topLeft);
+      print('Top of the active screen: ${currentCell.content}'); // B
+      print('Original cell: ${trackedCell.snapshot()?.content}'); // A
+    } finally {
+      trackedCell.dispose();
+    }
+  } finally {
+    terminal.dispose();
   }
-
-  terminal.dispose();
 }

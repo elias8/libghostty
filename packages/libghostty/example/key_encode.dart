@@ -1,19 +1,30 @@
+import 'dart:convert';
+
 import 'package:libghostty/libghostty.dart';
 
 void main() {
+  final terminal = Terminal(cols: 80, rows: 24);
   final encoder = KeyEncoder();
   final event = KeyEvent()
-    ..mods = const .ctrl()
     ..action = .press
-    ..key = .c;
+    ..key = .arrowUp;
 
-  final sequence = encoder.encode(event);
-  print('Ctrl+C encodes to: ${sequence.codeUnits}');
+  void printUpArrowReport() {
+    // The same key can send a different sequence after a mode change.
+    encoder.sync(terminal);
+    final report = encoder.encode(event);
+    print(report.replaceAll('\x1b', 'ESC'));
+  }
 
-  event.key = .arrowUp;
-  event.mods = const .none();
-  print('Arrow Up encodes to: ${encoder.encode(event).codeUnits}');
+  try {
+    printUpArrowReport(); // ESC[A
 
-  event.dispose();
-  encoder.dispose();
+    // The program switches to application cursor keys.
+    terminal.write(utf8.encode('\x1b[?1h'));
+    printUpArrowReport(); // ESCOA
+  } finally {
+    event.dispose();
+    encoder.dispose();
+    terminal.dispose();
+  }
 }
