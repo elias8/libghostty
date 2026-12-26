@@ -1,4 +1,5 @@
 import 'dart:js_interop';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import '../../generated/libghostty_enums.g.dart';
@@ -353,11 +354,14 @@ final class _WasmRenderRaw._(
   late final int _renderStateKeys;
   late final int _rowCellsKeys;
   late final int _cellKeys;
-  // Synchronous summaries share output slots, sized for the widest query.
   final _multiValues = owner.allocate(
     rowSummaryKeys.length * wasm32PointerSize,
   );
-  final _multiOut = owner.allocate(rowSummaryKeys.length * _wasmOutputSlotSize);
+  // Summaries and iterator reads are synchronous and never call back into
+  // Dart. Reuse the same space for the row view and iterator pointers.
+  final _multiOut = owner.allocate(
+    max(_layout.cellsViewSize, rowSummaryKeys.length * _wasmOutputSlotSize),
+  );
   final _multiWritten = owner.allocate(wasm32PointerSize);
 
   factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
@@ -916,23 +920,13 @@ final class _WasmRenderRaw._(
   }
 
   Result rowCellsInit(int cells, int iterator) {
-    final frame = _scratch.acquire();
-    try {
-      final ptrPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      _memory.writeU32(ptrPtr, cells);
-      final result = _exports.ghostty_render_state_row_get(
-        iterator,
-        RenderStateRowData.cells.value,
-        ptrPtr,
-      );
-      return Result.fromValue(result);
-    } finally {
-      frame.release();
-    }
+    _memory.writeU32(_multiOut, cells);
+    final result = _exports.ghostty_render_state_row_get(
+      iterator,
+      RenderStateRowData.cells.value,
+      _multiOut,
+    );
+    return Result.fromValue(result);
   }
 
   CResult<int> rowCellsNew() {
@@ -1117,54 +1111,44 @@ final class _WasmRenderRaw._(
   }
 
   bool rowIteratorGetRawCells(int iterator, RawCellsView view) {
-    final frame = _scratch.acquire();
-    try {
-      final viewPtr = frame.variableAddress(
-        0,
-        _layout.cellsViewSize,
-        alignment: _layout.maxAlignment,
-      );
-      final result = Result.fromValue(
-        _exports.ghostty_render_state_row_get(
-          iterator,
-          RenderStateRowData.cellsRaw.value,
-          viewPtr,
-        ),
-      );
-      if (result != .success) {
-        view.clear();
-        return false;
-      }
-      final address = _memory.readPtr(viewPtr + _layout.cellsViewPtr);
-      final length = _memory.readU32(viewPtr + _layout.cellsViewLen);
-      if (address == 0 && length != 0) {
-        throw StateError('GhosttyCellsView has a null pointer with cells.');
-      }
-      final byteLength = length * _layout.cellLayout.size;
-      if (usesCellAddress) {
-        _memory.checkRange(address, byteLength);
-        var reader = view.webCells;
-        if (reader == null || !identical(reader.memory, _memory)) {
-          reader = view.webCells = WebCells.borrowed(_memory);
-        }
-        reader.reset();
-      } else {
-        var reader = view.webCells;
-        if (reader == null || reader.bytes!.length != byteLength) {
-          final data = JSDataView(JSArrayBuffer(byteLength)).toDart;
-          reader = view.webCells = WebCells.copied(data);
-        }
-        _memory.copyInto(address, reader.bytes!.toJS);
-      }
-      view.set(
-        address: address,
-        length: length,
-        direct: _layout.cellLayout.supportsDirectRead,
-      );
-      return true;
-    } finally {
-      frame.release();
+    final result = Result.fromValue(
+      _exports.ghostty_render_state_row_get(
+        iterator,
+        RenderStateRowData.cellsRaw.value,
+        _multiOut,
+      ),
+    );
+    if (result != .success) {
+      view.clear();
+      return false;
     }
+    final address = _memory.readPtr(_multiOut + _layout.cellsViewPtr);
+    final length = _memory.readU32(_multiOut + _layout.cellsViewLen);
+    if (address == 0 && length != 0) {
+      throw StateError('GhosttyCellsView has a null pointer with cells.');
+    }
+    final byteLength = length * _layout.cellLayout.size;
+    if (usesCellAddress) {
+      _memory.checkRange(address, byteLength);
+      var reader = view.webCells;
+      if (reader == null || !identical(reader.memory, _memory)) {
+        reader = view.webCells = WebCells.borrowed(_memory);
+      }
+      reader.reset();
+    } else {
+      var reader = view.webCells;
+      if (reader == null || reader.bytes!.length != byteLength) {
+        final data = JSDataView(JSArrayBuffer(byteLength)).toDart;
+        reader = view.webCells = WebCells.copied(data);
+      }
+      _memory.copyInto(address, reader.bytes!.toJS);
+    }
+    view.set(
+      address: address,
+      length: length,
+      direct: _layout.cellLayout.supportsDirectRead,
+    );
+    return true;
   }
 
   bool decodeRawCell(RawCellsView view, int index, RawCellData output) {
@@ -1181,23 +1165,13 @@ final class _WasmRenderRaw._(
   }
 
   Result rowIteratorInit(int iterator, int renderState) {
-    final frame = _scratch.acquire();
-    try {
-      final ptrPtr = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      _memory.writeU32(ptrPtr, iterator);
-      final result = _exports.ghostty_render_state_get(
-        renderState,
-        RenderStateData.rowIterator.value,
-        ptrPtr,
-      );
-      return Result.fromValue(result);
-    } finally {
-      frame.release();
-    }
+    _memory.writeU32(_multiOut, iterator);
+    final result = _exports.ghostty_render_state_get(
+      renderState,
+      RenderStateData.rowIterator.value,
+      _multiOut,
+    );
+    return Result.fromValue(result);
   }
 
   CResult<int> rowIteratorNew() {

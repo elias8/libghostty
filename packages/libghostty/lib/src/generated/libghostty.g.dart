@@ -3725,7 +3725,7 @@ Result ghostty_render_state_row_cells_select(RenderStateRowCells cells, int x) {
     ffi.UnsignedInt,
     ffi.Pointer<ffi.Void>,
   )
->(symbol: 'ghostty_render_state_row_get')
+>(symbol: 'ghostty_render_state_row_get', isLeaf: true)
 external int _ghostty_render_state_row_get(
   RenderStateRowIterator iterator,
   int data,

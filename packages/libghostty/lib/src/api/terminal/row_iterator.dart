@@ -205,6 +205,7 @@ final class RowIterator() {
   void _clearPosition() {
     // Invalidate cells even if advancing the underlying iterator fails.
     _positionGeneration++;
+    if (usesCellAddress) _renderState?._cellVersion.value++;
     _positioned = false;
     _cachedSummary = null;
   }

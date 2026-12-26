@@ -13,6 +13,7 @@ import '../borrowed_utf8.dart';
 import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/adapter.dart';
+import '../wasm/allocation_owner.dart';
 import '../wasm/allocator.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
@@ -20,14 +21,19 @@ import '../wasm/scratch.dart';
 import '../wasm/style.dart';
 import 'terminal.dart';
 
-const _wasmOutputSlotSize = 8;
-const _wasmPointerSize = 4;
 const _wasmSizeSize = 4;
 
 final class WasmTerminalBindings(
   final GhosttyExports _exports,
   final Layouts _layout,
 ) implements TerminalBindings {
+  static const _geometryKeys = <TerminalData>[
+    .cols,
+    .rows,
+    .widthPx,
+    .heightPx,
+  ];
+
   final _memory = Memory(_exports);
   final web.Table _table =
       (_exports as JSObject)['__indirect_function_table'] as web.Table? ??
@@ -45,6 +51,11 @@ final class WasmTerminalBindings(
   List<_StringBuffer>? _retiredStringBuffers;
   var _writeDepth = 0;
   final _errors = CallbackErrors();
+
+  // These reads are synchronous and never call back into Dart. Retain
+  // addresses only, since memory growth can detach an earlier view.
+  late final int _scalar = _allocateSize();
+  late final _geometry = _initGeometry();
 
   // One allocation per module. The first half is the immutable sequence
   // 0..255, so even nested one-byte writes need no copy. Only the outermost
@@ -193,11 +204,11 @@ final class WasmTerminalBindings(
 
   @override
   TerminalScreen terminalGetActiveScreen(LibGhosttyHandle terminal) =>
-      .fromValue(_getI32(terminal, .activeScreen, 'ghostty_terminal_get'));
+      .fromValue(_getI32(terminal, .activeScreen));
 
   @override
   int terminalGetClipboardWriteMaxBytes(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .clipboardWriteMaxBytes, 'ghostty_terminal_get');
+      _getU32(terminal, .clipboardWriteMaxBytes);
 
   @override
   RgbColor? terminalGetColorBackground(LibGhosttyHandle terminal) =>
@@ -232,20 +243,19 @@ final class WasmTerminalBindings(
       _getPalette(terminal, .colorPaletteDefault);
 
   @override
-  int terminalGetCols(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cols, 'ghostty_terminal_get');
+  int terminalGetCols(LibGhosttyHandle terminal) => _getU16(terminal, .cols);
 
   @override
   int terminalGetContinuationMaxBytes(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .continuationMaxBytes, 'ghostty_terminal_get');
+      _getU32(terminal, .continuationMaxBytes);
 
   @override
   bool terminalGetCursorAtPrompt(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorAtPrompt, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorAtPrompt);
 
   @override
   bool terminalGetCursorPendingWrap(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorPendingWrap, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorPendingWrap);
 
   @override
   Style terminalGetCursorStyle(LibGhosttyHandle terminal) =>
@@ -253,72 +263,39 @@ final class WasmTerminalBindings(
 
   @override
   bool terminalGetCursorVisible(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .cursorVisible, 'ghostty_terminal_get');
+      _getBool(terminal, .cursorVisible);
 
   @override
   int terminalGetCursorX(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cursorX, 'ghostty_terminal_get');
+      _getU16(terminal, .cursorX);
 
   @override
   int terminalGetCursorY(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .cursorY, 'ghostty_terminal_get');
+      _getU16(terminal, .cursorY);
 
   @override
   TerminalGeometry terminalGetGeometry(LibGhosttyHandle terminal) {
-    const keys = <TerminalData>[.cols, .rows, .widthPx, .heightPx];
-    final frame = _scratch.acquire();
-    try {
-      final keyPointers = frame.variableAddress(
-        0,
-        keys.length * _wasmPointerSize,
-        alignment: wasm32PointerSize,
-      );
-      for (var i = 0; i < keys.length; i++) {
-        _memory.writeU32(keyPointers + i * _wasmPointerSize, keys[i].value);
-      }
-      final values = frame.variableAddress(
-        1,
-        keys.length * _wasmOutputSlotSize,
-        alignment: 8,
-      );
-      final pointers = frame.variableAddress(
-        2,
-        keys.length * _wasmPointerSize,
-        alignment: wasm32PointerSize,
-      );
-      for (var i = 0; i < keys.length; i++) {
-        _memory.writeU32(
-          pointers + i * _wasmPointerSize,
-          values + i * _wasmOutputSlotSize,
-        );
-      }
-      final written = frame.variableAddress(
-        3,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _exports.ghostty_terminal_get_multi(
-        terminal.value,
-        keys.length,
-        keyPointers,
-        pointers,
-        written,
-      );
-      checkResultCode(result, operation: 'ghostty_terminal_get_multi');
-      return TerminalGeometry(
-        cols: _memory.readU16(values),
-        rows: _memory.readU16(values + _wasmOutputSlotSize),
-        widthPx: _memory.readU32(values + 2 * _wasmOutputSlotSize),
-        heightPx: _memory.readU32(values + 3 * _wasmOutputSlotSize),
-      );
-    } finally {
-      frame.release();
-    }
+    final query = _geometry;
+    final result = _exports.ghostty_terminal_get_multi(
+      terminal.value,
+      _geometryKeys.length,
+      query.keys,
+      query.values,
+      0,
+    );
+    checkResultCode(result, operation: 'ghostty_terminal_get_multi');
+    final bytes = _memory.view;
+    return TerminalGeometry(
+      cols: bytes.getUint16(query.out, .little),
+      rows: bytes.getUint16(query.out + 4, .little),
+      widthPx: bytes.getUint32(query.out + 8, .little),
+      heightPx: bytes.getUint32(query.out + 12, .little),
+    );
   }
 
   @override
   int terminalGetHeightPx(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .heightPx, 'ghostty_terminal_get');
+      _getU32(terminal, .heightPx);
 
   @override
   bool? terminalGetKittyImageMediumFile(LibGhosttyHandle terminal) =>
@@ -346,11 +323,11 @@ final class WasmTerminalBindings(
 
   @override
   int terminalGetKittyKeyboardFlags(LibGhosttyHandle terminal) =>
-      _getU8(terminal, .kittyKeyboardFlags, 'ghostty_terminal_get');
+      _getU8(terminal, .kittyKeyboardFlags);
 
   @override
   bool terminalGetMouseTracking(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .mouseTracking, 'ghostty_terminal_get');
+      _getBool(terminal, .mouseTracking);
 
   @override
   bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal) {
@@ -368,7 +345,7 @@ final class WasmTerminalBindings(
 
   @override
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal) =>
-      .fromValue(_getU32(terminal, .mouseShape, 'ghostty_terminal_get'));
+      .fromValue(_getU32(terminal, .mouseShape));
 
   @override
   TerminalMemoryUsage terminalGetMemoryUsage(LibGhosttyHandle terminal) {
@@ -429,8 +406,7 @@ final class WasmTerminalBindings(
       _getString(terminal, .pwd);
 
   @override
-  int terminalGetRows(LibGhosttyHandle terminal) =>
-      _getU16(terminal, .rows, 'ghostty_terminal_get');
+  int terminalGetRows(LibGhosttyHandle terminal) => _getU16(terminal, .rows);
 
   @override
   int? terminalGetScrollbackMaxBytes(LibGhosttyHandle terminal) =>
@@ -442,7 +418,7 @@ final class WasmTerminalBindings(
 
   @override
   int terminalGetScrollbackRows(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .scrollbackRows, 'ghostty_terminal_get');
+      _getU32(terminal, .scrollbackRows);
 
   @override
   Scrollbar terminalGetScrollbar(LibGhosttyHandle terminal) {
@@ -470,23 +446,23 @@ final class WasmTerminalBindings(
 
   @override
   int terminalGetTotalRows(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .totalRows, 'ghostty_terminal_get');
+      _getU32(terminal, .totalRows);
 
   @override
   bool terminalGetViewportActive(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .viewportActive, 'ghostty_terminal_get');
+      _getBool(terminal, .viewportActive);
 
   @override
   bool terminalGetVtGround(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .vtGround, 'ghostty_terminal_get');
+      _getBool(terminal, .vtGround);
 
   @override
   bool terminalGetVtProcessingError(LibGhosttyHandle terminal) =>
-      _getBool(terminal, .vtProcessingError, 'ghostty_terminal_get');
+      _getBool(terminal, .vtProcessingError);
 
   @override
   int terminalGetWidthPx(LibGhosttyHandle terminal) =>
-      _getU32(terminal, .widthPx, 'ghostty_terminal_get');
+      _getU32(terminal, .widthPx);
 
   @override
   bool terminalModeGet(LibGhosttyHandle terminal, int mode) {
@@ -1698,28 +1674,22 @@ final class WasmTerminalBindings(
     if (map != null && map.isEmpty) _stringBuffers.remove(terminal);
   }
 
-  bool _getBool(
-    LibGhosttyHandle terminal,
-    TerminalData data,
-    String operation,
-  ) {
-    return _getU8(terminal, data, operation) != 0;
+  int _getScalar(LibGhosttyHandle terminal, TerminalData data) {
+    final pointer = _scalar;
+    final result = _exports.ghostty_terminal_get(
+      terminal.value,
+      data.value,
+      pointer,
+    );
+    checkResultCode(result, operation: 'ghostty_terminal_get');
+    return pointer;
   }
 
-  int _getI32(LibGhosttyHandle terminal, TerminalData data, String operation) {
-    final pointer = _allocateSize();
-    try {
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        data.value,
-        pointer,
-      );
-      checkResultCode(result, operation: operation);
-      return _memory.readI32(pointer);
-    } finally {
-      _exports.freeBytes(pointer, 4);
-    }
-  }
+  bool _getBool(LibGhosttyHandle terminal, TerminalData data) =>
+      _getU8(terminal, data) != 0;
+
+  int _getI32(LibGhosttyHandle terminal, TerminalData data) =>
+      _memory.readI32(_getScalar(terminal, data));
 
   bool? _getOptionalBool(LibGhosttyHandle terminal, TerminalData data) {
     final pointer = _allocateBytes(1);
@@ -1866,50 +1836,14 @@ final class WasmTerminalBindings(
     }
   }
 
-  int _getU16(LibGhosttyHandle terminal, TerminalData data, String operation) {
-    final pointer = _allocateSize();
-    try {
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        data.value,
-        pointer,
-      );
-      checkResultCode(result, operation: operation);
-      return _memory.readU16(pointer);
-    } finally {
-      _exports.freeBytes(pointer, 4);
-    }
-  }
+  int _getU16(LibGhosttyHandle terminal, TerminalData data) =>
+      _memory.readU16(_getScalar(terminal, data));
 
-  int _getU32(LibGhosttyHandle terminal, TerminalData data, String operation) {
-    final pointer = _allocateSize();
-    try {
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        data.value,
-        pointer,
-      );
-      checkResultCode(result, operation: operation);
-      return _memory.readU32(pointer);
-    } finally {
-      _exports.freeBytes(pointer, 4);
-    }
-  }
+  int _getU32(LibGhosttyHandle terminal, TerminalData data) =>
+      _memory.readU32(_getScalar(terminal, data));
 
-  int _getU8(LibGhosttyHandle terminal, TerminalData data, String operation) {
-    final pointer = _requirePointer(_exports.allocateBytes(1));
-    try {
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        data.value,
-        pointer,
-      );
-      checkResultCode(result, operation: operation);
-      return _memory.readU8(pointer);
-    } finally {
-      _exports.freeBytes(pointer, 1);
-    }
-  }
+  int _getU8(LibGhosttyHandle terminal, TerminalData data) =>
+      _memory.readU8(_getScalar(terminal, data));
 
   ClipboardContent _readClipboardContent(int pointer) {
     final mime = pointer + _layout.clipboardContentMime;
@@ -2124,6 +2058,22 @@ final class WasmTerminalBindings(
     } finally {
       _exports.freeBytes(replyPointer, _layout.clipboardWriteReplySize);
     }
+  }
+
+  // The keys, output pointers and result slots are all 32 bits on wasm32.
+  ({int keys, int values, int out}) _initGeometry() {
+    return WasmAllocationOwner.create(_exports, (owner) {
+      final size = _geometryKeys.length * wasm32PointerSize;
+      final keys = owner.allocate(3 * size);
+      final values = keys + size;
+      final out = values + size;
+      for (var i = 0; i < _geometryKeys.length; i++) {
+        final offset = i * wasm32PointerSize;
+        _memory.writeU32(keys + offset, _geometryKeys[i].value);
+        _memory.writePtr(values + offset, out + offset);
+      }
+      return (keys: keys, values: values, out: out);
+    });
   }
 
   int _initWriteBuffer() {

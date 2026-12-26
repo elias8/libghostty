@@ -450,10 +450,26 @@ void main() {
       expect(cells.content, 'B');
     });
 
+    test('rejects packed reads after disposing the row or snapshot', () {
+      bindFirstCell();
+      rows.dispose();
+      expect(() => cells.codepoint, throwsStateError);
+
+      final otherRows = RowIterator();
+      addTearDown(otherRows.dispose);
+      otherRows.reset(renderState);
+      expect(otherRows.next(), isTrue);
+      cells.reset(otherRows);
+      expect(cells.next(), isTrue);
+      renderState.dispose();
+      expect(() => cells.codepoint, throwsStateError);
+    });
+
     test('dispose is idempotent and prevents rebinding', () {
       bindFirstCell();
       cells.dispose();
       expect(cells.dispose, returnsNormally);
+      expect(() => cells.codepoint, throwsStateError);
       expect(() => cells.reset(rows), throwsStateError);
     });
   });

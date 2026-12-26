@@ -81,6 +81,31 @@ void main() {
       expect(bindings.terminalGetScrollbackMaxBytes(terminal), isNull);
     });
 
+    test('reads updated coordinates and dimensions after memory grows', () {
+      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final terminal = bindings.terminalNew(8, 4);
+      addTearDown(() => bindings.terminalFree(terminal));
+      expect(bindings.terminalGetCursorY(terminal), 0);
+      expect(bindings.terminalGetCursorX(terminal), 0);
+      expect(bindings.terminalGetGeometry(terminal).cols, 8);
+      expect(bindings.terminalGetWidthPx(terminal), 0);
+
+      bindings.terminalResize(terminal, 12, 6, 8, 14);
+      bindings.terminalVtWrite(
+        terminal,
+        Uint8List.fromList('\x1b[3;5H'.codeUnits),
+      );
+      (fixture.exports.memory as web.Memory).grow(1);
+
+      expect(bindings.terminalGetWidthPx(terminal), 96);
+      expect(bindings.terminalGetCursorY(terminal), 2);
+      expect(bindings.terminalGetCursorX(terminal), 4);
+      expect(
+        bindings.terminalGetGeometry(terminal),
+        const TerminalGeometry(cols: 12, rows: 6, widthPx: 96, heightPx: 84),
+      );
+    });
+
     test('reads packed cursor style and colors', () {
       final bindings = WasmTerminalBindings(fixture.exports, layout);
       final terminal = bindings.terminalNew(8, 4);

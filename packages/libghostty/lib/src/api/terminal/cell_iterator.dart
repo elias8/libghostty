@@ -28,6 +28,8 @@ final class CellIterator() {
   static const _styleSlots = 32;
   // Native packed rows only bind the cursor when a getter needs it.
   static const _unbound = -2;
+  // The unbound counter stays at zero and can never match -1.
+  static final _unboundVersion = _CellVersion();
   static final _finalizer = Finalizer(bindings.render.rowCellsFree);
 
   final LibGhosttyHandle _handle;
@@ -39,6 +41,8 @@ final class CellIterator() {
   var _packedAddress = 0;
   var _cellAddress = 0;
   var _rowPositionGeneration = 0;
+  var _cellVersion = _unboundVersion;
+  var _checkedVersion = -1;
   final _rawCellData = RawCellData();
   RawCell? _fallbackCell;
 
@@ -242,7 +246,7 @@ final class CellIterator() {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _rowIterator = null;
+    _unbind();
     _bindingCol = -1;
     _rawCells.webCells = null;
     _clearRawCells();
@@ -273,7 +277,7 @@ final class CellIterator() {
   void reset(RowIterator rowIterator) {
     if (_disposed) throw StateError('CellIterator has been disposed');
     rowIterator._ensurePositioned();
-    _rowIterator = null;
+    _unbind();
     _clearRawCells();
     _styleCacheValid = false;
     _invalidate();
@@ -295,6 +299,11 @@ final class CellIterator() {
     }
     _rowIterator = rowIterator;
     _rowPositionGeneration = rowIterator._positionGeneration;
+    if (usesCellAddress) {
+      final version = rowIterator._renderState!._cellVersion;
+      _cellVersion = version;
+      _checkedVersion = version.value;
+    }
     _col = -1;
   }
 
@@ -319,6 +328,15 @@ final class CellIterator() {
   @pragma('vm:prefer-inline')
   @pragma('wasm:prefer-inline')
   void _ensureCurrent() {
+    if (usesCellAddress && _cellVersion.value == _checkedVersion) return;
+    _validateCurrent();
+  }
+
+  // Advancing another iterator on the same snapshot also changes the
+  // version. Only the original row and render generations decide validity.
+  @pragma('vm:never-inline')
+  @pragma('wasm:prefer-inline')
+  void _validateCurrent() {
     final rowIterator = _rowIterator;
     if (rowIterator == null ||
         rowIterator._positionGeneration != _rowPositionGeneration ||
@@ -326,6 +344,7 @@ final class CellIterator() {
             rowIterator._renderState!._generation) {
       _throwInvalidCurrent(rowIterator);
     }
+    if (usesCellAddress) _checkedVersion = _cellVersion.value;
   }
 
   @pragma('vm:prefer-inline')
@@ -380,6 +399,14 @@ final class CellIterator() {
     _col = col;
     if (usesCellAddress && _packedAddress != 0) {
       _cellAddress = _packedAddress + col * PackedCell.size;
+    }
+  }
+
+  void _unbind() {
+    _rowIterator = null;
+    if (usesCellAddress) {
+      _cellVersion = _unboundVersion;
+      _checkedVersion = -1;
     }
   }
 

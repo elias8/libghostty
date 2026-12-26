@@ -53,6 +53,7 @@ final class RenderState() {
   final LibGhosttyHandle _handle;
   var _disposed = false;
   var _generation = 0;
+  final _cellVersion = _CellVersion();
   var _dirty = DirtyState.clean;
   TerminalColors? _colors;
   var _cols = 0;
@@ -153,6 +154,7 @@ final class RenderState() {
   void dispose() {
     if (_disposed) return;
     _generation++;
+    if (usesCellAddress) _cellVersion.value++;
     _disposed = true;
     _colors = null;
     bindings.render.renderStateFree(_handle);
@@ -174,6 +176,7 @@ final class RenderState() {
     final handle = _requireHandle();
     final terminalHandle = terminal._requireHandle();
     _generation++;
+    if (usesCellAddress) _cellVersion.value++;
     bindings.render.renderStateUpdate(handle, terminalHandle);
     final summary = bindings.render.renderStateGetSummary(handle);
     _dirty = DirtyState._fromRaw(summary.dirty);
@@ -186,4 +189,10 @@ final class RenderState() {
     if (_disposed) throw StateError('RenderState has been disposed');
     return _handle;
   }
+}
+
+// A single check covers row movement and snapshot updates on native and
+// Wasm. Retaining the counter does not keep an old render state alive.
+final class _CellVersion() {
+  var value = 0;
 }
