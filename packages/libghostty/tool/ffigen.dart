@@ -44,6 +44,7 @@ const _leafFunctions = {
   'ghostty_key_event_set_key',
   'ghostty_cell_get',
   'ghostty_row_get',
+  'ghostty_render_state_row_get',
   'ghostty_render_state_row_iterator_next',
   'ghostty_render_state_row_cells_next',
   'ghostty_render_state_row_cells_select',
