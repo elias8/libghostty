@@ -10,12 +10,6 @@ import 'package:test/test.dart';
 
 void main() {
   group('LibraryProvider', () {
-    group('zigAvailable', () {
-      test('returns a boolean', () {
-        expect(LibraryProvider.zigAvailable(), isA<bool>());
-      });
-    });
-
     test('compile override remains available with a mismatched pin', () {
       final input = createTestBuildInput(userDefines: {'source': 'compile'});
       expect(LibraryProvider.resolve(input), isA<CompileFromSource>());

@@ -15,14 +15,6 @@ typedef RawOscUnknownCommandData = ({
   OscTerminator terminator,
 });
 
-const defaultRawColor = (tag: StyleColorTag.none, palette: 0, r: 0, g: 0, b: 0);
-
-/// Unwraps a C result, throwing on a non-success code.
-T check<T>(CResult<T> result, {String? operation}) {
-  checkCode(result.$1, operation: operation);
-  return result.$2;
-}
-
 /// Throws when [code] is a non-success result.
 @pragma('vm:prefer-inline')
 void checkCode(Result code, {String? operation}) =>
@@ -33,9 +25,6 @@ typedef CResult<T> = (Result code, T value);
 
 /// Scalar cell metadata captured by one boundary query.
 typedef RawCellSummary = ({int codepoint, int styleId, CellWide wide});
-
-/// C tagged union for a color.
-typedef RawColor = ({StyleColorTag tag, int palette, int r, int g, int b});
 
 /// An untracked native grid reference.
 typedef RawGridRef = ({int node, int x, int y});

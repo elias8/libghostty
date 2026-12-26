@@ -72,8 +72,10 @@ void main() {
         );
 
         bindings.terminalResize(terminal, 10, 6, 8, 16);
-        expect(bindings.terminalGetCols(terminal), 10);
-        expect(bindings.terminalGetRows(terminal), 6);
+        expect(
+          bindings.terminalGetGeometry(terminal),
+          const TerminalGeometry(cols: 10, rows: 6, widthPx: 80, heightPx: 96),
+        );
         expect(bindings.terminalGetWidthPx(terminal), 80);
         expect(bindings.terminalGetHeightPx(terminal), 96);
       },

@@ -8,9 +8,7 @@ import '../../generated/libghostty.g.dart' as native;
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../borrowed_utf8.dart';
-import '../native_style.dart';
 import '../result_helpers.dart';
-import '../types.dart';
 import 'utility.dart';
 
 final class const FfiUtilityBindings() implements UtilityBindings {
@@ -357,33 +355,6 @@ final class const FfiUtilityBindings() implements UtilityBindings {
   }
 
   @override
-  Style styleDefault() {
-    return using((arena) {
-      final style = arena<native.Style>();
-      native.ghostty_style_default(style);
-      return readNativeStyle(style);
-    });
-  }
-
-  @override
-  bool styleIsDefault(Style style) {
-    return using((arena) {
-      final nativeStyle = arena<native.Style>();
-      _writeColor(nativeStyle.ref.fg_color, _toRaw(style.foreground));
-      _writeColor(nativeStyle.ref.bg_color, _toRaw(style.background));
-      _writeColor(
-        nativeStyle.ref.underline_color,
-        style.underlineColor == null
-            ? defaultRawColor
-            : _toRaw(style.underlineColor!),
-      );
-      nativeStyle.ref.flags = styleFlags(style);
-      nativeStyle.ref.reserved = 0;
-      return native.ghostty_style_is_default(nativeStyle);
-    });
-  }
-
-  @override
   int unicodeCodepointWidth(int codepoint) =>
       native.ghostty_unicode_codepoint_width(codepoint);
 
@@ -413,31 +384,6 @@ final class const FfiUtilityBindings() implements UtilityBindings {
     for (var i = 0; i < 256; i++)
       RgbColor(pointer[i].r, pointer[i].g, pointer[i].b),
   ];
-
-  static RawColor _toRaw(CellColor color) => switch (color) {
-    DefaultColor() => defaultRawColor,
-    PaletteColor(:final index) => (
-      tag: StyleColorTag.palette,
-      palette: index,
-      r: 0,
-      g: 0,
-      b: 0,
-    ),
-    RgbColor(:final r, :final g, :final b) => (
-      tag: StyleColorTag.rgb,
-      palette: 0,
-      r: r,
-      g: g,
-      b: b,
-    ),
-  };
-
-  static void _writeColor(native.StyleColor target, RawColor color) {
-    target.tag = color.tag.value;
-    target.value.rgb.r = color.tag == .palette ? color.palette : color.r;
-    target.value.rgb.g = color.g;
-    target.value.rgb.b = color.b;
-  }
 
   static void _writeRgb(native.ColorRgb target, RgbColor color) {
     target

@@ -68,7 +68,6 @@ abstract interface class TerminalBindings() {
   RgbColor? terminalGetColorForegroundDefault(LibGhosttyHandle terminal);
   List<RgbColor> terminalGetColorPalette(LibGhosttyHandle terminal);
   List<RgbColor> terminalGetColorPaletteDefault(LibGhosttyHandle terminal);
-  int terminalGetCols(LibGhosttyHandle terminal);
   int terminalGetContinuationMaxBytes(LibGhosttyHandle terminal);
   bool terminalGetCursorAtPrompt(LibGhosttyHandle terminal);
   bool terminalGetCursorPendingWrap(LibGhosttyHandle terminal);
@@ -89,7 +88,6 @@ abstract interface class TerminalBindings() {
   bool? terminalGetMouseShiftCapture(LibGhosttyHandle terminal);
   MouseShape terminalGetMouseShape(LibGhosttyHandle terminal);
   String terminalGetPwd(LibGhosttyHandle terminal);
-  int terminalGetRows(LibGhosttyHandle terminal);
   int? terminalGetScrollbackMaxBytes(LibGhosttyHandle terminal);
   int? terminalGetScrollbackMaxLines(LibGhosttyHandle terminal);
   int terminalGetScrollbackRows(LibGhosttyHandle terminal);

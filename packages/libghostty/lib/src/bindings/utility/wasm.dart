@@ -10,7 +10,6 @@ import '../wasm/allocator.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
-import '../wasm/style.dart';
 import 'utility.dart';
 
 final class WasmUtilityBindings(
@@ -441,30 +440,6 @@ final class WasmUtilityBindings(
   }
 
   @override
-  Style styleDefault() {
-    final frame = _scratch.acquire();
-    try {
-      final pointer = frame.variableAddress(0, 16);
-      _exports.ghostty_style_default(pointer);
-      return readWasmStyle(_memory.view, _layout, pointer);
-    } finally {
-      frame.release();
-    }
-  }
-
-  @override
-  bool styleIsDefault(Style style) {
-    final frame = _scratch.acquire();
-    try {
-      final pointer = frame.variableAddress(0, 16);
-      _writeStyle(pointer, style);
-      return _exports.ghostty_style_is_default(pointer) != 0;
-    } finally {
-      frame.release();
-    }
-  }
-
-  @override
   int unicodeCodepointWidth(int codepoint) =>
       _exports.ghostty_unicode_codepoint_width(codepoint);
 
@@ -523,33 +498,5 @@ final class WasmUtilityBindings(
     _memory.writeU8(pointer + _layout.colorRgbR, color.r);
     _memory.writeU8(pointer + _layout.colorRgbG, color.g);
     _memory.writeU8(pointer + _layout.colorRgbB, color.b);
-  }
-
-  void _writeStyle(int pointer, Style style) {
-    _writeStyleColor(pointer, style.foreground);
-    _writeStyleColor(pointer + 4, style.background);
-    _writeStyleColor(pointer + 8, style.underlineColor);
-    _memory.writeU16(pointer + 12, styleFlags(style));
-    _memory.writeU16(pointer + 14, 0);
-  }
-
-  void _writeStyleColor(int address, CellColor? color) {
-    switch (color) {
-      case RgbColor(:final r, :final g, :final b):
-        _memory.writeU8(address, StyleColorTag.rgb.value);
-        _memory.writeU8(address + 1, r);
-        _memory.writeU8(address + 2, g);
-        _memory.writeU8(address + 3, b);
-      case PaletteColor(:final index):
-        _memory.writeU8(address, StyleColorTag.palette.value);
-        _memory.writeU8(address + 1, index);
-        _memory.writeU8(address + 2, 0);
-        _memory.writeU8(address + 3, 0);
-      case DefaultColor() || null:
-        _memory.writeU8(address, StyleColorTag.none.value);
-        _memory.writeU8(address + 1, 0);
-        _memory.writeU8(address + 2, 0);
-        _memory.writeU8(address + 3, 0);
-    }
   }
 }

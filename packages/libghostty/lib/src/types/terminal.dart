@@ -4,12 +4,10 @@ import 'package:meta/meta.dart';
 
 import '../generated/libghostty_enums.g.dart';
 
-/// One binary-safe representation in an atomic clipboard write.
+/// Clipboard data in one MIME type.
 ///
-/// The bytes have already been decoded from any protocol encoding and are
-/// copied into Dart-owned memory before the callback runs. Empty [data] is an
-/// explicit empty representation; it does not request that the clipboard be
-/// cleared.
+/// The callback receives a copy of the decoded bytes. Empty [data] supplies
+/// an empty value for this type. It does not clear the clipboard.
 @immutable
 final class const ClipboardContent({
   /// MIME type of the representation.
@@ -81,10 +79,11 @@ final class const ClipboardWrite({
   final bool canRemember = false,
 });
 
-/// An image decoded from PNG into top-to-bottom RGBA pixel bytes.
+/// The pixels returned by a PNG decoder.
 ///
-/// Return this from the PNG decoder callback. The binding copies [rgba] into
-/// memory owned by libghostty before returning from the callback.
+/// Both dimensions must be positive. Supply four bytes per pixel in red,
+/// green, blue, alpha order, starting at the top left of the image.
+/// The binding copies [rgba] before the callback returns.
 @immutable
 final class const DecodedImage({
   /// Image width in pixels.
@@ -122,8 +121,7 @@ final class const DesktopNotification({
 
 /// Primary device attributes (DA1) response data.
 ///
-/// Response format: CSI ? Pp ; Ps... c
-/// where Pp is the conformance level and Ps are feature codes.
+/// In `CSI ? Pp ; Ps... c`, Pp is the conformance level and Ps lists features.
 @immutable
 final class const DeviceAttributesPrimary({
   /// Conformance level (Pp parameter). For example, 62 for VT220.
@@ -152,7 +150,7 @@ final class const DeviceAttributesResponse({
 
 /// Secondary device attributes (DA2) response data.
 ///
-/// Response format: CSI > Pp ; Pv ; Pc c
+/// Encoded as `CSI > Pp ; Pv ; Pc c`.
 @immutable
 final class const DeviceAttributesSecondary({
   /// Terminal type identifier (Pp). For example, 1 for VT220.
