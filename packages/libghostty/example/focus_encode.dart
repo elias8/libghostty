@@ -1,8 +1,9 @@
 import 'package:libghostty/libghostty.dart';
 
 void main() {
-  final gained = FocusEvent.gained.encode();
-  final lost = FocusEvent.lost.encode();
-  print('Focus gained: ${gained.codeUnits}');
-  print('Focus lost: ${lost.codeUnits}');
+  // Send these reports only when the program requests focus events.
+  for (final event in FocusEvent.values) {
+    final report = event.encode();
+    print('Focus ${event.name}: ${report.replaceAll('\x1b', 'ESC')}');
+  }
 }

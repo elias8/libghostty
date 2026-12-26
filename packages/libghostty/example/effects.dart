@@ -1,24 +1,24 @@
-import 'dart:typed_data';
+import 'dart:convert';
 
 import 'package:libghostty/libghostty.dart';
 
 void main() {
   final terminal = Terminal(cols: 80, rows: 24);
+  try {
+    terminal.onTitleChanged = () => print('Title: ${terminal.title}');
+    terminal.onBell = () => print('Bell');
 
-  terminal.onWritePty = (data) {
-    print('PTY response: ${data.length} bytes');
-  };
+    // Show the escape character as ESC here. In an app, send the original
+    // bytes back to the program.
+    terminal.onWritePty = (bytes) {
+      final reply = ascii.decode(bytes).replaceAll('\x1b', 'ESC');
+      print('Cursor position reply: $reply');
+    };
 
-  terminal.onBell = () {
-    print('Bell!');
-  };
-
-  terminal.onTitleChanged = () {
-    print('Title changed: ${terminal.title}');
-  };
-
-  terminal.write(Uint8List.fromList('\x1b]2;My Terminal\x07'.codeUnits));
-  terminal.write(Uint8List.fromList([0x07]));
-
-  terminal.dispose();
+    terminal.write(utf8.encode('\x1b]2;Build\x07')); // Set the title.
+    terminal.write(utf8.encode('Done!\x07')); // Ring the bell.
+    terminal.write(utf8.encode('\x1b[6n')); // Request the cursor position.
+  } finally {
+    terminal.dispose();
+  }
 }
