@@ -243,9 +243,6 @@ final class WasmTerminalBindings(
       _getPalette(terminal, .colorPaletteDefault);
 
   @override
-  int terminalGetCols(LibGhosttyHandle terminal) => _getU16(terminal, .cols);
-
-  @override
   int terminalGetContinuationMaxBytes(LibGhosttyHandle terminal) =>
       _getU32(terminal, .continuationMaxBytes);
 
@@ -404,9 +401,6 @@ final class WasmTerminalBindings(
   @override
   String terminalGetPwd(LibGhosttyHandle terminal) =>
       _getString(terminal, .pwd);
-
-  @override
-  int terminalGetRows(LibGhosttyHandle terminal) => _getU16(terminal, .rows);
 
   @override
   int? terminalGetScrollbackMaxBytes(LibGhosttyHandle terminal) =>

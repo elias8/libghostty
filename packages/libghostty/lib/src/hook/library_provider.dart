@@ -15,9 +15,6 @@ String libraryExtension(OS os) => switch (os) {
   _ => 'so',
 };
 
-/// Environment variable for local Ghostty source path.
-const ghosttySrcEnvKey = 'GHOSTTY_SRC';
-
 /// Download method for Ghostty source.
 enum SourceLocation() {
   /// Download tarball from GitHub, extract, apply patches.
@@ -60,16 +57,6 @@ sealed class const LibraryProvider() {
     }
 
     return DownloadPrebuilt(input);
-  }
-
-  /// Checks if Zig is installed and available on PATH.
-  static bool zigAvailable() {
-    try {
-      final result = Process.runSync('zig', ['version']);
-      return result.exitCode == 0;
-    } on ProcessException {
-      return false;
-    }
   }
 }
 

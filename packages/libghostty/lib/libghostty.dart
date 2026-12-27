@@ -1,17 +1,11 @@
-/// Framework-independent terminal emulation powered by libghostty.
+/// Terminal emulation for Dart.
 ///
-/// The package exposes idiomatic Dart values and resource types over the
-/// libghostty C ABI. Native applications load libghostty through package build
-/// hooks. Web applications must call [initializeForWeb] with a compatible Wasm
-/// artifact before constructing resources.
+/// Pass program output to [Terminal.write]. Use [Formatter] to extract text,
+/// [RenderState] to draw the screen, and [Search] to find text in scrollback.
 ///
-/// Dispose owned resources such as [Terminal], [RenderState], and encoders when
-/// they are no longer needed. Borrowed views, including [GridRef] and
-/// [KittyImage], must be reacquired after a terminal mutation invalidates them.
-///
-/// ```dart
-/// import 'package:libghostty/libghostty.dart';
-/// ```
+/// On the web, await [initializeForWeb] before creating a terminal.
+/// Call `dispose()` on the resources you create when you finish using them.
+/// Look up cells and images again after changing the terminal.
 library;
 
 export 'package:listen/listen.dart' show Listenable;

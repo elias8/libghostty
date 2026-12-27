@@ -38,7 +38,7 @@ void main() {
           () => bindings.terminalNew(0, 2),
           throwsA(isA<InvalidValueException>()),
         );
-        expect(bindings.terminalGetRows(terminal), 2);
+        expect(bindings.terminalGetGeometry(terminal).rows, 2);
       } finally {
         bindings.terminalFree(terminal);
       }

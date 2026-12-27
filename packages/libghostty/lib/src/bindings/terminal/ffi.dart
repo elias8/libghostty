@@ -214,9 +214,6 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _getPalette(terminal, .colorPaletteDefault);
 
   @override
-  int terminalGetCols(LibGhosttyHandle terminal) => _getU16(terminal, .cols);
-
-  @override
   int terminalGetContinuationMaxBytes(LibGhosttyHandle terminal) =>
       _getSize(terminal, .continuationMaxBytes, requiredValue: true)!;
 
@@ -359,9 +356,6 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
   @override
   String terminalGetPwd(LibGhosttyHandle terminal) =>
       _getString(terminal, .pwd, requiredValue: true)!;
-
-  @override
-  int terminalGetRows(LibGhosttyHandle terminal) => _getU16(terminal, .rows);
 
   @override
   int? terminalGetScrollbackMaxBytes(LibGhosttyHandle terminal) =>
