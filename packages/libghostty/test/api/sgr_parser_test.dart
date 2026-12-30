@@ -48,25 +48,20 @@ void main() {
       });
 
       test('returns simple attributes', () {
-        final bold = parser.parse([1]);
-        expect(bold, hasLength(1));
-        expect(bold.first, hasTag(SgrAttributeTag.bold));
-
-        final italic = parser.parse([3]);
-        expect(italic, hasLength(1));
-        expect(italic.first, hasTag(SgrAttributeTag.italic));
-
-        final reset = parser.parse([0]);
-        expect(reset, hasLength(1));
-        expect(reset.first, hasTag(SgrAttributeTag.unset));
-
-        final strikethrough = parser.parse([9]);
-        expect(strikethrough, hasLength(1));
-        expect(strikethrough.first, hasTag(SgrAttributeTag.strikethrough));
-
-        final inverse = parser.parse([7]);
-        expect(inverse, hasLength(1));
-        expect(inverse.first, hasTag(SgrAttributeTag.inverse));
+        const tags = <int, SgrAttributeTag>{
+          1: .bold,
+          3: .italic,
+          0: .unset,
+          9: .strikethrough,
+          7: .inverse,
+        };
+        for (final entry in tags.entries) {
+          expect(
+            parser.parse([entry.key]).single.tag,
+            entry.value,
+            reason: 'SGR ${entry.key}',
+          );
+        }
       });
 
       test('returns color attributes', () {
@@ -113,12 +108,20 @@ void main() {
         expect(attrs[1].color, const RgbColor(51, 51, 51));
       });
 
-      test('can be called repeatedly', () {
-        final first = parser.parse([1]);
-        expect(first.first, hasTag(SgrAttributeTag.bold));
+      test('returned unknown parameters survive reuse and disposal', () {
+        final params = [1, 9999];
+        final attrs = parser.parse(params);
+        expect(attrs.map((a) => a.tag), [
+          SgrAttributeTag.bold,
+          SgrAttributeTag.unknown,
+        ]);
 
-        final second = parser.parse([3]);
-        expect(second.first, hasTag(SgrAttributeTag.italic));
+        params[1] = 0;
+        expect(parser.parse([3]).single.tag, SgrAttributeTag.italic);
+        parser.dispose();
+
+        expect(attrs.last.unknownFull, [1, 9999]);
+        expect(attrs.last.unknownPartial, [9999]);
       });
     });
 

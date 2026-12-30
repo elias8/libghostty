@@ -23,7 +23,7 @@ void main() {
       encoder.dispose();
     });
 
-    group('encode', () {
+    group('encode / encodeBytes', () {
       test(
         'preserves legacy report bytes and independent buffer ownership',
         () {
@@ -112,27 +112,6 @@ void main() {
         expect(result, '\x1b[<0;4;3M');
       });
 
-      test('returns SGR sequence with manual tracking and format', () {
-        encoder.setTrackingMode(MouseTrackingMode.normal);
-        encoder.setFormat(MouseFormat.sgr);
-        encoder.setSize(
-          const MouseEncoderSize(
-            screenWidth: 640,
-            screenHeight: 384,
-            cellWidth: 8,
-            cellHeight: 16,
-          ),
-        );
-
-        event
-          ..action = MouseAction.press
-          ..button = MouseButton.left
-          ..setPosition(x: 24.0, y: 32.0);
-
-        final result = encoder.encode(event);
-        expect(result, '\x1b[<0;4;3M');
-      });
-
       test('suppresses repeat motion after syncing the same settings', () {
         final terminal = Terminal(cols: 80, rows: 24);
         addTearDown(terminal.dispose);
@@ -179,52 +158,61 @@ void main() {
       }
     });
 
-    group('setSize', () {
-      test('accepts padding values', () {
-        encoder.setSize(
+    test('reports cell coordinates relative to the padded grid', () {
+      encoder
+        ..setTrackingMode(MouseTrackingMode.normal)
+        ..setFormat(MouseFormat.sgr)
+        ..setSize(
           const MouseEncoderSize(
-            screenWidth: 800,
-            screenHeight: 600,
+            screenWidth: 640,
+            screenHeight: 384,
             cellWidth: 8,
             cellHeight: 16,
-            paddingTop: 4,
-            paddingBottom: 4,
-            paddingLeft: 4,
-            paddingRight: 4,
           ),
         );
+      event.setPosition(x: 24, y: 32);
+      expect(encoder.encode(event), '\x1b[<0;4;3M');
 
-        expect(encoder.encode(event), isEmpty);
-      });
+      encoder.setSize(
+        const MouseEncoderSize(
+          screenWidth: 640,
+          screenHeight: 384,
+          cellWidth: 8,
+          cellHeight: 16,
+          paddingTop: 16,
+          paddingBottom: 4,
+          paddingLeft: 8,
+          paddingRight: 4,
+        ),
+      );
+      expect(encoder.encode(event), '\x1b[<0;3;2M');
     });
 
-    group('reset', () {
-      test('clears motion deduplication and preserves configured options', () {
-        encoder
-          ..setTrackingMode(MouseTrackingMode.any)
-          ..setFormat(MouseFormat.sgr)
-          ..setSize(
-            const MouseEncoderSize(
-              screenWidth: 640,
-              screenHeight: 384,
-              cellWidth: 8,
-              cellHeight: 16,
-            ),
-          )
-          ..setTrackLastCell(enabled: true);
-        event
-          ..action = MouseAction.motion
-          ..clearButton()
-          ..setPosition(x: 24.0, y: 32.0);
+    test('reset clears motion deduplication and keeps configured options', () {
+      encoder
+        ..setTrackingMode(MouseTrackingMode.any)
+        ..setFormat(MouseFormat.sgr)
+        ..setSize(
+          const MouseEncoderSize(
+            screenWidth: 640,
+            screenHeight: 384,
+            cellWidth: 8,
+            cellHeight: 16,
+          ),
+        )
+        ..setTrackLastCell(enabled: true);
+      event
+        ..action = MouseAction.motion
+        ..clearButton()
+        ..setPosition(x: 24.0, y: 32.0);
 
-        expect(encoder.encode(event), '\x1b[<35;4;3M');
-        expect(encoder.encode(event), isEmpty);
+      expect(encoder.encode(event), '\x1b[<35;4;3M');
+      expect(encoder.encode(event), isEmpty);
 
-        encoder.reset();
+      encoder.reset();
 
-        expect(encoder.encode(event), '\x1b[<35;4;3M');
-        expect(encoder.encode(event), isEmpty);
-      });
+      expect(encoder.encode(event), '\x1b[<35;4;3M');
+      expect(encoder.encode(event), isEmpty);
     });
 
     group('dispose', () {

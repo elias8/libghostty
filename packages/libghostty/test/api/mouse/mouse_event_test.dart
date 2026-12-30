@@ -19,15 +19,13 @@ void main() {
       }
     });
 
-    group('constructor', () {
-      test('initializes default state', () {
-        expect(event.action, MouseAction.press);
-        expect(event.button, isNull);
-        expect(event.mods, const Mods.none());
-      });
+    test('initializes default state', () {
+      expect(event.action, MouseAction.press);
+      expect(event.button, isNull);
+      expect(event.mods, const Mods.none());
     });
 
-    group('accessors', () {
+    group('properties', () {
       test('store latest values', () {
         event.action = MouseAction.release;
         expect(event.action, MouseAction.release);

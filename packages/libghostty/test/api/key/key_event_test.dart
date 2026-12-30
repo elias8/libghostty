@@ -19,18 +19,16 @@ void main() {
       expect(event.unshiftedCodepoint, 65);
     });
 
-    group('constructor', () {
-      test('initializes default state', () {
-        expect(event.action, KeyAction.press);
-        expect(event.key, Key.unidentified);
-        expect(event.mods, const Mods.none());
-        expect(event.composing, isFalse);
-        expect(event.utf8, isNull);
-        expect(event.unshiftedCodepoint, 0);
-      });
+    test('initializes default state', () {
+      expect(event.action, KeyAction.press);
+      expect(event.key, Key.unidentified);
+      expect(event.mods, const Mods.none());
+      expect(event.composing, isFalse);
+      expect(event.utf8, isNull);
+      expect(event.unshiftedCodepoint, 0);
     });
 
-    group('accessors', () {
+    group('properties', () {
       test('store latest scalar values', () {
         event.action = KeyAction.press;
         expect(event.action, KeyAction.press);
@@ -70,16 +68,14 @@ void main() {
       });
     });
 
-    group('mutation', () {
-      test('preserves unrelated properties when key changes', () {
-        event.action = KeyAction.press;
-        event.key = Key.a;
-        expect(event.key, Key.a);
+    test('preserves unrelated properties when key changes', () {
+      event.action = KeyAction.release;
+      event.key = Key.a;
+      expect(event.key, Key.a);
 
-        event.key = Key.b;
-        expect(event.key, Key.b);
-        expect(event.action, KeyAction.press);
-      });
+      event.key = Key.b;
+      expect(event.key, Key.b);
+      expect(event.action, KeyAction.release);
     });
 
     group('dispose', () {
