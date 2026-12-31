@@ -394,8 +394,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// The active screen's Kitty image storage limit in bytes.
   ///
-  /// Set this to zero to disable Kitty graphics or null to restore the
-  /// default limit. If the new limit evicts images from the active screen,
+  /// The setter applies to all initialized screens. Zero disables graphics
+  /// and clears storage. Null restores the default. The library clamps
+  /// limits larger than the address space to its maximum. Negative values
+  /// throw [RangeError]. Setting the limit on a build without Kitty graphics
+  /// throws [UnsupportedException].
+  ///
+  /// If the new limit evicts images from the active screen,
   /// listeners are notified in a microtask.
   ///
   /// Returns null if the library was built without Kitty graphics support.
@@ -406,7 +411,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   set kittyImageStorageLimit(int? value) {
-    _checkLimit(value);
+    if (value != null) RangeError.checkNotNegative(value, 'value');
     final previous = kittyImageStorageLimit;
     final generation = previous != null && (value == null || value < previous)
         ? KittyGraphics.of(this)?.generation
@@ -1338,6 +1343,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   /// Enables or disables the file medium for Kitty image loading.
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittyFileMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumFile(
       _mutatingHandle(),
@@ -1346,6 +1353,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   /// Enables or disables the shared memory medium for Kitty image loading.
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittySharedMemMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumSharedMem(
       _mutatingHandle(),
@@ -1363,6 +1372,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```dart
   /// terminal.setKittyTempFileDirectory('/tmp/terminal-images');
   /// ```
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittyTempFileDirectory(String? directory) {
     bindings.terminal.terminalSetKittyImageMediumTempFile(
       _mutatingHandle(),

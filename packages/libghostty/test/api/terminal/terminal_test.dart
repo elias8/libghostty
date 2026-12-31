@@ -618,6 +618,26 @@ void main() {
       });
     });
 
+    group('setKittyTempFileDirectory', () {
+      test('sets and disables the temporary directory', () {
+        terminal.setKittyTempFileDirectory('');
+        expect(terminal.kittyTempFileDirectory, isEmpty);
+        terminal.setKittyTempFileDirectory('/tmp/kitty');
+        expect(terminal.kittyTempFileDirectory, '/tmp/kitty');
+        terminal.setKittyTempFileDirectory(null);
+        expect(terminal.kittyTempFileDirectory, isEmpty);
+      });
+
+      test('throws for a directory above the native capacity', () {
+        final directory = List.filled(128 * 1024, 'a').join();
+
+        expect(
+          () => terminal.setKittyTempFileDirectory(directory),
+          throwsA(isA<OutOfMemoryException>()),
+        );
+      });
+    });
+
     group('terminfoName', () {
       test('answers and clears XTGETTCAP TN queries', () {
         final output = <Uint8List>[];

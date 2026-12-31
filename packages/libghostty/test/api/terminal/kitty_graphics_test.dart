@@ -10,6 +10,31 @@ void main() {
   setUpAll(() => testEnvironment);
 
   group('Terminal', () {
+    group('kittyImageStorageLimit', () {
+      late Terminal terminal;
+
+      setUp(() {
+        terminal = Terminal(cols: 80, rows: 24);
+      });
+
+      tearDown(() => terminal.dispose());
+
+      test('image storage takes a 64-bit limit even on Wasm', () {
+        expect(() => terminal.kittyImageStorageLimit = -1, throwsRangeError);
+        terminal.kittyImageStorageLimit = 0x100000000;
+        expect(
+          terminal.kittyImageStorageLimit,
+          isBrowser ? 0xffffffff : anyOf(0xffffffff, 0x100000000),
+        );
+        if (isBrowser) {
+          terminal.kittyImageStorageLimit = double.maxFinite.toInt();
+          expect(terminal.kittyImageStorageLimit, 0xffffffff);
+        }
+        terminal.kittyImageStorageLimit = null;
+        expect(terminal.kittyImageStorageLimit, 10000000);
+      });
+    });
+
     group('kittyGraphics', () {
       late Terminal terminal;
 

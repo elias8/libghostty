@@ -708,32 +708,25 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
   void terminalSetKittyImageMediumFile(
     LibGhosttyHandle terminal, {
     bool? enabled,
-  }) => terminalKittySet(
-    () => _setBool(terminal, .kittyImageMediumFile, enabled),
-  );
+  }) => _setBool(terminal, .kittyImageMediumFile, enabled);
 
   @override
   void terminalSetKittyImageMediumSharedMem(
     LibGhosttyHandle terminal, {
     bool? enabled,
-  }) => terminalKittySet(
-    () => _setBool(terminal, .kittyImageMediumSharedMem, enabled),
-  );
+  }) => _setBool(terminal, .kittyImageMediumSharedMem, enabled);
 
   @override
   void terminalSetKittyImageMediumTempFile(
     LibGhosttyHandle terminal,
     String? directory,
-  ) => terminalKittySet(
-    () => _setString(terminal, .kittyImageMediumTempFile, directory),
-  );
+  ) => _setString(terminal, .kittyImageMediumTempFile, directory);
 
   @override
   void terminalSetKittyImageStorageLimit(
     LibGhosttyHandle terminal,
     int? limit,
-  ) =>
-      terminalKittySet(() => _setU64(terminal, .kittyImageStorageLimit, limit));
+  ) => _setU64(terminal, .kittyImageStorageLimit, limit);
 
   @override
   void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) =>
