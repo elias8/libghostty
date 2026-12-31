@@ -16,7 +16,7 @@ void main() {
   setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
-  group('WasmFormatterBindings', () {
+  group('WasmFormatterBindings.formatterFormat', () {
     const handle = LibGhosttyHandle.fromAddress(64);
     late OutputBufferFault fault;
     late WasmFormatterBindings bindings;
