@@ -10,12 +10,10 @@ void main() {
   setUpAll(() => testEnvironment);
 
   group('LibGhosttyBuildInfo', () {
-    group('instance', () {
-      test('returns consistent singleton', () {
-        final a = LibGhosttyBuildInfo.instance;
-        final b = LibGhosttyBuildInfo.instance;
-        expect(identical(a, b), isTrue);
-      });
+    test('returns the same singleton instance', () {
+      final a = LibGhosttyBuildInfo.instance;
+      final b = LibGhosttyBuildInfo.instance;
+      expect(identical(a, b), isTrue);
     });
 
     test(
@@ -23,6 +21,9 @@ void main() {
       () {
         final info = LibGhosttyBuildInfo.instance;
         expect(LibGhostty.version, info.versionString);
+        expect(info.versionMajor, isNonNegative);
+        expect(info.versionMinor, isNonNegative);
+        expect(info.versionPatch, isNonNegative);
         final version =
             '${info.versionMajor}.${info.versionMinor}.${info.versionPatch}'
             '${info.versionPre.isEmpty ? '' : '-${info.versionPre}'}'
@@ -34,6 +35,9 @@ void main() {
     test('reports each feature from the loaded library', () {
       final info = LibGhosttyBuildInfo.instance;
       final features = <BuildInfo, bool>{
+        BuildInfo.simd: info.simd,
+        BuildInfo.kittyGraphics: info.kittyGraphics,
+        BuildInfo.tmuxControlMode: info.tmuxControlMode,
         BuildInfo.featureSnapshot: info.featureSnapshot,
         BuildInfo.featureFormatter: info.featureFormatter,
         BuildInfo.featureSelection: info.featureSelection,
@@ -54,19 +58,11 @@ void main() {
       if (isBrowser) expect(info.kittyGraphics, isTrue);
     });
 
-    group('fields', () {
-      test('return typed values', () {
-        final info = LibGhosttyBuildInfo.instance;
-        expect(info.simd, isA<bool>());
-        expect(info.kittyGraphics, isA<bool>());
-        expect(info.tmuxControlMode, isA<bool>());
-        expect(info.optimizeMode, isA<OptimizeMode>());
-        expect(info.versionString, isNotEmpty);
-        expect(info.versionMajor, greaterThanOrEqualTo(0));
-        expect(info.versionMinor, greaterThanOrEqualTo(0));
-        expect(info.versionPatch, greaterThanOrEqualTo(0));
-        expect(info.versionBuild, isA<String>());
-      });
+    test('reports the linked optimization mode', () {
+      expect(
+        LibGhosttyBuildInfo.instance.optimizeMode.value,
+        bindings.utility.buildInfo(BuildInfo.optimize),
+      );
     });
   });
 }

@@ -4,7 +4,7 @@ library;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:libghostty/libghostty.dart' show DecodedImage;
+import 'package:libghostty/libghostty.dart' show Terminal;
 import 'package:libghostty/src/bindings/system/ffi.dart';
 import 'package:test/test.dart';
 
@@ -30,20 +30,34 @@ void main() {
         system.sysClearPngDecoder();
       });
 
-      system.sysSetLogCallback((_, _, _) {});
-      expect(system.sysSetLogToStderr, returnsNormally);
+      final terminal = Terminal(cols: 8, rows: 2)
+        ..kittyImageStorageLimit = 1 << 20;
+      addTearDown(terminal.dispose);
+      var decodes = 0;
+      final logs = <String>[];
+      system.sysSetLogCallback((_, _, message) => logs.add(message));
+      system.sysSetLogToStderr();
+      system.sysSetPngDecoder((_) {
+        decodes++;
+        return null;
+      });
+      system.sysSetLogCallback((_, _, message) => logs.add(message));
+      system.sysClearLogCallback();
 
-      system.sysSetPngDecoder(
-        (_) => DecodedImage(
-          width: 1,
-          height: 1,
-          rgba: Uint8List.fromList([0, 0, 0, 255]),
-        ),
+      final logTrigger = Uint8List.fromList('\x1b[9K'.codeUnits);
+      terminal.write(logTrigger);
+      const png =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+      terminal.write(
+        Uint8List.fromList('\x1b_Gf=100,a=t,i=1;$png\x1b\\'.codeUnits),
       );
-      system.sysSetLogCallback((_, _, _) {});
+      expect(decodes, 1);
+      expect(logs, isEmpty);
 
-      expect(system.sysClearLogCallback, returnsNormally);
-      expect(system.sysClearPngDecoder, returnsNormally);
+      system.sysSetLogCallback((_, _, message) => logs.add(message));
+      system.sysClearPngDecoder();
+      terminal.write(logTrigger);
+      expect(logs.single, contains('invalid erase line command'));
     });
   });
 }
