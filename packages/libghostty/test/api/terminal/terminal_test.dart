@@ -948,13 +948,18 @@ void main() {
         expect(events, [true, false, true, false]);
       });
 
-      test('reports synchronized output start and end', () {
-        final events = <bool>[];
-        terminal.onRenderHold = events.add;
+      test('uses the current callback at each boundary in one write', () {
+        final events = <String>[];
+        terminal.onRenderHold = (held) {
+          events.add('first $held');
+          terminal.onRenderHold = (held) {
+            events.add('second $held');
+            terminal.onRenderHold = null;
+          };
+        };
+        terminal.write(utf8.encode('\x1b[?2026h\x1b[?2026l' * 2));
 
-        terminal.write(Uint8List.fromList('\x1b[?2026h\x1b[?2026l'.codeUnits));
-
-        expect(events, [true, false]);
+        expect(events, ['first true', 'second false']);
       });
     });
 
@@ -1216,21 +1221,22 @@ void main() {
         );
       });
 
-      test('rethrows the first of multiple callback errors', () {
+      test('runs the replacement handler and rethrows the first error', () {
         final first = StateError('first failure');
-        final second = StateError('second failure');
-        final errors = [first, second].iterator;
+        var replacementCalls = 0;
         terminal.onBell = () {
-          errors.moveNext();
-          throw errors.current;
+          terminal.onBell = () {
+            replacementCalls++;
+            throw StateError('second failure');
+          };
+          throw first;
         };
 
         expect(
           () => terminal.write(Uint8List.fromList([0x07, 0x07])),
           throwsA(same(first)),
         );
-
-        expect(errors.moveNext(), isFalse);
+        expect(replacementCalls, 1);
       });
 
       test('finishes terminal mutation before rethrowing', () {

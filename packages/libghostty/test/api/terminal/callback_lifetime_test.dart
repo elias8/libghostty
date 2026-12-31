@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import '../../helpers/setup.dart';
 
 void main() {
-  group('Terminal callbacks', () {
+  group('Terminal', () {
     setUp(() => testEnvironment);
 
     test('retains self-capturing callbacks until replacement or clear', () {
@@ -80,6 +80,159 @@ void main() {
       expect(terminal.dispose, returnsNormally);
       expect(() => terminal.onBell = () {}, throwsStateError);
       expect(() => terminal.onBell = null, throwsStateError);
+    });
+
+    group('onWritePty', () {
+      late Terminal terminal;
+      late List<int> output;
+
+      setUp(() {
+        terminal = Terminal(cols: 80, rows: 24);
+        output = [];
+        terminal.onWritePty = output.addAll;
+      });
+
+      tearDown(() => terminal.dispose());
+
+      test('uses a replacement enquiry handler in the same write', () {
+        terminal.onEnquiry = () {
+          terminal.onEnquiry = () {
+            terminal.onEnquiry = null;
+            return Uint8List.fromList([2, 3]);
+          };
+          return Uint8List.fromList([1]);
+        };
+
+        terminal.write(Uint8List.fromList([5, 5, 5]));
+
+        expect(output, [1, 2, 3]);
+      });
+
+      test('reply registered during a write survives self clear', () {
+        terminal.onBell = () {
+          terminal.onEnquiry = () {
+            terminal.onEnquiry = null;
+            return Uint8List.fromList([0x61]);
+          };
+        };
+
+        terminal.write(Uint8List.fromList([7, 5]));
+
+        expect(output, [0x61]);
+
+        terminal.write(Uint8List.fromList([5]));
+
+        expect(output, [0x61]);
+      });
+
+      test('empty enquiry emits no PTY bytes', () {
+        terminal.onEnquiry = () => Uint8List(0);
+
+        terminal.write(Uint8List.fromList([5]));
+
+        expect(output, isEmpty);
+        terminal.onEnquiry = () => Uint8List.fromList([0x61]);
+
+        terminal.write(Uint8List.fromList([5]));
+
+        expect(output, [0x61]);
+      });
+
+      test('empty version reply uses the default version', () {
+        final query = Uint8List.fromList('\x1b[>q'.codeUnits);
+
+        terminal.write(query);
+        final defaultReply = List<int>.of(output);
+        expect(defaultReply, isNotEmpty);
+
+        output.clear();
+        terminal.onXtversion = () => '';
+
+        terminal.write(query);
+
+        expect(output, defaultReply);
+      });
+
+      for (final version in [false, true]) {
+        final callback = version ? 'version' : 'enquiry';
+        for (final replace in [false, true]) {
+          final action = replace ? 'replaces' : 'clears';
+          test('keeps reply when $callback callback $action itself', () {
+            String reply() {
+              if (version) {
+                terminal.onXtversion = null;
+                if (replace) terminal.onXtversion = () => 'second';
+              } else {
+                terminal.onEnquiry = null;
+                if (replace) {
+                  terminal.onEnquiry = () =>
+                      Uint8List.fromList('second'.codeUnits);
+                }
+              }
+              return 'first';
+            }
+
+            if (version) {
+              terminal.onXtversion = reply;
+            } else {
+              terminal.onEnquiry = () => Uint8List.fromList(reply().codeUnits);
+            }
+
+            final query = Uint8List.fromList(
+              version ? '\x1b[>q'.codeUnits : [5],
+            );
+
+            terminal.write(query);
+
+            expect(
+              output,
+              (version ? '\x1bP>|first\x1b\\' : 'first').codeUnits,
+            );
+            if (replace) {
+              output.clear();
+              terminal.write(query);
+              expect(
+                output,
+                (version ? '\x1bP>|second\x1b\\' : 'second').codeUnits,
+              );
+            }
+          });
+        }
+
+        test('keeps a thrown error when $callback callback clears itself', () {
+          final query = Uint8List.fromList(version ? '\x1b[>q'.codeUnits : [5]);
+
+          terminal.write(query);
+          final defaultReply = List<int>.of(output);
+
+          output.clear();
+          final error = StateError('reply failed');
+
+          Never reply() {
+            if (version) {
+              terminal.onXtversion = null;
+            } else {
+              terminal.onEnquiry = null;
+            }
+            throw error;
+          }
+
+          if (version) {
+            terminal.onXtversion = reply;
+          } else {
+            terminal.onEnquiry = reply;
+          }
+          expect(() => terminal.write(query), throwsA(same(error)));
+
+          expect(output, defaultReply);
+
+          output.clear();
+
+          terminal.write(query);
+
+          expect(output, defaultReply);
+        });
+      }
     });
   });
 }

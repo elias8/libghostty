@@ -736,21 +736,8 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       terminalKittySet(() => _setU64(terminal, .kittyImageStorageLimit, limit));
 
   @override
-  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) {
-    final callable = callback == null
-        ? null
-        : NativeCallable<native.TerminalBellFnFunction>.isolateLocal((
-            native.Terminal terminal,
-            Pointer<Void> userdata,
-          ) {
-            try {
-              callback();
-            } on Object catch (error, stackTrace) {
-              _errors.capture(error, stackTrace);
-            }
-          });
-    _replaceCallback(terminal, .bell, callable);
-  }
+  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) =>
+      _setVoidCallback(terminal, .bell, callback);
 
   @override
   void terminalSetOnClipboardRead(
