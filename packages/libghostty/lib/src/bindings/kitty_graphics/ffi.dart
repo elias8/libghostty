@@ -19,6 +19,19 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
   );
 
   @override
+  int? kittyGraphicsAnimationTick(LibGhosttyHandle graphics, int nowMs) {
+    final out = _scratch.value.multi;
+    final result = ghostty_kitty_graphics_animation_tick(
+      Pointer.fromAddress(graphics.value),
+      nowMs,
+      out,
+    );
+    if (result == .noValue || result == .unsupported) return null;
+    checkCode(result, operation: 'ghostty_kitty_graphics_animation_tick');
+    return out.value;
+  }
+
+  @override
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {
     final out = _scratch.value.multi.cast<Pointer<KittyGraphicsImpl>>();
     final result = ghostty_terminal_get(
@@ -75,56 +88,6 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
   }
 
   @override
-  KittyImageCompression kittyGraphicsImageGetCompression(
-    LibGhosttyHandle image,
-  ) {
-    return .fromValue(_imageGetU32(image, .compression));
-  }
-
-  @override
-  KittyImageFormat kittyGraphicsImageGetFormat(LibGhosttyHandle image) {
-    return .fromValue(_imageGetU32(image, .format));
-  }
-
-  @override
-  int kittyGraphicsImageGetGeneration(LibGhosttyHandle image) =>
-      _imageGetU64(image, .generation);
-
-  @override
-  int kittyGraphicsImageGetHeight(LibGhosttyHandle image) =>
-      _imageGetU32(image, .height);
-
-  @override
-  int kittyGraphicsImageGetId(LibGhosttyHandle image) =>
-      _imageGetU32(image, .id);
-
-  @override
-  int kittyGraphicsImageGetNumber(LibGhosttyHandle image) =>
-      _imageGetU32(image, .number);
-
-  @override
-  int kittyGraphicsImageGetPixelData(
-    LibGhosttyHandle image,
-    Uint8List destination,
-  ) {
-    final source = _imagePixelDataView(image);
-    if (destination.length < source.length) {
-      throw RangeError.range(
-        destination.length,
-        source.length,
-        null,
-        'destination.length',
-      );
-    }
-    destination.setRange(0, source.length, source);
-    return source.length;
-  }
-
-  @override
-  int kittyGraphicsImageGetWidth(LibGhosttyHandle image) =>
-      _imageGetU32(image, .width);
-
-  @override
   KittyPlacement kittyGraphicsPlacementGet(
     LibGhosttyHandle iterator,
     LibGhosttyHandle graphics,
@@ -134,30 +97,12 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
       checkResultCode(Result.invalidValue.value);
     }
     final scratch = _scratch.value;
-    const keys = <KittyGraphicsPlacementData>[
-      .imageId,
-      .placementId,
-      .isVirtual,
-      .xOffset,
-      .yOffset,
-      .sourceX,
-      .sourceY,
-      .sourceWidth,
-      .sourceHeight,
-      .columns,
-      .rows,
-      .z,
-    ];
-    for (var i = 0; i < keys.length; i++) {
-      scratch.keys[i] = keys[i].value;
-      scratch.values[i] = (scratch.multi + i).cast();
-    }
     final result = ghostty_kitty_graphics_placement_get_multi(
       Pointer.fromAddress(iterator.value),
-      12,
+      kittyPlacementFields.length,
       scratch.keys,
       scratch.values,
-      scratch.written,
+      nullptr,
     );
     checkResultCode(
       result.value,
@@ -294,64 +239,60 @@ final class FfiKittyGraphicsBindings() implements KittyGraphicsBindings {
     });
   }
 
-  int _imageGetU32(LibGhosttyHandle image, KittyGraphicsImageData data) {
-    if (image.value == 0) checkResultCode(Result.invalidValue.value);
-    return using((arena) {
-      final out = arena<UnsignedInt>();
-      final result = ghostty_kitty_graphics_image_get(
-        Pointer.fromAddress(image.value),
-        data,
-        out.cast(),
-      );
-      checkResultCode(
-        result.value,
-        operation: 'ghostty_kitty_graphics_image_get',
-      );
-      return out.value;
-    });
+  @override
+  int kittyGraphicsImageGetScalar(
+    LibGhosttyHandle image,
+    KittyGraphicsImageData data,
+  ) {
+    // Pixels return a borrowed string, not a scalar.
+    if (data == .pixels) throw const InvalidValueException();
+    final out = _scratch.value.multi;
+    final result = ghostty_kitty_graphics_image_get(
+      Pointer.fromAddress(image.value),
+      data,
+      out.cast(),
+    );
+    checkCode(result, operation: 'ghostty_kitty_graphics_image_get');
+    return switch (data) {
+      .generation => out.value,
+      .expectedLen => out.cast<Size>().value,
+      _ => out.cast<Uint32>().value,
+    };
   }
 
-  int _imageGetU64(LibGhosttyHandle image, KittyGraphicsImageData data) {
-    if (image.value == 0) checkResultCode(Result.invalidValue.value);
-    return using((arena) {
-      final out = arena<Uint64>();
-      final result = ghostty_kitty_graphics_image_get(
-        Pointer.fromAddress(image.value),
-        data,
-        out.cast(),
-      );
-      checkResultCode(
-        result.value,
-        operation: 'ghostty_kitty_graphics_image_get',
-      );
-      return out.value;
-    });
-  }
-
-  Uint8List _imagePixelDataView(LibGhosttyHandle image) {
-    if (image.value == 0) checkResultCode(Result.invalidValue.value);
-    return using((arena) {
-      final out = arena<native.String>();
-      final result = ghostty_kitty_graphics_image_get(
-        Pointer.fromAddress(image.value),
-        .pixels,
-        out.cast(),
-      );
-      checkResultCode(
-        result.value,
-        operation: 'ghostty_kitty_graphics_image_get',
-      );
-      final pointer = out.ref.ptr;
-      final length = out.ref.len;
-      if (pointer == nullptr || length == 0) return Uint8List(0);
-      return pointer.asTypedList(length);
-    });
+  @override
+  int kittyGraphicsImageGetPixelData(
+    LibGhosttyHandle image,
+    Uint8List destination,
+  ) {
+    final out = _scratch.value.multi.cast<native.String>();
+    final result = ghostty_kitty_graphics_image_get(
+      Pointer.fromAddress(image.value),
+      .pixels,
+      out.cast(),
+    );
+    checkCode(result, operation: 'ghostty_kitty_graphics_image_get');
+    final pointer = out.ref.ptr;
+    final length = out.ref.len;
+    if (pointer == nullptr || length == 0) return 0;
+    destination.setRange(0, length, pointer.asTypedList(length));
+    return length;
   }
 }
 
 final class _KittyGraphicsScratch(Allocator alloc) {
-  final Pointer<UnsignedInt> keys = alloc<UnsignedInt>(12);
-  final Pointer<Pointer<Void>> values = alloc<Pointer<Void>>(12);
-  final Pointer<Uint64> multi = alloc<Uint64>(12);
-  final Pointer<Size> written = alloc<Size>();
+  final Pointer<UnsignedInt> keys = alloc<UnsignedInt>(
+    kittyPlacementFields.length,
+  );
+  final Pointer<Pointer<Void>> values = alloc<Pointer<Void>>(
+    kittyPlacementFields.length,
+  );
+  final Pointer<Uint64> multi = alloc<Uint64>(kittyPlacementFields.length);
+
+  this {
+    for (var i = 0; i < kittyPlacementFields.length; i++) {
+      keys[i] = kittyPlacementFields[i].value;
+      values[i] = (multi + i).cast();
+    }
+  }
 }

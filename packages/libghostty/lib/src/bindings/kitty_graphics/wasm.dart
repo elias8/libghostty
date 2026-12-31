@@ -1,14 +1,19 @@
+import 'dart:js_interop';
 import 'dart:typed_data';
 
 import '../../generated/libghostty_enums.g.dart';
 import '../../generated/libghostty_wasm.g.dart';
 import '../../types/types.dart';
+import '../result_helpers.dart';
 import '../types.dart';
 import '../wasm/allocation_owner.dart';
 import '../wasm/layouts.dart';
 import '../wasm/memory.dart';
 import '../wasm/scratch.dart';
 import 'kitty_graphics.dart';
+
+@JS('BigInt')
+external JSBigInt _bigInt(JSNumber value);
 
 const _wasmOutputSlotSize = 8;
 
@@ -22,10 +27,18 @@ final class WasmKittyGraphicsBindings._(
     WasmExportScratchAllocator(_exports),
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
-  final _keys = owner.allocate(12 * 4);
-  final _values = owner.allocate(12 * 4);
-  final _multi = owner.allocate(12 * _wasmOutputSlotSize);
-  final _written = owner.allocate(4);
+  final _keys = owner.allocate(kittyPlacementFields.length * 4);
+  final _values = owner.allocate(kittyPlacementFields.length * 4);
+  final _multi = owner.allocate(
+    kittyPlacementFields.length * _wasmOutputSlotSize,
+  );
+
+  this {
+    for (var i = 0; i < kittyPlacementFields.length; i++) {
+      _memory.writeU32(_keys + i * 4, kittyPlacementFields[i].value);
+      _memory.writeU32(_values + i * 4, _multi + i * _wasmOutputSlotSize);
+    }
+  }
 
   factory(GhosttyExports exports, Layouts layout) => WasmAllocationOwner.create(
     exports,
@@ -33,48 +46,43 @@ final class WasmKittyGraphicsBindings._(
   );
 
   @override
-  LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {
-    final frame = _scratch.acquire();
-    try {
-      final out = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = _exports.ghostty_terminal_get(
-        terminal.value,
-        TerminalData.kittyGraphics.value,
-        out,
-      );
-      if (result == Result.noValue.value ||
-          result == Result.unsupported.value) {
-        return null;
-      }
-      checkCode(Result.fromValue(result), operation: 'ghostty_terminal_get');
-      return .fromAddress(_memory.readPtr(out));
-    } finally {
-      frame.release();
+  int? kittyGraphicsAnimationTick(LibGhosttyHandle graphics, int nowMs) {
+    final result = _exports.ghostty_kitty_graphics_animation_tick(
+      graphics.value,
+      _bigInt(nowMs.toJS),
+      _multi,
+    );
+    if (result == Result.noValue.value || result == Result.unsupported.value) {
+      return null;
     }
+    checkResultCode(result, operation: 'ghostty_kitty_graphics_animation_tick');
+    return _memory.readU64(_multi);
+  }
+
+  @override
+  LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal) {
+    final result = _exports.ghostty_terminal_get(
+      terminal.value,
+      TerminalData.kittyGraphics.value,
+      _multi,
+    );
+    if (result == Result.noValue.value || result == Result.unsupported.value) {
+      return null;
+    }
+    checkResultCode(result, operation: 'ghostty_terminal_get');
+    return .fromAddress(_memory.readPtr(_multi));
   }
 
   @override
   int kittyGraphicsGetGeneration(LibGhosttyHandle graphics) {
     if (graphics.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire();
-    try {
-      final out = frame.variableAddress(0, 8, alignment: 8);
-      final result = Result.fromValue(
-        _exports.ghostty_kitty_graphics_get(
-          graphics.value,
-          KittyGraphicsData.generation.value,
-          out,
-        ),
-      );
-      checkCode(result, operation: 'ghostty_kitty_graphics_get');
-      return _memory.readU64(out);
-    } finally {
-      frame.release();
-    }
+    final result = _exports.ghostty_kitty_graphics_get(
+      graphics.value,
+      KittyGraphicsData.generation.value,
+      _multi,
+    );
+    checkResultCode(result, operation: 'ghostty_kitty_graphics_get');
+    return _memory.readU64(_multi);
   }
 
   @override
@@ -117,56 +125,6 @@ final class WasmKittyGraphicsBindings._(
   }
 
   @override
-  KittyImageCompression kittyGraphicsImageGetCompression(
-    LibGhosttyHandle image,
-  ) {
-    return .fromValue(_imageGetU32(image, .compression));
-  }
-
-  @override
-  KittyImageFormat kittyGraphicsImageGetFormat(LibGhosttyHandle image) {
-    return .fromValue(_imageGetU32(image, .format));
-  }
-
-  @override
-  int kittyGraphicsImageGetGeneration(LibGhosttyHandle image) =>
-      _imageGetU64(image, .generation);
-
-  @override
-  int kittyGraphicsImageGetHeight(LibGhosttyHandle image) =>
-      _imageGetU32(image, .height);
-
-  @override
-  int kittyGraphicsImageGetId(LibGhosttyHandle image) =>
-      _imageGetU32(image, .id);
-
-  @override
-  int kittyGraphicsImageGetNumber(LibGhosttyHandle image) =>
-      _imageGetU32(image, .number);
-
-  @override
-  int kittyGraphicsImageGetPixelData(
-    LibGhosttyHandle image,
-    Uint8List destination,
-  ) {
-    final source = _imagePixelDataView(image);
-    if (destination.length < source.length) {
-      throw RangeError.range(
-        destination.length,
-        source.length,
-        null,
-        'destination.length',
-      );
-    }
-    destination.setRange(0, source.length, source);
-    return source.length;
-  }
-
-  @override
-  int kittyGraphicsImageGetWidth(LibGhosttyHandle image) =>
-      _imageGetU32(image, .width);
-
-  @override
   KittyPlacement kittyGraphicsPlacementGet(
     LibGhosttyHandle iterator,
     LibGhosttyHandle graphics,
@@ -175,27 +133,13 @@ final class WasmKittyGraphicsBindings._(
     if (iterator.value == 0 || graphics.value == 0 || terminal.value == 0) {
       throw const InvalidValueException();
     }
-    _setPlacementMulti([
-      .imageId,
-      .placementId,
-      .isVirtual,
-      .xOffset,
-      .yOffset,
-      .sourceX,
-      .sourceY,
-      .sourceWidth,
-      .sourceHeight,
-      .columns,
-      .rows,
-      .z,
-    ]);
     final result = Result.fromValue(
       _exports.ghostty_kitty_graphics_placement_get_multi(
         iterator.value,
-        12,
+        kittyPlacementFields.length,
         _keys,
         _values,
-        _written,
+        0,
       ),
     );
     checkCode(result, operation: 'ghostty_kitty_graphics_placement_get_multi');
@@ -333,70 +277,40 @@ final class WasmKittyGraphicsBindings._(
     }
   }
 
-  int _imageGetU32(LibGhosttyHandle image, KittyGraphicsImageData data) {
-    if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire();
-    try {
-      final out = frame.variableAddress(
-        0,
-        wasm32PointerSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = Result.fromValue(
-        _exports.ghostty_kitty_graphics_image_get(image.value, data.value, out),
-      );
-      checkCode(result, operation: 'ghostty_kitty_graphics_image_get');
-      return _memory.readU32(out);
-    } finally {
-      frame.release();
-    }
+  @override
+  int kittyGraphicsImageGetScalar(
+    LibGhosttyHandle image,
+    KittyGraphicsImageData data,
+  ) {
+    // Pixels return a borrowed string, not a scalar.
+    if (data == .pixels) throw const InvalidValueException();
+    final result = _exports.ghostty_kitty_graphics_image_get(
+      image.value,
+      data.value,
+      _multi,
+    );
+    checkResultCode(result, operation: 'ghostty_kitty_graphics_image_get');
+    // size_t is 32 bits on wasm32.
+    return data == .generation
+        ? _memory.readU64(_multi)
+        : _memory.readU32(_multi);
   }
 
-  int _imageGetU64(LibGhosttyHandle image, KittyGraphicsImageData data) {
-    if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire();
-    try {
-      final out = frame.variableAddress(0, 8, alignment: 8);
-      final result = Result.fromValue(
-        _exports.ghostty_kitty_graphics_image_get(image.value, data.value, out),
-      );
-      checkCode(result, operation: 'ghostty_kitty_graphics_image_get');
-      return _memory.readU64(out);
-    } finally {
-      frame.release();
-    }
-  }
-
-  Uint8List _imagePixelDataView(LibGhosttyHandle image) {
-    if (image.value == 0) throw const InvalidValueException();
-    final frame = _scratch.acquire();
-    try {
-      final out = frame.variableAddress(
-        0,
-        _layout.stringSize,
-        alignment: wasm32PointerSize,
-      );
-      final result = Result.fromValue(
-        _exports.ghostty_kitty_graphics_image_get(
-          image.value,
-          KittyGraphicsImageData.pixels.value,
-          out,
-        ),
-      );
-      checkCode(result, operation: 'ghostty_kitty_graphics_image_get');
-      final pointer = _memory.readPtr(out + _layout.stringPtr);
-      final length = _memory.readU32(out + _layout.stringLen);
-      if (pointer == 0 || length == 0) return Uint8List(0);
-      return _memory.readBytes(pointer, length);
-    } finally {
-      frame.release();
-    }
-  }
-
-  void _setPlacementMulti(List<KittyGraphicsPlacementData> keys) {
-    for (var i = 0; i < keys.length; i++) {
-      _memory.writeU32(_keys + i * 4, keys[i].value);
-      _memory.writeU32(_values + i * 4, _multi + i * _wasmOutputSlotSize);
-    }
+  @override
+  int kittyGraphicsImageGetPixelData(
+    LibGhosttyHandle image,
+    Uint8List destination,
+  ) {
+    final result = _exports.ghostty_kitty_graphics_image_get(
+      image.value,
+      KittyGraphicsImageData.pixels.value,
+      _multi,
+    );
+    checkResultCode(result, operation: 'ghostty_kitty_graphics_image_get');
+    final pointer = _memory.readPtr(_multi + _layout.stringPtr);
+    final length = _memory.readU32(_multi + _layout.stringLen);
+    if (pointer == 0 || length == 0) return 0;
+    destination.setRange(0, length, _memory.readBytes(pointer, length));
+    return length;
   }
 }

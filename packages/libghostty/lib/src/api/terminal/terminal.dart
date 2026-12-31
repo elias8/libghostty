@@ -114,6 +114,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   var _writing = false;
   var _writingContinuation = false;
   var _generation = 0;
+  var _imageTick = 0;
   var _appearanceNotificationPending = false;
 
   var _contentRevision = 0;
@@ -1395,6 +1396,39 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       _mutatingHandle(),
       enabled: enabled,
     );
+  }
+
+  /// Advances playing Kitty animations by at most one displayed frame.
+  ///
+  /// Pass a nonnegative [elapsed] time from the same monotonic clock for
+  /// the lifetime of the terminal. The return value is the absolute time
+  /// of the next frame on that clock, or null if nothing is playing or
+  /// Kitty graphics are unavailable. Times have millisecond precision.
+  ///
+  /// Call once when preparing a frame after output and at the returned
+  /// deadline. Look up [KittyImage] handles again after every tick. The
+  /// grid, selections and [KittyGraphics] remain valid. When the displayed
+  /// pixels change, listeners are notified in a microtask.
+  Duration? tickKittyAnimations(Duration elapsed) {
+    if (elapsed.isNegative) {
+      throw RangeError.value(elapsed.inMicroseconds, 'elapsed');
+    }
+    final kitty = bindings.kittyGraphics;
+    final graphics = kitty.kittyGraphicsGet(_requireHandle());
+    if (graphics == null) return null;
+    final previous = hasListeners
+        ? kitty.kittyGraphicsGetGeneration(graphics)
+        : null;
+    final next = kitty.kittyGraphicsAnimationTick(
+      graphics,
+      elapsed.inMilliseconds,
+    );
+    _imageTick++;
+    if (previous != null &&
+        previous != kitty.kittyGraphicsGetGeneration(graphics)) {
+      _scheduleAppearanceNotification();
+    }
+    return next == null ? null : Duration(milliseconds: next);
   }
 
   /// Processes [data] as output from the running program.

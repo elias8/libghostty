@@ -4,7 +4,24 @@ import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
 
+// Both backends read these fields in order, one output slot per field.
+const kittyPlacementFields = <KittyGraphicsPlacementData>[
+  .imageId,
+  .placementId,
+  .isVirtual,
+  .xOffset,
+  .yOffset,
+  .sourceX,
+  .sourceY,
+  .sourceWidth,
+  .sourceHeight,
+  .columns,
+  .rows,
+  .z,
+];
+
 abstract interface class KittyGraphicsBindings() {
+  int? kittyGraphicsAnimationTick(LibGhosttyHandle graphics, int nowMs);
   LibGhosttyHandle? kittyGraphicsGet(LibGhosttyHandle terminal);
   int kittyGraphicsGetGeneration(LibGhosttyHandle graphics);
   void kittyGraphicsGetPlacements(
@@ -13,19 +30,14 @@ abstract interface class KittyGraphicsBindings() {
   );
 
   LibGhosttyHandle? kittyGraphicsImage(LibGhosttyHandle graphics, int imageId);
-  KittyImageCompression kittyGraphicsImageGetCompression(
+  int kittyGraphicsImageGetScalar(
     LibGhosttyHandle image,
+    KittyGraphicsImageData data,
   );
-  KittyImageFormat kittyGraphicsImageGetFormat(LibGhosttyHandle image);
-  int kittyGraphicsImageGetGeneration(LibGhosttyHandle image);
-  int kittyGraphicsImageGetHeight(LibGhosttyHandle image);
-  int kittyGraphicsImageGetId(LibGhosttyHandle image);
-  int kittyGraphicsImageGetNumber(LibGhosttyHandle image);
   int kittyGraphicsImageGetPixelData(
     LibGhosttyHandle image,
     Uint8List destination,
   );
-  int kittyGraphicsImageGetWidth(LibGhosttyHandle image);
 
   KittyPlacement kittyGraphicsPlacementGet(
     LibGhosttyHandle iterator,
