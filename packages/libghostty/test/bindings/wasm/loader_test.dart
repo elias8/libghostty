@@ -35,7 +35,7 @@ web.Response _response(Uint8List bytes, [String mime = 'application/wasm']) =>
     );
 
 void main() {
-  group('Wasm loader', () {
+  group('instantiateArtifact', () {
     test('WASI uses live memory and grants no file access', () async {
       final instance = await instantiateArtifact(
         web.Response(_wasiModule.toJS),
@@ -85,9 +85,14 @@ void main() {
       () async {
         final original = web.WebAssembly['compileStreaming'];
         addTearDown(() => web.WebAssembly['compileStreaming'] = original);
-        web.WebAssembly['compileStreaming'] = ((web.Response response) {
-          return _consumeAndReject(response).toJS;
-        }).toJS;
+        Future<JSObject> consumeAndReject(web.Response response) async {
+          await response.arrayBuffer().toDart;
+          throw StateError('compilation failed after consuming the body');
+        }
+
+        web.WebAssembly['compileStreaming'] = ((
+          web.Response response,
+        ) => consumeAndReject(response).toJS).toJS;
         final response = _response(_memoryModule);
         final instance = await instantiateArtifact(response);
         final memory = instance.exports['memory']! as web.Memory;
@@ -115,9 +120,4 @@ void main() {
       await expectLater(instantiateArtifact(response), throwsA(anything));
     });
   });
-}
-
-Future<JSObject> _consumeAndReject(web.Response response) async {
-  await response.arrayBuffer().toDart;
-  throw StateError('compilation failed after consuming the body');
 }

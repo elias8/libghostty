@@ -74,11 +74,6 @@ void main() {
     });
 
     group('useStderrLogger', () {
-      test('accepts emissions', () {
-        LibGhostty.useStderrLogger();
-        expect(() => terminal.write(_logTrigger), returnsNormally);
-      });
-
       test('replaces previous logger', () {
         final captured = <String>[];
         LibGhostty.setLogger((_, _, msg) => captured.add(msg));

@@ -21,14 +21,14 @@ void main() {
     });
 
     group('encode', () {
-      String encode(Key key, {Mods mods = const Mods.none()}) {
-        event.action = KeyAction.press;
-        event.key = key;
-        event.mods = mods;
-        return encoder.encode(event);
-      }
-
       test('returns default key sequences', () {
+        String encode(Key key, {Mods mods = const Mods.none()}) {
+          event.action = KeyAction.press;
+          event.key = key;
+          event.mods = mods;
+          return encoder.encode(event);
+        }
+
         expect(encode(Key.c, mods: const Mods.ctrl()), '\x03');
         expect(encode(Key.enter), '\r');
         expect(encode(Key.backspace), '\x7f');
@@ -36,10 +36,8 @@ void main() {
         expect(encode(Key.shiftLeft), isEmpty);
         expect(encode(Key.arrowUp), '\x1b[A');
       });
-    });
 
-    group('setBackArrowKeyMode', () {
-      test('makes Backspace return backspace', () {
+      test('encodes Backspace in back-arrow key mode', () {
         encoder.setBackArrowKeyMode(enabled: true);
 
         event.action = KeyAction.press;
@@ -48,10 +46,8 @@ void main() {
         final result = encoder.encode(event);
         expect(result, '\x08');
       });
-    });
 
-    group('setCursorKeyApplication', () {
-      test('makes ArrowUp use SS3', () {
+      test('encodes ArrowUp as SS3 in application mode', () {
         encoder.setCursorKeyApplication(enabled: true);
 
         event.action = KeyAction.press;
@@ -63,7 +59,7 @@ void main() {
     });
 
     group('setKittyFlags', () {
-      test('uses Kitty protocol sequence', () {
+      test('reports Ctrl+C with the Kitty modifier field', () {
         encoder.setKittyFlags(const KittyKeyFlags.all());
 
         event.action = KeyAction.press;
@@ -73,7 +69,7 @@ void main() {
         event.unshiftedCodepoint = 0x63;
 
         final result = encoder.encode(event);
-        expect(result, contains('['));
+        expect(result, '\x1b[99;5u');
       });
 
       test('returns long sequence without truncation', () {
@@ -85,23 +81,22 @@ void main() {
         event.unshiftedCodepoint = 0x61;
 
         final result = encoder.encode(event);
-        expect(result, startsWith('\x1b'));
+        final codepoints = List.filled(100, '97').join(':');
+        expect(result, '\x1b[97;;${codepoints}u');
       });
     });
 
-    group('sync', () {
-      test('applies terminal back-arrow key mode', () {
-        final terminal = Terminal(cols: 80, rows: 24);
-        addTearDown(terminal.dispose);
-        terminal.modeSet(const TerminalMode.backArrowKeyMode(), value: true);
+    test('syncs the terminal back-arrow key mode', () {
+      final terminal = Terminal(cols: 80, rows: 24);
+      addTearDown(terminal.dispose);
+      terminal.modeSet(const TerminalMode.backArrowKeyMode(), value: true);
 
-        encoder.sync(terminal);
-        event.action = KeyAction.press;
-        event.key = Key.backspace;
+      encoder.sync(terminal);
+      event.action = KeyAction.press;
+      event.key = Key.backspace;
 
-        final result = encoder.encode(event);
-        expect(result, '\x08');
-      });
+      final result = encoder.encode(event);
+      expect(result, '\x08');
     });
 
     group('dispose', () {

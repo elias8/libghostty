@@ -1,7 +1,11 @@
 @Tags(['wasm'])
 library;
 
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
+
 import 'package:libghostty/src/bindings/wasm/scratch.dart';
+import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -132,16 +136,28 @@ void main() {
       pool.dispose();
     });
 
-    test('frees an aligned region through its original allocation', () {
-      final allocator = _ReleaseMetadataScratchAllocator();
-      final pool = WasmScratchPool(allocator, maxVariableLength: 64);
-
+    test('frees an aligned region through its original Wasm allocation', () {
+      final allocated = <int>[];
+      final freed = <(int, int)>[];
+      final exports = JSObject()
+        ..['ghostty_wasm_alloc'] = ((JSNumber length) {
+          allocated.add(length.toDartInt);
+          return 1001.toJS;
+        }).toJS
+        ..['ghostty_wasm_free'] = ((JSNumber pointer, JSNumber length) {
+          freed.add((pointer.toDartInt, length.toDartInt));
+        }).toJS;
+      final pool = WasmScratchPool(
+        WasmExportScratchAllocator(GhosttyExports(exports)),
+        maxVariableLength: 64,
+      );
       final frame = pool.acquire();
-      frame.variableAddress(0, 8, alignment: 8);
+      expect(frame.variableAddress(0, 8, alignment: 8), 1008);
+      expect(allocated, [15]);
       frame.release();
+      expect(freed, isEmpty);
       pool.dispose();
-
-      expect(allocator.freed, (address: 1000, capacity: 15));
+      expect(freed, [(1001, 15)]);
     });
 
     test('caps geometric growth at the configured maximum', () {
@@ -155,48 +171,53 @@ void main() {
       frame.release();
       pool.dispose();
     });
+    test('dispose frees every retained allocation exactly once', () {
+      final allocator = _TestScratchAllocator();
+      final pool = WasmScratchPool(allocator, maxVariableLength: 64);
+      addTearDown(pool.dispose);
+      final first = pool.acquire();
+      first.variableAddress(0, 4);
+      first.release();
+      final second = pool.acquire();
+      second.variableAddress(1, 12);
+      second.release();
 
-    group('with reusable storage', () {
-      late _TestScratchAllocator allocator;
-      late WasmScratchPool pool;
+      pool.dispose();
+      pool.dispose();
 
-      setUp(() {
-        allocator = _TestScratchAllocator();
-        pool = WasmScratchPool(allocator, maxVariableLength: 64);
-      });
+      expect(allocator.freeCalls, 2);
+      expect(allocator.activeAllocations, isEmpty);
+    });
+  });
 
-      tearDown(() => pool.dispose());
+  group('WasmScratchFrame', () {
+    late _TestScratchAllocator allocator;
+    late WasmScratchPool pool;
 
-      void runWithFrame(WasmScratchFrame frame, void Function() operation) {
-        try {
-          operation();
-        } finally {
-          frame.release();
-        }
-      }
+    setUp(() {
+      allocator = _TestScratchAllocator();
+      pool = WasmScratchPool(allocator, maxVariableLength: 64);
+    });
 
-      void useWarmFrame() {
-        final frame = pool.acquire();
-        frame.variableAddress(0, 8);
-        frame.release();
-      }
+    tearDown(() => pool.dispose());
 
-      test('keeps storage separate across nested calls', () {
-        final outer = pool.acquire();
-        final outerAddress = outer.variableAddress(0, 8);
-        final middle = pool.acquire();
-        final middleAddress = middle.variableAddress(0, 8);
-        final inner = pool.acquire();
-        final innerAddress = inner.variableAddress(0, 8);
+    test('keeps storage separate across nested calls', () {
+      final outer = pool.acquire();
+      final outerAddress = outer.variableAddress(0, 8);
+      final middle = pool.acquire();
+      final middleAddress = middle.variableAddress(0, 8);
+      final inner = pool.acquire();
+      final innerAddress = inner.variableAddress(0, 8);
 
-        expect({outerAddress, middleAddress, innerAddress}, hasLength(3));
-        inner.release();
-        expect(middle.variableAddress(0, 8), middleAddress);
-        middle.release();
-        expect(outer.variableAddress(0, 8), outerAddress);
-        outer.release();
-      });
+      expect({outerAddress, middleAddress, innerAddress}, hasLength(3));
+      inner.release();
+      expect(middle.variableAddress(0, 8), middleAddress);
+      middle.release();
+      expect(outer.variableAddress(0, 8), outerAddress);
+      outer.release();
+    });
 
+    group('variableAddress', () {
       test('reuses a compatible address across alignment changes', () {
         final first = pool.acquire();
         final address = first.variableAddress(0, 8, alignment: 16);
@@ -229,23 +250,15 @@ void main() {
         frame.release();
       });
 
-      test('grows variable storage geometrically', () {
+      test('grows a slot geometrically, freeing only retired allocations', () {
         final frame = pool.acquire();
+        final first = frame.variableAddress(0, 3);
+        final second = frame.variableAddress(0, 5);
+        final third = frame.variableAddress(0, 9);
 
-        frame.variableAddress(0, 3);
-        frame.variableAddress(0, 5);
-        frame.variableAddress(0, 9);
-
-        expect(allocator.requests.map((r) => r.length), [4, 8, 16]);
-        frame.release();
-      });
-
-      test('returns the variable slot address', () {
-        final frame = pool.acquire();
-
-        final address = frame.variableAddress(0, 5);
-
-        expect(address, allocator.activeAllocations.single);
+        expect(allocator.requests.map((request) => request.length), [4, 8, 16]);
+        expect(allocator.freedAddresses, [first, second]);
+        expect(allocator.activeAllocations, {third});
         frame.release();
       });
 
@@ -257,72 +270,18 @@ void main() {
         frame.release();
       });
 
-      test('releases the old allocation after growing a slot', () {
-        final frame = pool.acquire();
-        frame.variableAddress(0, 4);
-
-        frame.variableAddress(0, 9);
-
-        expect(allocator.freedAddresses, [1000]);
-        frame.release();
-      });
-
-      test('retains variable capacity after release', () {
-        final frame = pool.acquire();
-        final address = frame.variableAddress(0, 12);
-        frame.release();
-
-        final reused = pool.acquire();
-        expect(reused.variableAddress(0, 16), address);
-        expect(allocator.allocations, 1);
-        reused.release();
-      });
-
-      test('warm variable frames perform no new allocator calls', () {
+      test('warm frames reuse retained capacity without allocating', () {
         final first = pool.acquire();
-        first.variableAddress(0, 12);
+        final address = first.variableAddress(0, 12);
         first.release();
-        final warmupAllocations = allocator.allocations;
 
-        for (var i = 0; i < 8; i++) {
-          useWarmFrame();
+        for (final length in [16, 8, 12, 16]) {
+          final next = pool.acquire();
+          expect(next.variableAddress(0, length), address);
+          next.release();
         }
-
-        expect(allocator.allocations, warmupAllocations);
-      });
-
-      test('releases a frame when the caller operation throws', () {
-        final frame = pool.acquire();
-
-        final failure = Exception('operation failed');
-
-        expect(
-          () => runWithFrame(frame, () {
-            frame.variableAddress(0, 8);
-            throw failure;
-          }),
-          throwsA(same(failure)),
-        );
-
-        final reused = pool.acquire();
-
-        expect(reused, same(frame));
-        reused.release();
-      });
-
-      test('frees every retained allocation exactly once at teardown', () {
-        final first = pool.acquire();
-        first.variableAddress(0, 4);
-        first.release();
-        final second = pool.acquire();
-        second.variableAddress(1, 12);
-        second.release();
-
-        pool.dispose();
-        pool.dispose();
-
-        expect(allocator.freeCalls, 2);
-        expect(allocator.activeAllocations, isEmpty);
+        expect(allocator.allocations, 1);
+        expect(allocator.freedAddresses, isEmpty);
       });
 
       test('rejects use after frame release', () {
@@ -331,15 +290,22 @@ void main() {
 
         expect(() => frame.variableAddress(0, 1), throwsStateError);
       });
+    });
 
-      test('rejects release of a non-top frame', () {
-        final outer = pool.acquire();
-        final inner = pool.acquire();
+    test('rejects release of a non-top frame', () {
+      final outer = pool.acquire();
+      final inner = pool.acquire();
 
-        expect(outer.release, throwsStateError);
-        inner.release();
-        outer.release();
-      });
+      final outerAddress = outer.variableAddress(0, 8);
+      final innerAddress = inner.variableAddress(0, 8);
+      expect(outer.release, throwsStateError);
+      expect(inner.variableAddress(0, 8), innerAddress);
+      inner.release();
+      expect(outer.variableAddress(0, 8), outerAddress);
+      outer.release();
+      final next = pool.acquire();
+      expect(next.variableAddress(0, 8), outerAddress);
+      next.release();
     });
   });
 }
@@ -350,15 +316,9 @@ final class _TestScratchAllocator() implements ScratchAllocator {
   final Set<int> activeAllocations = {};
   var extraCapacity = 0;
   var failAllocation = false;
-  late int _nextAddress;
-  late int allocations;
-  late int freeCalls;
-
-  this {
-    _nextAddress = 1000;
-    allocations = 0;
-    freeCalls = 0;
-  }
+  var _nextAddress = 1000;
+  var allocations = 0;
+  var freeCalls = 0;
 
   @override
   ScratchAllocation allocate({required int length, required int alignment}) {
@@ -392,25 +352,4 @@ final class _InvalidScratchAllocator() implements ScratchAllocator {
 
   @override
   void free(ScratchAllocation allocation) => freeCalls++;
-}
-
-final class _ReleaseMetadataScratchAllocator() implements ScratchAllocator {
-  ({int address, int capacity})? freed;
-
-  @override
-  ScratchAllocation allocate({required int length, required int alignment}) =>
-      ScratchAllocation(
-        address: 1008,
-        capacity: length,
-        releaseAddress: 1000,
-        releaseCapacity: 15,
-      );
-
-  @override
-  void free(ScratchAllocation allocation) {
-    freed = (
-      address: allocation.releaseAddress,
-      capacity: allocation.releaseCapacity,
-    );
-  }
 }

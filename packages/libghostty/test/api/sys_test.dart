@@ -6,10 +6,10 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 void main() {
-  group('Native system callbacks', () {
+  group('LibGhostty', () {
     // Ghostty's logger is process-wide, but its native callback must run on
     // the installing isolate. Even an unrelated encoder test can emit a log.
-    test('run in a dedicated process', () async {
+    test('runs native callbacks in isolation from unrelated logging', () async {
       final result = await Process.run('dart', [
         'test',
         '--concurrency=1',

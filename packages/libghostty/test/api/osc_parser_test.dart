@@ -105,39 +105,46 @@ void main() {
         expect(command.unknownTerminator, isNull);
       });
 
-      test('discards cancelled sequences', () {
-        for (final terminator in [0x18, 0x1a]) {
-          parser.feedBytes(utf8.encode('7400;status=busy'));
+      test(
+        'discards cancelled sequences even with unknown capture enabled',
+        () {
+          final parser = OscParser(unknownMaxBytes: 64);
+          addTearDown(parser.dispose);
+          final body = utf8.encode('7400;status=busy');
 
-          final command = parser.end(terminator);
+          parser.feedBytes(body);
+          final completed = parser.end(0x07);
+          expect(completed.type, OscCommandType.unknown);
+          expect(completed.unknownContent, body);
 
-          expect(command.type, OscCommandType.invalid);
-          expect(command.unknownContent, isNull);
-          parser.reset();
-        }
-      });
+          for (final terminator in [0x18, 0x1a]) {
+            parser.reset();
+            parser.feedBytes(body);
+            final cancelled = parser.end(terminator);
+
+            expect(cancelled.type, OscCommandType.invalid);
+            expect(cancelled.unknownContent, isNull);
+          }
+        },
+      );
     });
 
-    group('reset', () {
-      test('clears previous command state', () {
-        parser.feedBytes(utf8.encode('0;First'));
-        parser.end(0x07);
+    test('reset clears the previous command state', () {
+      parser.feedBytes(utf8.encode('0;First'));
+      parser.end(0x07);
 
-        parser.reset();
-        parser.feedBytes(utf8.encode('0;Second'));
+      parser.reset();
+      parser.feedBytes(utf8.encode('0;Second'));
 
-        final second = parser.end(0x07);
-        expect(second.windowTitle, 'Second');
-      });
+      final second = parser.end(0x07);
+      expect(second.windowTitle, 'Second');
     });
 
-    group('windowTitle', () {
-      test('returns null for non-title commands', () {
-        parser.feedBytes(utf8.encode('7;file:///home'));
-        final command = parser.end(0x07);
-        expect(command.type, OscCommandType.reportPwd);
-        expect(command.windowTitle, isNull);
-      });
+    test('window title is absent for non-title commands', () {
+      parser.feedBytes(utf8.encode('7;file:///home'));
+      final command = parser.end(0x07);
+      expect(command.type, OscCommandType.reportPwd);
+      expect(command.windowTitle, isNull);
     });
 
     group('dispose', () {

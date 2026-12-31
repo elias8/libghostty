@@ -19,17 +19,9 @@ void main() {
       final parser = bindings.oscNew(unknownMaxBytes: 0);
       addTearDown(() => bindings.oscFree(parser));
 
-      final bytes = utf8.encode('0;Terminal');
-      bindings.oscFeedByte(parser, bytes[0]);
-      bindings.oscFeedByte(parser, bytes[1]);
-      bindings.oscFeedByte(parser, bytes[2]);
-      bindings.oscFeedByte(parser, bytes[3]);
-      bindings.oscFeedByte(parser, bytes[4]);
-      bindings.oscFeedByte(parser, bytes[5]);
-      bindings.oscFeedByte(parser, bytes[6]);
-      bindings.oscFeedByte(parser, bytes[7]);
-      bindings.oscFeedByte(parser, bytes[8]);
-      bindings.oscFeedByte(parser, bytes[9]);
+      for (final byte in utf8.encode('0;Terminal')) {
+        bindings.oscFeedByte(parser, byte);
+      }
       final command = bindings.oscEnd(parser, 0x07);
 
       expect(

@@ -26,24 +26,20 @@ void main() {
       });
     });
 
-    group('|', () {
-      test('combines flags', () {
-        final combined = const Mods.ctrl() | const Mods.shift();
-        expect(combined.hasCtrl, isTrue);
-        expect(combined.hasShift, isTrue);
-        expect(combined.hasAlt, isFalse);
-      });
+    test('combines flags with |', () {
+      final combined = const Mods.ctrl() | const Mods.shift();
+      expect(combined.hasCtrl, isTrue);
+      expect(combined.hasShift, isTrue);
+      expect(combined.hasAlt, isFalse);
     });
 
-    group('&', () {
-      test('masks flags', () {
-        final combined =
-            const Mods.ctrl() | const Mods.shift() | const Mods.alt();
-        final masked = combined & const Mods.ctrl();
-        expect(masked.hasCtrl, isTrue);
-        expect(masked.hasShift, isFalse);
-        expect(masked.hasAlt, isFalse);
-      });
+    test('masks flags with &', () {
+      final combined =
+          const Mods.ctrl() | const Mods.shift() | const Mods.alt();
+      final masked = combined & const Mods.ctrl();
+      expect(masked.hasCtrl, isTrue);
+      expect(masked.hasShift, isFalse);
+      expect(masked.hasAlt, isFalse);
     });
 
     group('flag getters', () {
@@ -90,38 +86,34 @@ void main() {
       });
     });
 
-    group('^', () {
-      test('toggles flags', () {
-        final mods = const Mods.ctrl() | const Mods.shift();
-        final removed = mods ^ const Mods.ctrl();
-        expect(removed.hasCtrl, isFalse);
-        expect(removed.hasShift, isTrue);
+    test('toggles flags with ^', () {
+      final mods = const Mods.ctrl() | const Mods.shift();
+      final removed = mods ^ const Mods.ctrl();
+      expect(removed.hasCtrl, isFalse);
+      expect(removed.hasShift, isTrue);
 
-        final added = const Mods.ctrl() ^ const Mods.alt();
-        expect(added.hasCtrl, isTrue);
-        expect(added.hasAlt, isTrue);
+      final added = const Mods.ctrl() ^ const Mods.alt();
+      expect(added.hasCtrl, isTrue);
+      expect(added.hasAlt, isTrue);
 
-        final none = const Mods.ctrl() ^ const Mods.ctrl();
-        expect(none.isEmpty, isTrue);
+      final none = const Mods.ctrl() ^ const Mods.ctrl();
+      expect(none.isEmpty, isTrue);
 
-        final identity = const Mods.shift() ^ const Mods.none();
-        expect(identity, equals(const Mods.shift()));
-      });
+      final identity = const Mods.shift() ^ const Mods.none();
+      expect(identity, equals(const Mods.shift()));
     });
 
-    group('equality', () {
-      test('compares by value', () {
-        expect(
-          const Mods.ctrl() | const Mods.shift(),
-          equals(const Mods.shift() | const Mods.ctrl()),
-        );
-        expect(const Mods.ctrl(), isNot(equals(const Mods.alt())));
-        expect(const Mods.none(), equals(const Mods.none()));
+    test('compares by value', () {
+      expect(
+        const Mods.ctrl() | const Mods.shift(),
+        equals(const Mods.shift() | const Mods.ctrl()),
+      );
+      expect(const Mods.ctrl(), isNot(equals(const Mods.alt())));
+      expect(const Mods.none(), equals(const Mods.none()));
 
-        final a = const Mods.ctrl() | const Mods.shift();
-        final b = const Mods.shift() | const Mods.ctrl();
-        expect(a.hashCode, equals(b.hashCode));
-      });
+      final a = const Mods.ctrl() | const Mods.shift();
+      final b = const Mods.shift() | const Mods.ctrl();
+      expect(a.hashCode, equals(b.hashCode));
     });
   });
 }

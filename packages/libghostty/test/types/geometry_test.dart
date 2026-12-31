@@ -5,37 +5,22 @@ void main() {
   group('Position', () {
     Position create({int row = 1, int col = 2}) => Position(row: row, col: col);
 
-    group('equality', () {
-      test('compares by row and column', () {
-        final position = create();
-        final copy = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(position, copy);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final position = create();
-        final copy = create();
-
-        expect(position.hashCode, copy.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final position = create();
-
-        expect(position, isNot(create(row: 2)));
-        expect(position, isNot(create(col: 3)));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(row: 2)));
+      expect(value, isNot(create(col: 3)));
     });
 
-    group('toString', () {
-      test('includes row and column', () {
-        const position = Position(row: 1, col: 2);
+    test('includes row and column in the string representation', () {
+      const position = Position(row: 1, col: 2);
 
-        final result = position.toString();
+      final result = position.toString();
 
-        expect(result, 'Position(row: 1, col: 2)');
-      });
+      expect(result, 'Position(row: 1, col: 2)');
     });
   });
 
@@ -47,27 +32,13 @@ void main() {
       cellHeight: 16,
     );
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(screenWidth: 801);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(screenWidth: 801)));
     });
   });
 
@@ -75,27 +46,13 @@ void main() {
     Scrollbar create({int total = 100}) =>
         Scrollbar(total: total, offset: 10, visible: 24);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(total: 101);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(total: 101)));
     });
   });
 
@@ -103,27 +60,13 @@ void main() {
     TerminalGeometry create({int cols = 80}) =>
         TerminalGeometry(cols: cols, rows: 24, widthPx: 640, heightPx: 384);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(cols: 81);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(cols: 81)));
     });
   });
 
@@ -131,27 +74,13 @@ void main() {
     TerminalSizeInfo create({int rows = 24}) =>
         TerminalSizeInfo(rows: rows, columns: 80, cellWidth: 8, cellHeight: 16);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(rows: 25);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(rows: 25)));
     });
   });
 }

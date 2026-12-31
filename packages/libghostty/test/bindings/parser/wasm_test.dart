@@ -19,35 +19,39 @@ const _command = LibGhosttyHandle.fromAddress(9);
 
 void main() {
   final fixture = WasmBindingFixture();
-  late Layouts layout;
-
-  setUpAll(() async {
-    await fixture.load();
-    layout = fixture.layout;
-  });
-
+  setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
   group('WasmParserBindings.oscCommandWindowTitle', () {
     test('copies length-delimited text and frees only the output slot', () {
-      final harness = _TitleFixture(layout)..setTitle(utf8.encode('München'));
-      final bindings = WasmParserBindings(harness.fault.exports, layout);
+      final harness = _TitleFixture(fixture.layout)
+        ..setTitle(utf8.encode('München'));
+      final bindings = WasmParserBindings(
+        harness.fault.exports,
+        fixture.layout,
+      );
 
       expect(bindings.oscCommandWindowTitle(_command), 'München');
       expect(harness.fault.frees, harness.fault.allocations);
     });
 
     test('frees the output slot for a missing title', () {
-      final harness = _TitleFixture(layout, result: Result.noValue);
-      final bindings = WasmParserBindings(harness.fault.exports, layout);
+      final harness = _TitleFixture(fixture.layout, result: Result.noValue);
+      final bindings = WasmParserBindings(
+        harness.fault.exports,
+        fixture.layout,
+      );
 
       expect(bindings.oscCommandWindowTitle(_command), isNull);
       expect(harness.fault.frees, harness.fault.allocations);
     });
 
     test('frees the output slot if UTF-8 decoding throws', () {
-      final harness = _TitleFixture(layout)..setTitle([0xff]);
-      final bindings = WasmParserBindings(harness.fault.exports, layout);
+      final harness = _TitleFixture(fixture.layout)..setTitle([0xff]);
+      final bindings = WasmParserBindings(
+        harness.fault.exports,
+        fixture.layout,
+      );
 
       try {
         bindings.oscCommandWindowTitle(_command);

@@ -5,7 +5,6 @@ import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
 import 'package:libghostty/src/bindings/system/wasm.dart';
-import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_wasm.g.dart';
 import 'package:libghostty/src/types/exceptions.dart';
@@ -16,13 +15,7 @@ import '../helpers/wasm_binding_fixture.dart';
 
 void main() {
   final fixture = WasmBindingFixture();
-  late Layouts layout;
-
-  setUpAll(() async {
-    await fixture.load();
-    layout = fixture.layout;
-  });
-
+  setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
   group('WasmSystemBindings', () {
@@ -38,7 +31,7 @@ void main() {
           JSNumber _,
           JSNumber _,
         ) => (fail ? -2 : 0).toJS).toJS;
-      final system = WasmSystemBindings(GhosttyExports(object), layout);
+      final system = WasmSystemBindings(GhosttyExports(object), fixture.layout);
       system.sysSetRandomSecure((_) => false);
       final first = table.get(1);
       fail = true;
@@ -60,43 +53,44 @@ void main() {
       expect(table.get(1), isNull);
     });
 
-    group('sysSetRandomSecure', () {
-      test('secure random callback writes bytes after memory growth', () {
-        final wasmMemory = web.Memory(
-          web.MemoryDescriptor(initial: 1, maximum: 2),
-        );
-        final table = web.Table(
-          web.TableDescriptor(element: 'anyfunc', initial: 0),
-        );
-        final object = JSObject()
-          ..['memory'] = wasmMemory
-          ..['__indirect_function_table'] = table;
-        var callbackIndex = -1;
-        object['ghostty_sys_set'] = (JSNumber _, JSNumber index) {
-          callbackIndex = index.toDartInt;
-          return 0.toJS;
-        }.toJS;
-        final memory = Memory(GhosttyExports(object));
-        final bindings = WasmSystemBindings(GhosttyExports(object), layout);
-        bindings.sysSetRandomSecure((bytes) {
-          wasmMemory.grow(1);
-          bytes.setAll(0, const [0x13, 0x37, 0xa5, 0x5a]);
-          return true;
-        });
-        const output = 65536 - 4;
-
-        final result =
-            (table.get(callbackIndex)! as JSFunction).callAsFunction(
-                  null,
-                  0.toJS,
-                  output.toJS,
-                  4.toJS,
-                )!
-                as JSNumber;
-
-        expect(result.toDartInt, 1);
-        expect(memory.readBytes(output, 4), [0x13, 0x37, 0xa5, 0x5a]);
+    test('secure random callback writes bytes after memory growth', () {
+      final wasmMemory = web.Memory(
+        web.MemoryDescriptor(initial: 1, maximum: 2),
+      );
+      final table = web.Table(
+        web.TableDescriptor(element: 'anyfunc', initial: 0),
+      );
+      final object = JSObject()
+        ..['memory'] = wasmMemory
+        ..['__indirect_function_table'] = table;
+      var callbackIndex = -1;
+      object['ghostty_sys_set'] = (JSNumber _, JSNumber index) {
+        callbackIndex = index.toDartInt;
+        return 0.toJS;
+      }.toJS;
+      final memory = Memory(GhosttyExports(object));
+      final bindings = WasmSystemBindings(
+        GhosttyExports(object),
+        fixture.layout,
+      );
+      bindings.sysSetRandomSecure((bytes) {
+        wasmMemory.grow(1);
+        bytes.setAll(0, const [0x13, 0x37, 0xa5, 0x5a]);
+        return true;
       });
+      const output = 65536 - 4;
+
+      final result =
+          (table.get(callbackIndex)! as JSFunction).callAsFunction(
+                null,
+                0.toJS,
+                output.toJS,
+                4.toJS,
+              )!
+              as JSNumber;
+
+      expect(result.toDartInt, 1);
+      expect(memory.readBytes(output, 4), [0x13, 0x37, 0xa5, 0x5a]);
     });
   });
 }

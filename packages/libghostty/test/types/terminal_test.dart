@@ -6,27 +6,13 @@ void main() {
     DeviceAttributesSecondary create({int firmwareVersion = 42}) =>
         DeviceAttributesSecondary(firmwareVersion: firmwareVersion);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(firmwareVersion: 43);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(firmwareVersion: 43)));
     });
   });
 
@@ -34,27 +20,13 @@ void main() {
     DeviceAttributesTertiary create({int unitId = 42}) =>
         DeviceAttributesTertiary(unitId: unitId);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(unitId: 43);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(unitId: 43)));
     });
   });
 }

@@ -18,39 +18,23 @@ void main() {
           sourceHeight: 16,
         );
 
-    group('offscreen', () {
-      test('has no visible geometry', () {
-        const info = KittyPlacementRenderInfo.offscreen();
+    test('offscreen placement has no visible geometry', () {
+      const info = KittyPlacementRenderInfo.offscreen();
 
-        expect(info.viewportVisible, isFalse);
-        expect(info.pixelWidth, 0);
-        expect(info.pixelHeight, 0);
-        expect(info.gridCols, 0);
-        expect(info.gridRows, 0);
-      });
+      expect(info.viewportVisible, isFalse);
+      expect(info.pixelWidth, 0);
+      expect(info.pixelHeight, 0);
+      expect(info.gridCols, 0);
+      expect(info.gridRows, 0);
     });
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(pixelWidth: 17);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(pixelWidth: 17)));
     });
   });
 
@@ -71,27 +55,13 @@ void main() {
       renderInfo: const KittyPlacementRenderInfo.offscreen(),
     );
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(imageId: 43);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(imageId: 43)));
     });
   });
 }

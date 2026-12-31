@@ -2,22 +2,6 @@ import 'package:libghostty/libghostty.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('CursorStyle', () {
-    group('values', () {
-      test('contains supported shapes', () {
-        expect(
-          CursorStyle.values,
-          containsAll([
-            CursorStyle.block,
-            CursorStyle.underline,
-            CursorStyle.bar,
-            CursorStyle.blockHollow,
-          ]),
-        );
-      });
-    });
-  });
-
   group('RenderStateCursor', () {
     RenderStateCursor create({int viewportY = 5, bool visible = true}) =>
         RenderStateCursor(
@@ -28,38 +12,45 @@ void main() {
           visualStyle: .bar,
         );
 
-    group('constructor', () {
-      test('retains viewport presence independently of its coordinates', () {
-        const cursor = RenderStateCursor();
+    test('retains viewport presence independently of its coordinates', () {
+      const absent = RenderStateCursor();
+      final present = absent.copyWith(viewportHasValue: true);
 
-        expect(cursor.viewportHasValue, isFalse);
-      });
+      expect(absent.viewportHasValue, isFalse);
+      expect(present.viewportHasValue, isTrue);
+      expect((present.viewportX, present.viewportY), (0, 0));
+      expect(
+        absent.copyWith(viewportX: 10, viewportY: 5).viewportHasValue,
+        isFalse,
+      );
     });
 
-    group('equality', () {
-      test('compares by value', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed properties', () {
-        final base = create();
-
-        expect(base, isNot(create(viewportY: 6)));
-        expect(base, isNot(create(visible: false)));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(viewportY: 6)));
+      expect(value, isNot(create(visible: false)));
     });
 
     group('copyWith', () {
+      test('preserves geometry when changing cursor shape', () {
+        final cursor = create();
+        for (final shape in const [
+          CursorStyle.block,
+          CursorStyle.underline,
+          CursorStyle.bar,
+          CursorStyle.blockHollow,
+        ]) {
+          final changed = cursor.copyWith(visualStyle: shape);
+          expect(changed.visualStyle, shape);
+          expect(changed.viewportHasValue, isTrue);
+          expect((changed.viewportX, changed.viewportY), (10, 5));
+        }
+      });
+
       test('overrides selected fields', () {
         const cursor = RenderStateCursor(
           viewportHasValue: true,
@@ -82,46 +73,57 @@ void main() {
     Style create({bool bold = true}) =>
         Style(bold: bold, foreground: const RgbColor(1, 2, 3));
 
-    group('constructor', () {
-      test('initializes default state', () {
-        const style = Style();
+    test('initializes default state', () {
+      const style = Style();
 
-        expect(style.bold, isFalse);
-        expect(style.italic, isFalse);
-        expect(style.faint, isFalse);
-        expect(style.blink, isFalse);
-        expect(style.inverse, isFalse);
-        expect(style.overline, isFalse);
-        expect(style.invisible, isFalse);
-        expect(style.strikethrough, isFalse);
-        expect(style.foreground, isA<DefaultColor>());
-        expect(style.background, isA<DefaultColor>());
-        expect(style.underlineColor, isNull);
-        expect(style.underline, SgrUnderline.none);
-      });
+      expect(style.bold, isFalse);
+      expect(style.italic, isFalse);
+      expect(style.faint, isFalse);
+      expect(style.blink, isFalse);
+      expect(style.inverse, isFalse);
+      expect(style.overline, isFalse);
+      expect(style.invisible, isFalse);
+      expect(style.strikethrough, isFalse);
+      expect(style.foreground, isA<DefaultColor>());
+      expect(style.background, isA<DefaultColor>());
+      expect(style.underlineColor, isNull);
+      expect(style.underline, SgrUnderline.none);
     });
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(bold: false)));
+    });
+  });
 
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
+  group('SgrAttribute', () {
+    test('stores optional fields', () {
+      const unknown = SgrAttribute(
+        tag: SgrAttributeTag.unknown,
+        unknownFull: [1, 2],
+        unknownPartial: [3],
+      );
+      expect(unknown.unknownFull, [1, 2]);
+      expect(unknown.unknownPartial, [3]);
 
-        expect(first.hashCode, second.hashCode);
-      });
+      const color = SgrAttribute(
+        tag: SgrAttributeTag.directColorFg,
+        color: RgbColor(255, 128, 64),
+      );
+      expect(color.color, const RgbColor(255, 128, 64));
 
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(bold: false);
+      const palette = SgrAttribute(tag: SgrAttributeTag.fg8, paletteIndex: 5);
+      expect(palette.paletteIndex, 5);
 
-        expect(first, isNot(second));
-      });
+      const underline = SgrAttribute(
+        tag: SgrAttributeTag.underline,
+        underlineStyle: SgrUnderline.curly,
+      );
+      expect(underline.underlineStyle, SgrUnderline.curly);
     });
   });
 }

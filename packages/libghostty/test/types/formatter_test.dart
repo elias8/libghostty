@@ -3,30 +3,17 @@ import 'package:test/test.dart';
 
 void main() {
   group('FormatterExtra', () {
-    FormatterExtra create({bool enabled = true}) =>
-        FormatterExtra(cursor: enabled, modes: enabled);
+    FormatterExtra create({bool modes = true, bool cursor = true}) =>
+        FormatterExtra(cursor: cursor, modes: modes);
 
-    group('equality', () {
-      test('compares equal values structurally', () {
-        final first = create();
-        final second = create();
+    test('compares and hashes by value', () {
+      final value = create();
+      final copy = create();
 
-        expect(first, second);
-      });
-
-      test('produces equal hashes for equal values', () {
-        final first = create();
-        final second = create();
-
-        expect(first.hashCode, second.hashCode);
-      });
-
-      test('distinguishes changed values', () {
-        final first = create();
-        final second = create(enabled: false);
-
-        expect(first, isNot(second));
-      });
+      expect(value, copy);
+      expect(value.hashCode, copy.hashCode);
+      expect(value, isNot(create(modes: false)));
+      expect(value, isNot(create(cursor: false)));
     });
   });
 }

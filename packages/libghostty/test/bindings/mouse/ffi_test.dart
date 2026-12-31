@@ -19,12 +19,12 @@ void main() {
       addTearDown(() => bindings.mouseEventFree(event));
 
       expect(bindings.mouseEventGetButton(event), isNull);
-      bindings.mouseEventSetAction(event, MouseAction.press);
+      bindings.mouseEventSetAction(event, MouseAction.release);
       bindings.mouseEventSetButton(event, MouseButton.left);
       bindings.mouseEventSetMods(event, 4);
       bindings.mouseEventSetPosition(event, 12.5, 8.25);
 
-      expect(bindings.mouseEventGetAction(event), MouseAction.press);
+      expect(bindings.mouseEventGetAction(event), MouseAction.release);
       expect(bindings.mouseEventGetButton(event), MouseButton.left);
       expect(bindings.mouseEventGetMods(event), 4);
       expect(bindings.mouseEventGetPosition(event), (12.5, 8.25));
@@ -56,7 +56,14 @@ void main() {
       bindings.mouseEncoderSetFormat(encoder, MouseFormat.x10);
       bindings.mouseEncoderSetTrackingMode(encoder, MouseTrackingMode.normal);
 
-      expect(bindings.mouseEncoderEncode(encoder, event), isA<String>());
+      expect(bindings.mouseEncoderEncode(encoder, event).codeUnits, [
+        0x1b,
+        0x5b,
+        0x4d,
+        32,
+        34,
+        33,
+      ]);
     });
   });
 }
