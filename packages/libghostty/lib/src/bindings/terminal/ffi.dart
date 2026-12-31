@@ -1086,6 +1086,32 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       _setVoidCallback(terminal, .reset, callback);
 
   @override
+  void terminalSetOnResizeWindow(
+    LibGhosttyHandle terminal,
+    ValueSetter<TerminalResizeWindowGrid>? callback,
+  ) {
+    final callable = callback == null
+        ? null
+        : NativeCallable<native.TerminalResizeWindowFnFunction>.isolateLocal((
+            native.Terminal _,
+            Pointer<Void> _,
+            Pointer<native.TerminalResizeWindow> pointer,
+          ) {
+            try {
+              final request = pointer.ref;
+              if (request.tagAsInt != TerminalResizeWindowTag.grid.value) {
+                return;
+              }
+              final grid = request.value.grid;
+              callback((rows: grid.rows, cols: grid.columns));
+            } on Object catch (error, stackTrace) {
+              _errors.capture(error, stackTrace);
+            }
+          });
+    _replaceCallback(terminal, .resizeWindow, callable);
+  }
+
+  @override
   void terminalSetOnPwdChanged(
     LibGhosttyHandle terminal,
     VoidCallback? callback,

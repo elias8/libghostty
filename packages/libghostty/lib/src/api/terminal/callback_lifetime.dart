@@ -44,6 +44,9 @@ extension on WeakReference<Terminal> {
 
   void reset() => _enter()?._reset?.call();
 
+  void resizeWindow(TerminalResizeWindowGrid grid) =>
+      _enter()?._resizeWindow?.call(grid);
+
   void semanticPrompt(TerminalSemanticPrompt prompt) =>
       _enter()?._semanticPrompt?.call(prompt);
 
@@ -73,6 +76,7 @@ final class _TerminalCallbacks(Terminal owner) {
   VoidCallback? _pwdChanged;
   ValueSetter<bool>? _renderHold;
   VoidCallback? _reset;
+  ValueSetter<TerminalResizeWindowGrid>? _resizeWindow;
   TerminalSemanticPromptCallback? _semanticPrompt;
   ValueGetter<TerminalSizeInfo?>? _size;
   VoidCallback? _titleChanged;

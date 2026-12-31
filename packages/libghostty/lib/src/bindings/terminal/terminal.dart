@@ -205,6 +205,10 @@ abstract interface class TerminalBindings() {
     ValueSetter<bool>? callback,
   );
   void terminalSetOnReset(LibGhosttyHandle terminal, VoidCallback? callback);
+  void terminalSetOnResizeWindow(
+    LibGhosttyHandle terminal,
+    ValueSetter<TerminalResizeWindowGrid>? callback,
+  );
   void terminalSetOnSemanticPrompt(
     LibGhosttyHandle terminal,
     TerminalSemanticPromptCallback? callback,

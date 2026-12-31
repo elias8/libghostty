@@ -170,6 +170,7 @@ export 'src/types/types.dart'
         TerminalMemoryUsage,
         TerminalProgramStatus,
         TerminalProgress,
+        TerminalResizeWindowGrid,
         TerminalSemanticPrompt,
         TerminalSizeInfo,
         TerminalUnknownSequence,

@@ -666,6 +666,23 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     _callbackOwner?._reset = value;
   }
 
+  /// Called synchronously when the program requests a new text area size
+  /// in cells (`CSI 8 ; rows ; columns t`).
+  ///
+  /// Zero means to keep that dimension. The request leaves the window and
+  /// terminal unchanged. Decide whether to honor it before calling [resize].
+  /// Set to null to ignore requests.
+  set onResizeWindow(ValueSetter<TerminalResizeWindowGrid>? value) {
+    final handle = _callbackHandle(_callbackOwner?._resizeWindow, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnResizeWindow(
+        handle,
+        _dispatchFor(value)?.resizeWindow,
+      );
+    }
+    _callbackOwner?._resizeWindow = value;
+  }
+
   /// Registers a callback for shell integration events reported through
   /// OSC 133.
   ///

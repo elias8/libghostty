@@ -1122,6 +1122,21 @@ final class WasmTerminalBindings(
       _setVoidCallback(terminal, .reset, callback);
 
   @override
+  void terminalSetOnResizeWindow(
+    LibGhosttyHandle terminal,
+    ValueSetter<TerminalResizeWindowGrid>? callback,
+  ) {
+    _setEffect(terminal, .resizeWindow, callback, (pointer) {
+      final tag = _memory.readU32(pointer + _layout.resizeWindowTag);
+      if (tag != TerminalResizeWindowTag.grid.value) return null;
+      return (
+        rows: _memory.readU16(pointer + _layout.resizeWindowRows),
+        cols: _memory.readU16(pointer + _layout.resizeWindowColumns),
+      );
+    });
+  }
+
+  @override
   void terminalSetOnPwdChanged(
     LibGhosttyHandle terminal,
     VoidCallback? callback,

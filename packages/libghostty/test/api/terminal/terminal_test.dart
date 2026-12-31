@@ -974,6 +974,42 @@ void main() {
       });
     });
 
+    group('onResizeWindow', () {
+      test('reports unsigned grid requests without resizing the terminal', () {
+        final original = terminal.geometry;
+        final requests = <TerminalResizeWindowGrid>[];
+        terminal.onResizeWindow = requests.add;
+
+        terminal.write(
+          utf8.encode('\x1b[8;30;100t\x1b[8;0;65535t\x1b[8;40000t'),
+        );
+
+        expect(requests, [
+          (rows: 30, cols: 100),
+          (rows: 0, cols: 65535),
+          (rows: 40000, cols: 0),
+        ]);
+        expect(terminal.geometry, original);
+      });
+
+      test(
+        'propagates errors and allows replacing and clearing the handler',
+        () {
+          final failure = StateError('resize');
+          final request = utf8.encode('\x1b[8;30;100t');
+          terminal.onResizeWindow = (_) => throw failure;
+          expect(() => terminal.write(request), throwsA(same(failure)));
+
+          var calls = 0;
+          terminal.onResizeWindow = (_) => calls++;
+          terminal.write(request);
+          terminal.onResizeWindow = null;
+          terminal.write(request);
+          expect(calls, 1);
+        },
+      );
+    });
+
     group('xtChecksumReport / xtChecksumExtension', () {
       test('enables reports and restores the default calculation', () {
         final output = <int>[];
