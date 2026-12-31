@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../generated/libghostty_enums.g.dart';
 import '../types/color.dart';
 import '../types/render.dart';
@@ -36,14 +38,37 @@ CellColor? _color(int word) => switch (StyleColorTag.fromValue(word & 0xff)) {
 
 /// A copy of the three colors and flags for one style in a row.
 ///
-/// Keep the packed values so copying a style into a buffer can skip
-/// constructing a [Style].
+/// Read plain RGB colors without constructing a [Style].
 final class CellStyleWords() {
   var foreground = 0;
   var background = 0;
   var underlineColor = 0;
   var flags = 0;
   Style? _decoded;
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  bool copyPlainRgb(Uint32List colors) {
+    if (flags != 0 ||
+        underlineColor & 0xff != StyleColorTag.none.value ||
+        foreground & 0xff != StyleColorTag.rgb.value) {
+      return false;
+    }
+    final tag = background & 0xff;
+    if (tag != StyleColorTag.none.value && tag != StyleColorTag.rgb.value) {
+      return false;
+    }
+    // Write the higher index first so a short buffer stays unchanged.
+    colors[1] = tag == StyleColorTag.rgb.value ? _argb(background) : 0;
+    colors[0] = _argb(foreground);
+    return true;
+  }
+
+  static int _argb(int word) =>
+      0xff000000 |
+      ((word & 0xff00) << 8) |
+      ((word >>> 8) & 0xff00) |
+      (word >>> 24);
 
   Style get value => _decoded ??= readStyleWords(
     foreground,

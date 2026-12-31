@@ -1,4 +1,7 @@
+import 'dart:typed_data' show Uint32List;
+
 import 'package:libghostty/libghostty.dart';
+import 'package:test/test.dart';
 
 class const CellSnapshot({
   final String content = '',
@@ -102,4 +105,34 @@ String readRowText(Terminal terminal, int row) {
     rows.dispose();
     rs.dispose();
   }
+}
+
+final cellReads = <String, Object? Function(CellIterator)>{
+  'background': (cells) => cells.background,
+  'backgroundArgb': (cells) => cells.backgroundArgb,
+  'codepoint': (cells) => cells.codepoint,
+  'col': (cells) => cells.col,
+  'content': (cells) => cells.content,
+  'contentEnd': (cells) => cells.contentEnd,
+  'copyPlainRgb': (cells) => cells.copyPlainRgb(Uint32List(2)),
+  'foreground': (cells) => cells.foreground,
+  'foregroundArgb': (cells) => cells.foregroundArgb,
+  'graphemeLength': (cells) => cells.graphemeLength,
+  'hasHyperlink': (cells) => cells.hasHyperlink,
+  'hasStyling': (cells) => cells.hasStyling,
+  'hasText': (cells) => cells.hasText,
+  'isProtected': (cells) => cells.isProtected,
+  'isSelected': (cells) => cells.isSelected,
+  'semanticContent': (cells) => cells.semanticContent,
+  'style': (cells) => cells.style,
+  'styleId': (cells) => cells.styleId,
+  'wide': (cells) => cells.wide,
+};
+
+void expectInvalidCells(CellIterator cells) {
+  for (final read in cellReads.entries) {
+    expect(() => read.value(cells), throwsStateError, reason: read.key);
+  }
+  expect(cells.next, throwsStateError);
+  expect(() => cells.select(0), throwsStateError);
 }

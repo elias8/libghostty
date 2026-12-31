@@ -4,8 +4,6 @@ import 'wasm/layouts.dart' show PackedCell, WebCells;
 
 typedef PackedCellReader = PackedCell;
 
-const usesNativeCellAddress = true;
-
 @pragma('vm:prefer-inline')
 PackedCell readCurrentCell(int address, WebCells? reader, int col) {
   return PackedCell(Pointer<Uint64>.fromAddress(address).value);

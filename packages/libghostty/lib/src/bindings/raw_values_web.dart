@@ -4,8 +4,6 @@ import 'wasm/layouts.dart' show WebCells;
 
 typedef PackedCellReader = WebCells;
 
-const usesNativeCellAddress = false;
-
 @pragma('wasm:prefer-inline')
 WebCells readCurrentCell(int address, WebCells? reader, int col) =>
     reader!..select(address, col);

@@ -7,16 +7,20 @@ import 'dart:js_interop';
 import 'package:libghostty/libghostty.dart'
     show
         CellIterator,
+        GridRef,
         OutOfMemoryException,
         PaletteColor,
+        Position,
         RenderState,
         RgbColor,
         RowIterator,
+        Selection,
         Style,
         Terminal;
 import 'package:test/test.dart';
 
-import '../../../helpers/setup_wasm.dart';
+import '../../helpers/setup_wasm.dart';
+import 'helpers/cell_reader.dart' show expectInvalidCells;
 
 @JS('eval')
 external JSAny? _evaluate(JSString source);
@@ -73,6 +77,10 @@ void main() {
           faultFired++;
           mode = '';
           return -1;
+        }
+        if (mode === 'scalarInit' && name === 'ghostty_render_state_row_get' && callArgs[1] === 5) {
+          mode = 'cellInit';
+          return -8; // Raw views unsupported. Require a scalar cursor on reset.
         }
         const fail =
           mode === 'rowInit' && name === 'ghostty_render_state_get' && callArgs[1] === 4 ||
@@ -133,11 +141,12 @@ void main() {
     expect(rows.next(), isTrue);
   }
 
-  group('Borrowed iterators', () {
+  group('RowIterator / CellIterator', () {
     test('cell reads survive memory growth between iterator operations', () {
       loadFirstRow('\x1b[31mA\x1b[0mB', cols: 6);
       cells.reset(rows);
       _grow(0.toJS);
+      expect(cells.contentEnd, 2);
       expect(cells.next(), isTrue);
       _grow(1.toJS);
       expect(cells.codepoint, 0x41);
@@ -189,7 +198,7 @@ void main() {
       },
     );
 
-    for (final mode in ['selection', 'cluster']) {
+    for (final mode in ['selection', 'cluster', 'cellInit']) {
       test('retries a deferred $mode query after failure', () {
         loadFirstRow('e\u0301X');
         _arm(mode.toJS);
@@ -202,6 +211,9 @@ void main() {
           throwsA(isA<OutOfMemoryException>()),
         );
         expect(_faultFired().toDartInt, 1);
+        cells.select(1);
+        expect(cells.content, 'X');
+        cells.select(0);
         expect(cells.content, 'e\u0301');
         expect(cells.isSelected, isFalse);
         expect(cells.next(), isTrue);
@@ -209,39 +221,51 @@ void main() {
       });
     }
 
-    for (final packed in [false, true]) {
-      test(
-        'clears stale RGB background on raw decode fallback, packed=$packed',
-        () {
-          loadFirstRow('\x1b[48;2;255;128;0m\x1b[1X\x1b[0m\x1b[2GX');
-
-          _arm('shortView'.toJS);
-
-          cells.reset(rows);
-          expect(_faultFired().toDartInt, 1);
-          expect(cells.next(), isTrue);
-          expect(cells.hasText, isFalse);
-          expect(cells.styleId, 0);
-          expect(cells.style, const Style());
-          if (packed) {
-            expect(cells.backgroundArgb, 0xFFFF8000);
-          } else {
-            expect(cells.background, const RgbColor(255, 128, 0));
-          }
-          expect(cells.next(), isTrue);
-          if (packed) {
-            expect(cells.backgroundArgb, isNull);
-          } else {
-            expect(cells.background, isNull);
-          }
-          expect(cells.codepoint, 'X'.codeUnitAt(0));
-        },
+    test('scalar selection follows random access after a short view', () {
+      loadFirstRow('ABC');
+      terminal.selection = Selection.fromRefs(
+        start: GridRef.at(terminal, const Position(row: 0, col: 0)),
+        end: GridRef.at(terminal, const Position(row: 0, col: 1)),
       );
-    }
+      state.update(terminal);
+      rows.reset(state);
+      expect(rows.next(), isTrue);
+      _arm('shortView'.toJS);
+      cells.reset(rows);
+      expect(_faultFired().toDartInt, 1);
+
+      cells.select(1);
+      expect(cells.isSelected, isTrue);
+      cells.select(2);
+      expect(cells.isSelected, isFalse);
+      cells.select(0);
+      expect(cells.isSelected, isTrue);
+    });
+
+    test('a short raw view falls back to scalar backgrounds', () {
+      loadFirstRow('\x1b[48;2;255;128;0m\x1b[1X\x1b[0m\x1b[2GX');
+
+      _arm('shortView'.toJS);
+
+      cells.reset(rows);
+      expect(_faultFired().toDartInt, 1);
+      // The scalar suffix contains X beyond the truncated packed view.
+      expect(cells.contentEnd, 3);
+      expect(cells.next(), isTrue);
+      expect(cells.hasText, isFalse);
+      expect(cells.styleId, 0);
+      expect(cells.style, const Style());
+      expect(cells.background, const RgbColor(255, 128, 0));
+      expect(cells.backgroundArgb, 0xFFFF8000);
+      expect(cells.next(), isTrue);
+      expect(cells.background, isNull);
+      expect(cells.backgroundArgb, isNull);
+      expect(cells.codepoint, 'X'.codeUnitAt(0));
+    });
 
     for (final mode in [
       'rowInit',
-      'cellInit',
+      'scalarInit',
       'cellView',
       'cellRange',
       'next',
@@ -263,7 +287,7 @@ void main() {
         _arm(mode.toJS);
         final void Function() mutate = switch (mode) {
           'rowInit' => () => rows.reset(state),
-          'cellInit' || 'cellView' || 'cellRange' => () => cells.reset(rows),
+          'scalarInit' || 'cellView' || 'cellRange' => () => cells.reset(rows),
           'next' => rows.next,
           'nextDirty' => rows.nextDirty,
           _ => () => state.update(terminal),
@@ -284,30 +308,7 @@ void main() {
         );
 
         _watch();
-        final cellReads = <Object? Function()>[
-          () => cells.background,
-          () => cells.backgroundArgb,
-          () => cells.codepoint,
-          () => cells.col,
-          () => cells.content,
-          () => cells.foreground,
-          () => cells.foregroundArgb,
-          () => cells.graphemeLength,
-          () => cells.hasHyperlink,
-          () => cells.hasStyling,
-          () => cells.hasText,
-          () => cells.isProtected,
-          () => cells.isSelected,
-          () => cells.semanticContent,
-          () => cells.style,
-          () => cells.styleId,
-          () => cells.wide,
-        ];
-        for (final read in cellReads) {
-          expect(read, throwsStateError);
-        }
-        expect(cells.next, throwsStateError);
-        expect(() => cells.select(0), throwsStateError);
+        expectInvalidCells(cells);
         if (mode == 'rowInit' ||
             mode == 'next' ||
             mode == 'nextDirty' ||

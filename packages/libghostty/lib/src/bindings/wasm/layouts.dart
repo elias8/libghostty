@@ -1082,6 +1082,10 @@ final class WebCells {
   // Reading from byte 3 captures bits 26 through 47 in a single JS read.
   int get _jsAttributes => _copy!.getUint32(_offset + 3, Endian.little) >>> 2;
 
+  bool get isDefaultBlank => usesCellAddress
+      ? _cell.isDefaultBlank
+      : _content.isDefaultBlank &&
+            _copy!.getUint32(_offset + 4, Endian.little) == 0;
   int get codepoint => _content.codepoint;
   bool get hasGrapheme => _content.hasGrapheme;
   bool get hasDefaultBackground => usesCellAddress
@@ -1105,6 +1109,7 @@ final class WebCells {
 extension type const PackedCell(int _bits) {
   static const size = 8;
 
+  bool get isDefaultBlank => _bits == 0;
   // Tags 0 and 1 carry text. Tags 2 and 3 carry background colors.
   int get codepoint => _bits & 2 == 0 ? (_bits >>> 2) & 0x1fffff : 0;
   int get styleId => (_bits >>> 26) & 0xffff;
