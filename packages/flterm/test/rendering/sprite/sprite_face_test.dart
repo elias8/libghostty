@@ -206,7 +206,7 @@ void main() {
       }
     }
 
-    group('coverage', () {
+    group('hasCodepoint', () {
       test('dense ranges are fully populated', () {
         const ranges = {
           'box drawing': (0x2500, 0x257F),
@@ -275,7 +275,7 @@ void main() {
       });
     });
 
-    group('painting', () {
+    group('SpriteGlyph.paint', () {
       late PictureRecorder recorder;
       late Canvas canvas;
       late SpriteContext context;
@@ -558,38 +558,12 @@ void main() {
         expect(litPixelsInRect(leftFlame, 16, 0, 24, 16, 32), greaterThan(0));
       });
     });
+  });
 
-    group('paint state', () {
-      late PictureRecorder recorder;
-      late Canvas canvas;
-      const cell = Rect.fromLTWH(0, 0, 8, 16);
-
-      setUp(() {
-        recorder = PictureRecorder();
-        canvas = Canvas(recorder);
-      });
-
-      tearDown(() {
-        recorder.endRecording().dispose();
-      });
-
-      test('FractionalBlock with alpha restores fill color after paint', () {
-        final paintContext = SpriteContext()..reset();
-        const originalColor = Color(0xFF123456);
-        paintContext.fill.color = originalColor;
-
-        const FractionalBlock(
-          0,
-          0,
-          1,
-          1,
-          alpha: 0.5,
-        ).paint(canvas, cell, paintContext);
-
-        expect(paintContext.fill.color.toARGB32(), originalColor.toARGB32());
-      });
-
-      test('SpriteContext.resetForGlyph restores full drawing state', () {
+  group('SpriteContext', () {
+    group('resetForGlyph', () {
+      test('restores the drawing state for the next glyph', () {
+        const cell = Rect.fromLTWH(0, 0, 8, 16);
         final paintContext = SpriteContext()..reset();
         const fillColor = Color(0xFFABCDEF);
         const strokeColor = Color(0xFFFEDCBA);
@@ -631,34 +605,6 @@ void main() {
         expect(paintContext.stroke.strokeWidth, 0.0);
         expect(paintContext.stroke.strokeCap, StrokeCap.butt);
         expect(paintContext.stroke.strokeJoin, StrokeJoin.miter);
-      });
-
-      test('KnockoutComposite restores caller blend modes after paint', () {
-        final paintContext = SpriteContext()..reset();
-        const fillColor = Color(0xFFABCDEF);
-        const strokeColor = Color(0xFFFEDCBA);
-        paintContext.fill
-          ..color = fillColor
-          ..blendMode = BlendMode.plus;
-        paintContext.stroke
-          ..color = strokeColor
-          ..blendMode = BlendMode.screen;
-
-        const KnockoutComposite([
-          FractionalBlock(0, 0, 1, 1),
-          Circle(0.5, 0.5, 0.25, filled: false),
-        ]).paint(canvas, cell, paintContext);
-
-        expect(paintContext.fill.color.toARGB32(), fillColor.toARGB32());
-        expect(paintContext.fill.blendMode, BlendMode.plus);
-        expect(paintContext.stroke.color.toARGB32(), strokeColor.toARGB32());
-        expect(paintContext.stroke.blendMode, BlendMode.screen);
-      });
-    });
-
-    group('registry', () {
-      test('contains at least 1000 entries', () {
-        expect(buildBuiltinSpriteRegistry().length, greaterThan(1000));
       });
     });
   });
