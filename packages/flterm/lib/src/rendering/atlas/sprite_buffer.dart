@@ -5,6 +5,9 @@ import 'dart:ui';
 import 'atlas_entry.dart';
 import 'shaped_paragraph_cache.dart';
 
+final _emptyInts = Int32List(0);
+final _emptyFloats = Float32List(0);
+
 /// Text laid out once per row and reused until the row changes.
 final class ShapedRunBuffer() with _PictureBands {
   static const _minimumRuns = 64;
@@ -94,6 +97,364 @@ final class ShapedRunBuffer() with _PictureBands {
   }
 }
 
+/// Retains row slots and tracks incremental updates for numeric channels.
+abstract class _RowSprites() {
+  var _slots = _AtlasBatch.empty;
+  var _rowCounts = _emptyInts;
+  var _rowCount = 0;
+  var _stride = 0;
+  var _slotStride = 0;
+  var _rowStart = 0;
+  var _rowCapacity = 0;
+  var _shrinkFrom = 0;
+  var _activeSlots = 0;
+  var _currentRow = -1;
+  var _writeOffset = 0;
+  var _firstDirtyRow = 0;
+  var _packedStarts = _emptyInts;
+  var _storage = _AtlasBatch.empty;
+  var _batch = _AtlasBatch.empty;
+
+  /// Total number of active slots across all rows.
+  int get count => _activeSlots;
+
+  /// Whether any row has an active slot.
+  bool get hasSprites => _activeSlots > 0;
+
+  /// Begins rewriting row [row]'s slots. Call only for dirty rows.
+  void beginRow(int row) {
+    _currentRow = row;
+    _rowStart = row * _slotStride;
+    _rowCapacity = _rowStart + _slotStride <= _slots.length ? _slotStride : 0;
+    _writeOffset = 0;
+  }
+
+  void configure(int rowCount, int stride) {
+    _rowCount = rowCount;
+    _stride = stride;
+    final totalSlots = rowCount * stride;
+    // A resize invalidates every row. Repartition a retained full grid
+    // immediately, even when the previous frame used narrower rows.
+    if (_slots.length > totalSlots * 4) {
+      _slots = _AtlasBatch.empty;
+      _slotStride = 0;
+    } else if (_slots.length >= totalSlots) {
+      _slotStride = stride;
+    } else {
+      _slotStride = min(_slotStride, stride);
+    }
+    if (_rowCounts.length < rowCount || _rowCounts.length > rowCount * 4) {
+      _rowCounts = Int32List(rowCount);
+      _packedStarts = Int32List(rowCount);
+    } else {
+      _rowCounts.fillRange(0, rowCount, 0);
+    }
+    _packedStarts.fillRange(0, rowCount, -1);
+    _activeSlots = 0;
+    _shrinkFrom = 0;
+    _currentRow = -1;
+    _writeOffset = 0;
+    _firstDirtyRow = 0;
+    if (_storage.length > totalSlots * 4) _storage = _AtlasBatch.empty;
+    _batch = _AtlasBatch.empty;
+  }
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  void _append(
+    double left,
+    double top,
+    double right,
+    double bottom,
+    int argb,
+    double x,
+    double y,
+    double scale,
+  ) {
+    assert(_currentRow >= 0, 'add() called outside beginRow/endRow');
+    assert(_writeOffset < _stride, 'row $_currentRow exceeded stride $_stride');
+    if (_writeOffset == _rowCapacity) _growSlots();
+    final slot = _rowStart + _writeOffset++;
+    final offset = slot * 4;
+    final rects = _slots.rects;
+    rects[offset] = left;
+    rects[offset + 1] = top;
+    rects[offset + 2] = right;
+    rects[offset + 3] = bottom;
+    final transforms = _slots.transforms;
+    transforms[offset] = scale;
+    // The rotation component stays zero.
+    transforms[offset + 2] = x;
+    transforms[offset + 3] = y;
+    _slots.colors[slot] = argb;
+  }
+
+  // A single underline or wide glyph should not reserve a full screen of
+  // slots. Grow only when this channel reaches a new row or a wider run.
+  void _growSlots() {
+    final oldStride = _slotStride;
+    final oldRows = _allocatedRows;
+    final stride = _writeOffset < oldStride
+        ? oldStride
+        : min(_stride, max(4, oldStride * 2));
+    // Multiple full-width rows are the dense path: reserve the grid once,
+    // rather than copying a screenful through successively larger buffers.
+    final rows = _currentRow < oldRows
+        ? oldRows
+        : stride == _stride && oldRows != 0
+        ? _rowCount
+        : min(_rowCount, max(_currentRow + 1, oldRows * 2));
+    _resizeSlots(rows, stride);
+    _rowCapacity = stride;
+    _rowStart = _currentRow * stride;
+  }
+
+  int get _allocatedRows =>
+      _slotStride == 0 ? 0 : min(_rowCount, _slots.length ~/ _slotStride);
+
+  void _resizeSlots(int rows, int stride) {
+    final slots = rows == 0 ? _AtlasBatch.empty : _AtlasBatch(rows * stride);
+    final retained = min(rows, _allocatedRows);
+    if (stride == _slotStride) {
+      slots.copyFrom(_slots, 0, 0, retained * stride);
+    } else {
+      for (var row = 0; row < retained; row++) {
+        final length = row == _currentRow ? _writeOffset : _rowCounts[row];
+        if (length != 0) {
+          slots.copyFrom(_slots, row * _slotStride, row * stride, length);
+        }
+      }
+    }
+    _slots = slots;
+    _slotStride = stride;
+  }
+
+  void _trimSlots() {
+    var rows = 0;
+    var stride = 0;
+    for (var row = 0; row < _rowCount; row++) {
+      final length = _rowCounts[row];
+      if (length > 0) {
+        rows = row + 1;
+        stride = max(stride, length);
+      }
+    }
+    if (rows * stride * 4 < _slots.length) _resizeSlots(rows, stride);
+    if (count == 0) _storage = _AtlasBatch.empty;
+  }
+
+  /// Finishes the current row.
+  void endRow() {
+    assert(_currentRow >= 0, 'endRow() without beginRow()');
+    final oldCount = _rowCounts[_currentRow];
+    final newCount = _writeOffset;
+    // Rewriting an empty row cannot change a packed channel.
+    if (oldCount != 0 || newCount != 0) {
+      _packedStarts[_currentRow] = -1;
+      if (_currentRow < _firstDirtyRow) _firstDirtyRow = _currentRow;
+    }
+    _activeSlots += newCount - oldCount;
+    _rowCounts[_currentRow] = newCount;
+    _currentRow = -1;
+  }
+
+  void seal() {
+    // Reclaim a large working grid after the next seal confirms a sustained
+    // drop. A single clear and redraw should not have to regrow the grid.
+    if (_shrinkFrom != 0) {
+      if (count * 4 < _shrinkFrom) _trimSlots();
+      _shrinkFrom = 0;
+    }
+    if (_firstDirtyRow == _rowCount) return;
+    if (_batch.length > count * 4 && _slots.length > _stride * 4) {
+      _shrinkFrom = _batch.length;
+    }
+    final capacity = _rowCount * _stride;
+    // A full grid is already contiguous in draw order.
+    if (count == capacity) {
+      if (_batch.length != count) _batch = _slots.slice(0, count);
+      for (var row = _firstDirtyRow; row < _rowCount; row++) {
+        _packedStarts[row] = row * _stride;
+      }
+      _firstDirtyRow = _rowCount;
+      return;
+    }
+
+    final wasFull = _batch.length == capacity;
+    final newStorage =
+        _storage.length < count || (count > 0 && _storage.length > count * 4);
+    if (newStorage) _storage = _AtlasBatch(count + count ~/ 8);
+    if (newStorage || _batch.length != count) _batch = _storage.slice(0, count);
+
+    // An invalidated offset (-1) forces a copy even when the row did
+    // not move. Clean rows only move when an earlier row changed length.
+    // While full, even clean rows may have changed since the last pack.
+    final repack = newStorage || wasFull;
+    final start = repack ? 0 : _firstDirtyRow;
+    var dst = start == 0 ? 0 : _packedStarts[start - 1] + _rowCounts[start - 1];
+    for (var row = start; row < _rowCount; row++) {
+      final count = _rowCounts[row];
+      if (count > 0 && (repack || _packedStarts[row] != dst)) {
+        _batch.copyFrom(_slots, row * _slotStride, dst, count);
+      }
+      _packedStarts[row] = dst;
+      dst += count;
+    }
+    assert(dst == _activeSlots, 'Packed size must match the active row slots');
+    _firstDirtyRow = _rowCount;
+  }
+
+  void dispose() => configure(0, 0);
+}
+
+/// Stores sprites by row for [Canvas.drawRawAtlas].
+///
+/// Each row has space for `stride` sprites. Use [beginRow], [add], and
+/// [endRow] to replace a changed row. Unchanged rows keep their sprites.
+///
+/// [seal] submits full grids directly. Sparse grids need packing because
+/// even zero-scale sprites can leave artifacts in Skia.
+final class AtlasSprites() extends _RowSprites with _PictureBands {
+  static const _minimumGlyphs = 2048;
+  Image? _image;
+  List<List<_DirectRun>?> _direct = const [];
+  var _directCount = 0;
+  late final _untintedPaint = Paint();
+
+  @override
+  void beginRow(int row) {
+    super.beginRow(row);
+    _invalidateBand(row);
+    _clearDirectRow(row);
+  }
+
+  void _clearDirectRow(int row) {
+    if (_direct.isEmpty) return;
+    final runs = _direct[row];
+    if (runs == null) return;
+    for (final run in runs) {
+      _directCount -= run.items.length;
+      for (final item in run.items) {
+        item.glyph.dispose();
+      }
+    }
+    _direct[row] = null;
+  }
+
+  void addDirect(
+    double x,
+    double y,
+    DirectGlyph glyph,
+    double inverseDpr, [
+    int argb = 0xFFFFFFFF,
+  ]) {
+    assert(_currentRow >= 0, 'addDirect() called outside beginRow/endRow');
+    glyph.configureTint(glyph.lane == .emoji ? null : argb);
+    if (_direct.isEmpty) _direct = List.filled(_rowCount, null);
+    final bounds = glyph.boundsAt(x, y, inverseDpr);
+    final runs = _direct[_currentRow] ??= <_DirectRun>[];
+    final previous = runs.isEmpty ? null : runs.last;
+    if (previous != null && previous.canAppend(glyph, _writeOffset, bounds)) {
+      previous.append(glyph, x, y, bounds);
+    } else {
+      runs.add(_DirectRun(glyph, x, y, _writeOffset, bounds));
+    }
+    _directCount++;
+  }
+
+  void paint(
+    Canvas canvas,
+    Image? image,
+    double inverseDpr,
+    Paint paint, {
+    bool tinted = true,
+  }) {
+    if (_directCount == 0) {
+      _batch.paint(canvas, image, paint, tinted);
+      return;
+    }
+    var start = 0;
+    for (var row = 0; row < _direct.length; row++) {
+      final runs = _direct[row];
+      if (runs == null) continue;
+      for (final run in runs) {
+        final end = _packedStarts[row] + run.before;
+        _batch.slice(start, end).paint(canvas, image, paint, tinted);
+        run.paint(canvas, inverseDpr, _untintedPaint);
+        start = end;
+      }
+    }
+    _batch.slice(start, count).paint(canvas, image, paint, tinted);
+  }
+
+  void _paintCached(
+    Canvas canvas,
+    Image? image,
+    double inverseDpr,
+    Paint textPaint,
+  ) {
+    // Direct glyphs must stay interleaved with the atlas draws.
+    if (!_useBands(
+      image != null && _directCount == 0 && count >= _minimumGlyphs,
+    )) {
+      _image = null;
+      paint(canvas, image, inverseDpr, textPaint);
+      return;
+    }
+    if (!identical(image, _image)) {
+      _clearBands();
+      _image = image;
+    }
+    _paintBands(canvas, (target, first, last) {
+      final start = _packedStarts[first];
+      final end = last == _rowCount ? count : _packedStarts[last];
+      if (start != end) {
+        _batch.slice(start, end).paint(target, image, textPaint, true);
+      }
+    });
+  }
+
+  Int32List get sealedColors => _batch.colors;
+  Float32List get sealedRects => _batch.rects;
+  Float32List get sealedTransforms => _batch.transforms;
+
+  /// Appends a sprite to the current row (must be inside [beginRow]/[endRow]).
+  void add(
+    double x,
+    double y,
+    AtlasEntry entry,
+    double inverseDpr, [
+    int argb = 0,
+  ]) {
+    _append(
+      entry.srcLeft,
+      entry.srcTop,
+      entry.srcRight,
+      entry.srcBottom,
+      argb,
+      x,
+      y,
+      inverseDpr,
+    );
+  }
+
+  /// Reconfigures the buffer for a grid of [rowCount] rows with [stride]
+  /// slots per row.
+  ///
+  /// Shrinks only when capacity exceeds four times the requested size.
+  /// This avoids repeated allocations while dragging a window edge.
+  @override
+  void configure(int rowCount, int stride) {
+    _configureBands(rowCount);
+    _image = null;
+    for (var row = 0; row < _direct.length; row++) {
+      _clearDirectRow(row);
+    }
+    _direct = const [];
+    super.configure(rowCount, stride);
+  }
+}
+
 /// Reuse recorded commands during sparse edits. Pictures retain the draw
 /// data even when changing a row moves later rows in the packed buffer.
 /// Each bit in the dirty mask covers one band of rows. Draw changed
@@ -161,329 +522,46 @@ mixin _PictureBands {
   }
 }
 
-/// Retains fixed row slots and tracks incremental updates for numeric channels.
-abstract class _RowSprites() {
-  var _rects = Float32List(0);
-  var _colors = Int32List(0);
-  var _rowCounts = Int32List(0);
-  var _rowCount = 0;
-  var _stride = 0;
-  var _activeSlots = 0;
-  var _currentRow = -1;
-  var _writeOffset = 0;
-  var _firstDirtyRow = 0;
+/// Typed views into the same contiguous drawRawAtlas submission.
+final class _AtlasBatch._(
+  final Float32List transforms,
+  final Float32List rects,
+  final Int32List colors,
+) {
+  static final empty = _AtlasBatch._(_emptyFloats, _emptyFloats, _emptyInts);
+  new(int count)
+    : this._(Float32List(count * 4), Float32List(count * 4), Int32List(count));
 
-  /// Total number of active slots across all rows.
-  int get count => _activeSlots;
+  int get length => colors.length;
 
-  /// Whether any row has an active slot.
-  bool get hasSprites => _activeSlots > 0;
-
-  /// Begins rewriting row [row]'s slots. Call only for dirty rows.
-  void beginRow(int row) {
-    _currentRow = row;
-    _writeOffset = 0;
-    if (row < _firstDirtyRow) _firstDirtyRow = row;
+  void copyFrom(_AtlasBatch source, int src, int dst, int count) {
+    final end = (dst + count) * 4;
+    transforms.setRange(dst * 4, end, source.transforms, src * 4);
+    rects.setRange(dst * 4, end, source.rects, src * 4);
+    colors.setRange(dst, dst + count, source.colors, src);
   }
 
-  void configure(int rowCount, int stride) {
-    _rowCount = rowCount;
-    _stride = stride;
-    final totalSlots = rowCount * stride;
-    final need = totalSlots * 4;
-    if (_rects.isNotEmpty &&
-        (_rects.length < need || _rects.length > need * 4)) {
-      _rects = Float32List(0);
-      _colors = Int32List(0);
-    }
-    if (_rowCounts.length < rowCount || _rowCounts.length > rowCount * 4) {
-      _rowCounts = Int32List(rowCount);
-    } else {
-      _rowCounts.fillRange(0, rowCount, 0);
-    }
-    _activeSlots = 0;
-    _currentRow = -1;
-    _writeOffset = 0;
-    _firstDirtyRow = 0;
+  _AtlasBatch slice(int start, int end) {
+    if (start == end) return empty;
+    if (start == 0 && end == length) return this;
+    return _AtlasBatch._(
+      Float32List.sublistView(transforms, start * 4, end * 4),
+      Float32List.sublistView(rects, start * 4, end * 4),
+      Int32List.sublistView(colors, start, end),
+    );
   }
 
-  void _ensureStorage() {
-    if (_rects.isNotEmpty) return;
-    final slots = _rowCount * _stride;
-    _rects = Float32List(slots * 4);
-    _colors = Int32List(slots);
-  }
-
-  void dispose() {
-    _rects = Float32List(0);
-    _colors = Int32List(0);
-    _rowCounts = Int32List(0);
-    _activeSlots = 0;
-    _rowCount = 0;
-    _stride = 0;
-    _currentRow = -1;
-    _writeOffset = 0;
-    _firstDirtyRow = 0;
-  }
-
-  /// Finishes the current row.
-  void endRow() {
-    assert(_currentRow >= 0, 'endRow() without beginRow()');
-    final oldCount = _rowCounts[_currentRow];
-    final newCount = _writeOffset;
-    _activeSlots += newCount - oldCount;
-    _rowCounts[_currentRow] = newCount;
-    _currentRow = -1;
-  }
-}
-
-/// Sprite data for [Canvas.drawRawAtlas] calls, organized as fixed per-row
-/// slot ranges for incremental row-dirty rebuilds.
-///
-/// Each row owns a contiguous slice of `stride` slots in the flat buffer.
-/// Dirty rows rewrite their slots via [beginRow]/[add]/[endRow]; clean
-/// rows keep the sprites they had last frame with zero work. [seal]
-/// packs each channel's active slots into a tight array so painters
-/// submit exactly `count` sprites to [Canvas.drawRawAtlas] without
-/// interleaved degenerate quads (Skia does not reliably cull scale-0
-/// RSTransforms, so leaving them in the submission corrupts output).
-///
-/// Packing on [seal] is incremental: only rows from the first dirty
-/// row onward are re-copied; rows before it keep their packed position
-/// because their counts are unchanged.
-class AtlasSprites() extends _RowSprites {
-  List<List<_DirectRun>?> _direct = [];
-  var _directCount = 0;
-  late final _untintedPaint = Paint();
-
-  @override
-  void beginRow(int row) {
-    super.beginRow(row);
-    if (_direct.isEmpty) return;
-    final runs = _direct[row];
-    if (runs == null) return;
-    for (final run in runs) {
-      _directCount -= run.items.length;
-      for (final item in run.items) {
-        item.glyph.dispose();
-      }
-    }
-    _direct[row] = null;
-  }
-
-  void addDirect(
-    double x,
-    double y,
-    DirectGlyph glyph,
-    double inverseDpr, [
-    int argb = 0xFFFFFFFF,
-  ]) {
-    assert(_currentRow >= 0, 'addDirect() called outside beginRow/endRow');
-    glyph.configureTint(glyph.lane == .emoji ? null : argb);
-    if (_direct.isEmpty) _direct = List.filled(_rowCount, null);
-    final bounds = glyph.boundsAt(x, y, inverseDpr);
-    final runs = _direct[_currentRow] ??= <_DirectRun>[];
-    final previous = runs.isEmpty ? null : runs.last;
-    if (previous != null && previous.canAppend(glyph, _writeOffset, bounds)) {
-      previous.append(glyph, x, y, bounds);
-    } else {
-      runs.add(_DirectRun(glyph, x, y, _writeOffset, bounds));
-    }
-    _directCount++;
-  }
-
-  void paint(
-    Canvas canvas,
-    Image? image,
-    double inverseDpr,
-    Paint paint, {
-    bool tinted = true,
-  }) {
-    if (_directCount == 0) {
-      _paintPacked(canvas, image, paint, tinted, 0, count);
-      return;
-    }
-    var start = 0;
-    for (var row = 0; row < _direct.length; row++) {
-      final runs = _direct[row];
-      if (runs == null) continue;
-      for (final run in runs) {
-        final end = _packedStarts[row] + run.before;
-        _paintPacked(canvas, image, paint, tinted, start, end);
-        run.paint(canvas, inverseDpr, _untintedPaint);
-        start = end;
-      }
-    }
-    _paintPacked(canvas, image, paint, tinted, start, count);
-  }
-
-  void _paintPacked(
-    Canvas canvas,
-    Image? image,
-    Paint paint,
-    bool tinted,
-    int start,
-    int end,
-  ) {
-    if (image == null || start == end) return;
+  void paint(Canvas canvas, Image? image, Paint paint, bool tinted) {
+    if (image == null || length == 0) return;
     canvas.drawRawAtlas(
       image,
-      Float32List.sublistView(_packedTransforms, start * 4, end * 4),
-      Float32List.sublistView(_packedRects, start * 4, end * 4),
-      tinted ? Int32List.sublistView(_packedColors, start, end) : null,
+      transforms,
+      rects,
+      tinted ? colors : null,
       tinted ? BlendMode.modulate : BlendMode.src,
       null,
       paint,
     );
-  }
-
-  void _disposeDirect() {
-    for (final row in _direct) {
-      if (row == null) continue;
-      for (final run in row) {
-        for (final item in run.items) {
-          item.glyph.dispose();
-        }
-      }
-    }
-    _direct = [];
-    _directCount = 0;
-  }
-
-  var _transforms = Float32List(0);
-  var _packedTransforms = Float32List(0);
-  var _packedRects = Float32List(0);
-  var _packedColors = Int32List(0);
-  var _packedStarts = Int32List(0);
-
-  /// Per-sprite ARGB tints, packed to `count` entries after [seal].
-  Int32List get sealedColors =>
-      Int32List.sublistView(_packedColors, 0, _activeSlots);
-
-  /// Per-sprite source rects (LTRB), packed to `count * 4` floats after [seal].
-  Float32List get sealedRects =>
-      Float32List.sublistView(_packedRects, 0, _activeSlots * 4);
-
-  /// Per-sprite RST transforms, packed to `count * 4` floats after [seal].
-  Float32List get sealedTransforms =>
-      Float32List.sublistView(_packedTransforms, 0, _activeSlots * 4);
-
-  /// Appends a sprite to the current row (must be inside [beginRow]/[endRow]).
-  void add(
-    double x,
-    double y,
-    AtlasEntry entry,
-    double inverseDpr, [
-    int argb = 0,
-  ]) {
-    assert(_currentRow >= 0, 'add() called outside beginRow/endRow');
-    assert(_writeOffset < _stride, 'row $_currentRow exceeded stride $_stride');
-    _ensureStorage();
-    if (_transforms.length != _rects.length) {
-      _transforms = Float32List(_rects.length);
-    }
-    final slot = _currentRow * _stride + _writeOffset;
-    final offset4 = slot * 4;
-    _transforms[offset4] = inverseDpr;
-    _transforms[offset4 + 1] = 0.0;
-    _transforms[offset4 + 2] = x;
-    _transforms[offset4 + 3] = y;
-    _rects[offset4] = entry.srcLeft;
-    _rects[offset4 + 1] = entry.srcTop;
-    _rects[offset4 + 2] = entry.srcRight;
-    _rects[offset4 + 3] = entry.srcBottom;
-    _colors[slot] = argb;
-    _writeOffset++;
-  }
-
-  /// Reconfigures the buffer for a grid of [rowCount] rows with [stride]
-  /// slots per row.
-  ///
-  /// Grows on demand; shrinks only when the current buffer is more than
-  /// 4x the new requirement so routine resize drags don't churn
-  /// allocations but a step down from (e.g.) 300x100 to 80x24 releases
-  /// the excess.
-  @override
-  void configure(int rowCount, int stride) {
-    _disposeDirect();
-    super.configure(rowCount, stride);
-    if (_transforms.length != _rects.length) {
-      _transforms = Float32List(0);
-    }
-    final maximum = rowCount * stride;
-    if (_packedColors.length > maximum * 4) {
-      _packedTransforms = Float32List(0);
-      _packedRects = Float32List(0);
-      _packedColors = Int32List(0);
-    }
-    if (_packedStarts.length > (rowCount + 1) * 4) {
-      _packedStarts = Int32List(0);
-    }
-  }
-
-  /// Releases all buffers so their memory can be collected. The instance
-  /// must not be used again after this call.
-  @override
-  void dispose() {
-    _disposeDirect();
-    super.dispose();
-    _transforms = Float32List(0);
-    _packedTransforms = Float32List(0);
-    _packedRects = Float32List(0);
-    _packedColors = Int32List(0);
-    _packedStarts = Int32List(0);
-  }
-
-  /// Packs active slots into the contiguous arrays returned by
-  /// [sealedTransforms] and friends.
-  ///
-  /// Incremental: rows before [_firstDirtyRow] already sit at the right
-  /// packed offsets from the previous seal, so only rows from that
-  /// point onward are re-copied. When the packed buffer has to grow,
-  /// the prefix is no longer backed by valid data and we restart from
-  /// row 0.
-  void seal() {
-    if (_firstDirtyRow >= _rowCount) return;
-
-    final need = _activeSlots;
-    var start = _firstDirtyRow;
-    if (need > 0 &&
-        (_packedTransforms.length < need * 4 ||
-            _packedTransforms.length > need * 16)) {
-      _packedTransforms = Float32List(need * 4);
-      _packedRects = Float32List(need * 4);
-      _packedColors = Int32List(need);
-      start = 0;
-    }
-    if (_packedStarts.length < _rowCount + 1) {
-      _packedStarts = Int32List(_rowCount + 1);
-      start = 0;
-    }
-
-    var dst = _packedStarts[start];
-    for (var row = start; row < _rowCount; row++) {
-      _packedStarts[row] = dst;
-      final rowCount = _rowCounts[row];
-      if (rowCount > 0) {
-        final srcBase = row * _stride;
-        _packedTransforms.setRange(
-          dst * 4,
-          (dst + rowCount) * 4,
-          _transforms,
-          srcBase * 4,
-        );
-        _packedRects.setRange(
-          dst * 4,
-          (dst + rowCount) * 4,
-          _rects,
-          srcBase * 4,
-        );
-        _packedColors.setRange(dst, dst + rowCount, _colors, srcBase);
-      }
-      dst += rowCount;
-    }
-    _packedStarts[_rowCount] = dst;
-    _firstDirtyRow = _rowCount;
   }
 }
 
@@ -524,344 +602,115 @@ final class _DirectRun(
       return;
     }
 
-    if (argb == 0xFFFFFFFF) {
-      for (final item in items) {
-        item.glyph.paint(
-          canvas,
-          item.x,
-          item.y,
-          inverseDpr,
-          tint: untintedPaint,
-        );
-      }
-      return;
+    if (argb != 0xFFFFFFFF) {
+      final clip = bounds.intersect(canvas.getLocalClipBounds());
+      if (clip.isEmpty) return;
+      canvas.saveLayer(clip, tint!);
     }
-
-    final clip = bounds.intersect(canvas.getLocalClipBounds());
-    if (clip.isEmpty) return;
-    canvas.saveLayer(clip, tint!);
     for (final item in items) {
       item.glyph.paint(canvas, item.x, item.y, inverseDpr, tint: untintedPaint);
     }
-    canvas.restore();
+    if (argb != 0xFFFFFFFF) canvas.restore();
   }
 }
 
-/// Rect and color data for [Canvas.drawVertices] calls, organized as
-/// fixed per-row slot ranges.
-///
-/// Stores LTRB rects during the sprite build phase. [buildVertices]
-/// expands active rects into a tight indexed triangle-quad buffer for
-/// a single [Canvas.drawVertices] call. Used for cell backgrounds and
-/// text decorations (underlines, strikethroughs, overlines).
-///
-/// Expansion on [buildVertices] is incremental: rows before the first
-/// dirty row keep their vertex data from the previous call. A fresh
-/// [Vertices] is constructed only when rect contents actually changed.
-class RectSprites() extends _RowSprites {
-  static const _maxRectsPerBatch = 0x10000 ~/ 4;
+/// Each rectangle samples a portion of one solid white texel. Its atlas
+/// transform sets the scale and position. The tint supplies the color.
+final class RectSprites() extends _RowSprites {
+  Image? _white;
 
-  var _positions = Float32List(0);
-  var _vertexColors = Int32List(0);
-  var _vertexStarts = Int32List(0);
-  List<Vertices> _cachedVertices = const [];
-
-  /// The vertex batches produced by the most recent [buildVertices] call.
-  List<Vertices> get cachedVertices => _cachedVertices;
-
-  /// Appends a colored rect to the current row.
   void add(double left, double top, double right, double bottom, int argb) {
-    assert(_currentRow >= 0, 'add() called outside beginRow/endRow');
-    assert(_writeOffset < _stride, 'row $_currentRow exceeded stride $_stride');
-    _ensureStorage();
-    final slot = _currentRow * _stride + _writeOffset;
-    final offset4 = slot * 4;
-    _rects[offset4] = left;
-    _rects[offset4 + 1] = top;
-    _rects[offset4 + 2] = right;
-    _rects[offset4 + 3] = bottom;
-    _colors[slot] = argb;
-    _writeOffset++;
+    if (right <= left || bottom <= top) return;
+    final width = right - left;
+    final height = bottom - top;
+    final scale = max(width, height);
+    _append(0, 0, width / scale, height / scale, argb, left, top, scale);
   }
 
-  /// Walks per-row active rects and expands them into a tight indexed
-  /// triangle-quad buffer for [Canvas.drawVertices].
-  ///
-  /// Returns an empty list when no row has any active rect. Returns the cached
-  /// batches unchanged when no row has been dirtied since the last call.
-  /// Each batch stays within the 16-bit index range accepted by [Vertices].
-  List<Vertices> buildVertices(Uint16List indices) {
-    if (_firstDirtyRow >= _rowCount) return _cachedVertices;
-
-    final posLen = _activeSlots * 8;
-    final colLen = _activeSlots * 4;
-    var start = _firstDirtyRow;
-    if (_activeSlots > 0 &&
-        (_positions.length < posLen || _positions.length > posLen * 4)) {
-      _positions = Float32List(posLen);
-      _vertexColors = Int32List(colLen);
-      start = 0;
-    }
-    if (_vertexStarts.length < _rowCount + 1) {
-      _vertexStarts = Int32List(_rowCount + 1);
-      start = 0;
-    }
-
-    var dst = _vertexStarts[start];
-    for (var row = start; row < _rowCount; row++) {
-      _vertexStarts[row] = dst;
-      final rowCount = _rowCounts[row];
-      final srcBase = row * _stride;
-      for (var i = 0; i < rowCount; i++) {
-        final srcOffset = (srcBase + i) * 4;
-        final left = _rects[srcOffset];
-        final top = _rects[srcOffset + 1];
-        final right = _rects[srcOffset + 2];
-        final bottom = _rects[srcOffset + 3];
-        final posOffset = dst * 8;
-        _positions[posOffset] = left;
-        _positions[posOffset + 1] = top;
-        _positions[posOffset + 2] = right;
-        _positions[posOffset + 3] = top;
-        _positions[posOffset + 4] = right;
-        _positions[posOffset + 5] = bottom;
-        _positions[posOffset + 6] = left;
-        _positions[posOffset + 7] = bottom;
-        final argb = _colors[srcBase + i];
-        final colOffset = dst * 4;
-        _vertexColors[colOffset] = argb;
-        _vertexColors[colOffset + 1] = argb;
-        _vertexColors[colOffset + 2] = argb;
-        _vertexColors[colOffset + 3] = argb;
-        dst++;
+  void paint(Canvas canvas, Paint paint) {
+    if (!hasSprites) return;
+    if (_white == null) {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawColor(const Color(0xffffffff), BlendMode.src);
+      final picture = recorder.endRecording();
+      try {
+        _white = picture.toImageSync(1, 1);
+      } finally {
+        picture.dispose();
       }
     }
-    _vertexStarts[_rowCount] = dst;
-    _firstDirtyRow = _rowCount;
-
-    _disposeCachedVertices();
-    if (_activeSlots == 0) return _cachedVertices;
-
-    final batches = <Vertices>[];
-    var firstRect = 0;
-    while (firstRect < _activeSlots) {
-      final remaining = _activeSlots - firstRect;
-      final batchCount = remaining > _maxRectsPerBatch
-          ? _maxRectsPerBatch
-          : remaining;
-      final endRect = firstRect + batchCount;
-      batches.add(
-        Vertices.raw(
-          VertexMode.triangles,
-          Float32List.sublistView(_positions, firstRect * 8, endRect * 8),
-          colors: Int32List.sublistView(
-            _vertexColors,
-            firstRect * 4,
-            endRect * 4,
-          ),
-          indices: Uint16List.sublistView(indices, 0, batchCount * 6),
-        ),
-      );
-      firstRect = endRect;
-    }
-    return _cachedVertices = batches;
+    _batch.paint(canvas, _white, paint, true);
   }
 
-  /// Reconfigures the buffer for [rowCount] rows with [stride] slots per row.
-  ///
-  /// Grows on demand; shrinks only when the current buffer is more than
-  /// 4x the new requirement.
   @override
   void configure(int rowCount, int stride) {
     super.configure(rowCount, stride);
-    final maximum = rowCount * stride;
-    if (_positions.length > maximum * 8 * 4) {
-      _positions = Float32List(0);
-      _vertexColors = Int32List(0);
+    if (rowCount == 0) {
+      _white?.dispose();
+      _white = null;
     }
-    if (_vertexStarts.length > (rowCount + 1) * 4) {
-      _vertexStarts = Int32List(0);
-    }
-    _disposeCachedVertices();
-  }
-
-  /// Releases all buffers and any cached [Vertices]. The instance must
-  /// not be used again after this call.
-  @override
-  void dispose() {
-    super.dispose();
-    _positions = Float32List(0);
-    _vertexColors = Int32List(0);
-    _vertexStarts = Int32List(0);
-    _disposeCachedVertices();
-  }
-
-  void _disposeCachedVertices() {
-    for (final vertices in _cachedVertices) {
-      vertices.dispose();
-    }
-    _cachedVertices = const [];
   }
 }
 
-/// Assembled sprite data for all terminal visual layers, organized as
-/// fixed per-row slot ranges for incremental row-dirty rebuilds.
-///
-/// Written by the terminal frame builder during the update phase. Read by
-/// painters during the paint phase. Dirty rows are rewritten via
-/// [beginRow]/[endRow]; clean rows are left untouched across frames.
-/// [seal] packs each channel's active slots into tight buffers (atlas
-/// channels for [Canvas.drawRawAtlas], rect channels for
-/// [Canvas.drawVertices]).
-///
-/// Contains sprite channels consumed by dedicated painters:
-/// [regular] and [wide] for text, [sprite] for built-in glyph geometry,
-/// [emoji] for full-color glyphs, [background] for cell color runs,
-/// [underline] for underline decoration sprites, and [decoration] for
-/// strikethroughs and overlines.
-class SpriteBuffer() {
-  /// Regular-width text glyphs.
+/// Retained paint channels. Only dirty rows are rewritten.
+final class SpriteBuffer() {
+  final _textPaint = Paint();
   final regular = AtlasSprites();
-
-  /// Wide (2-cell) text glyphs (CJK).
   final wide = AtlasSprites();
-
-  /// Built-in sprite glyphs.
   final sprite = AtlasSprites();
-
-  /// Full-color emoji glyphs.
   final emoji = AtlasSprites();
-
-  /// Cell background color runs.
-  final background = RectSprites();
-
-  /// Underline decoration atlas sprites, tinted with underline color.
   final underline = AtlasSprites();
-
-  /// Rect-based decorations (strikethroughs, overlines).
+  final background = RectSprites();
   final decoration = RectSprites();
-
-  /// Paragraph-shaped text runs for ligatures.
   final shaped = ShapedRunBuffer();
+  late final _atlasChannels = [regular, wide, sprite, emoji, underline];
 
-  var _indices = Uint16List(0);
+  void paintText(Canvas canvas, Image? image, double inverseDpr) {
+    regular._paintCached(canvas, image, inverseDpr, _textPaint);
+    wide._paintCached(canvas, image, inverseDpr, _textPaint);
+    shaped.paint(canvas);
+  }
 
-  /// Finalized background vertex data, available after [seal].
-  List<Vertices> get backgroundVertices => background.cachedVertices;
+  void paintSprites(Canvas canvas, Image? image, double inverseDpr) {
+    sprite._paintCached(canvas, image, inverseDpr, _textPaint);
+  }
 
-  /// Finalized decoration vertex data, available after [seal].
-  List<Vertices> get decorationVertices => decoration.cachedVertices;
+  void configure(int rows, int cols) {
+    for (final channel in _atlasChannels) {
+      channel.configure(rows, cols);
+    }
+    background.configure(rows, cols);
+    // A cell can have both strikethrough and overline.
+    decoration.configure(rows, 2 * cols + 1);
+    shaped.configure(rows);
+  }
 
-  /// Begins rewriting row [row] across every channel.
-  ///
-  /// Call once per dirty row, followed by the emit calls and [endRow].
-  /// Clean rows must not be bracketed: their slots stay untouched.
+  void dispose() => configure(0, 0);
+
   void beginRow(int row) {
-    regular.beginRow(row);
-    wide.beginRow(row);
-    sprite.beginRow(row);
-    emoji.beginRow(row);
+    for (final channel in _atlasChannels) {
+      channel.beginRow(row);
+    }
     background.beginRow(row);
-    underline.beginRow(row);
     decoration.beginRow(row);
     shaped.beginRow(row);
   }
 
-  /// Reconfigures all channels for a grid of [rows] rows and [cols]
-  /// columns.
-  ///
-  /// Stride per channel is the per-row upper bound on sprite emits:
-  /// `cols + 1` for text/background/underline channels (cells emit
-  /// at most once plus one end-of-row flush), and `2 * cols + 1` for
-  /// decorations (a cell can emit both strikethrough and overline).
-  void configure(int rows, int cols) {
-    final atlasStride = cols + 1;
-    regular.configure(rows, atlasStride);
-    wide.configure(rows, atlasStride);
-    sprite.configure(rows, atlasStride);
-    emoji.configure(rows, atlasStride);
-    background.configure(rows, atlasStride);
-    underline.configure(rows, atlasStride);
-    decoration.configure(rows, 2 * cols + 1);
-    shaped.configure(rows);
-    final maxRects = rows * (2 * cols + 1);
-    final maxBatch = maxRects > RectSprites._maxRectsPerBatch
-        ? RectSprites._maxRectsPerBatch
-        : maxRects;
-    if (_indices.length > maxBatch * 6 * 4) {
-      _indices = Uint16List(0);
-    }
-  }
-
-  /// Releases buffers, sized arrays and cached [Vertices] for all
-  /// channels. The buffer must not be used again after this call.
-  void dispose() {
-    regular.dispose();
-    wide.dispose();
-    sprite.dispose();
-    emoji.dispose();
-    background.dispose();
-    underline.dispose();
-    decoration.dispose();
-    shaped.dispose();
-    _indices = Uint16List(0);
-  }
-
-  /// Ends the row started by [beginRow] across every channel.
   void endRow() {
-    regular.endRow();
-    wide.endRow();
-    sprite.endRow();
-    emoji.endRow();
+    for (final channel in _atlasChannels) {
+      channel.endRow();
+    }
     background.endRow();
-    underline.endRow();
     decoration.endRow();
     shaped.endRow();
   }
 
-  /// Packs atlas channels and builds vertex data for rect channels.
   void seal() {
-    regular.seal();
-    wide.seal();
-    sprite.seal();
-    emoji.seal();
-    underline.seal();
+    for (final channel in _atlasChannels) {
+      channel.seal();
+    }
     shaped.seal();
-    final maxRects = background.count > decoration.count
-        ? background.count
-        : decoration.count;
-    if (maxRects > 0) _ensureIndices(maxRects);
-    background.buildVertices(_indices);
-    decoration.buildVertices(_indices);
-  }
-
-  void _ensureIndices(int rectCount) {
-    final batchRectCount = rectCount > RectSprites._maxRectsPerBatch
-        ? RectSprites._maxRectsPerBatch
-        : rectCount;
-    final needed = batchRectCount * 6;
-    if (_indices.length >= needed) return;
-    // Power-of-two growth amortizes churn when rect counts drift across
-    // frames.
-    var size = _indices.isEmpty ? 384 : _indices.length;
-    while (size < needed) {
-      size *= 2;
-    }
-    if (size > RectSprites._maxRectsPerBatch * 6) {
-      size = RectSprites._maxRectsPerBatch * 6;
-    }
-    final indices = Uint16List(size);
-    final quadCount = size ~/ 6;
-    for (var i = 0; i < quadCount; i++) {
-      final base = i * 4;
-      final offset = i * 6;
-      indices[offset] = base;
-      indices[offset + 1] = base + 1;
-      indices[offset + 2] = base + 2;
-      indices[offset + 3] = base;
-      indices[offset + 4] = base + 2;
-      indices[offset + 5] = base + 3;
-    }
-    _indices = indices;
+    background.seal();
+    decoration.seal();
   }
 }

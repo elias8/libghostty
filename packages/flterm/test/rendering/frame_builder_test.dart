@@ -186,11 +186,7 @@ void main() {
       builder.sync(terminal, terminalDirty: true);
       final recorder = PictureRecorder();
       final canvas = Canvas(recorder);
-      for (final vertices in sprites.background.buildVertices(
-        Uint16List.fromList([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
-      )) {
-        canvas.drawVertices(vertices, BlendMode.src, Paint());
-      }
+      sprites.background.paint(canvas, Paint());
       final picture = recorder.endRecording();
       final image = picture.toImageSync(64, 32);
       final pixels = (await image.toByteData())!;
