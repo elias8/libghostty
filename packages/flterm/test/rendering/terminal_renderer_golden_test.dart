@@ -313,7 +313,8 @@ void main() {
             rows: defaultRows,
             cols: defaultCols,
           ),
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
+          settings: const LinkSettings(modifier: null),
+          activationEnabled: true,
           idleStyle: theme.hyperlink.idle,
         );
         links.handleHover(

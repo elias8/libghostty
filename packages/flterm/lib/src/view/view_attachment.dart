@@ -522,6 +522,7 @@ final class ViewAttachment._(
         cols: grid.cols,
       ),
       settings: _linkSettings,
+      activationEnabled: _linkSettings.onActivate != null,
       idleStyle: idleStyle,
     );
   }

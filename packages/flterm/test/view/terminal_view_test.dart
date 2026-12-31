@@ -500,7 +500,7 @@ void main() {
           wrapInApp(
             controller: controller,
             linkSettings: LinkSettings(
-              modifier: .none,
+              modifier: null,
               types: const {LinkType.osc8},
               onActivate: links.add,
             ),
@@ -894,7 +894,7 @@ void main() {
           padding: EdgeInsets.zero,
           autofocus: true,
           linkSettings: LinkSettings(
-            modifier: .none,
+            modifier: null,
             types: const {LinkType.osc8},
             onActivate: links.add,
           ),
@@ -4093,7 +4093,7 @@ void main() {
               width: 400,
               height: 80,
               linkSettings: LinkSettings(
-                modifier: .none,
+                modifier: null,
                 types: const {LinkType.osc8},
                 onActivate: links.add,
               ),

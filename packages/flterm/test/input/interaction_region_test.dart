@@ -165,7 +165,8 @@ void main() {
           rows: 24,
           cols: 80,
         ),
-        settings: LinkSettings(modifier: .none, onActivate: (_) {}),
+        settings: const LinkSettings(modifier: null),
+        activationEnabled: true,
         idleStyle: const HyperlinkStyle(),
       );
       return links;

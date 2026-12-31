@@ -7,7 +7,7 @@ void main() {
       const settings = LinkSettings();
 
       expect(settings.types, {LinkType.osc8, LinkType.text, LinkType.custom});
-      expect(settings.modifier, ActivationModifier.primary);
+      expect(settings.modifier, GestureModifier.primary);
       expect(settings.rules, isEmpty);
     });
 

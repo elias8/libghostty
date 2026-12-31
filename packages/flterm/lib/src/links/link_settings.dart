@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../foundation/cell_range.dart';
-import 'activation_modifier.dart';
+import '../foundation/terminal_gesture_settings.dart';
 
 /// Data reported when a terminal link is activated.
 @immutable
@@ -126,8 +126,10 @@ final class const LinkSettings({
   /// ```
   final Set<LinkType> types = const {.osc8, .text, .custom},
 
-  /// Modifier required for pointer activation.
-  final ActivationModifier modifier = .primary,
+  /// Modifier required to follow a link with the mouse.
+  ///
+  /// Set to null to allow a plain click. Touch never requires a modifier.
+  final GestureModifier? modifier = .primary,
 
   /// Custom patterns to match against visible text, including wrapped lines.
   ///

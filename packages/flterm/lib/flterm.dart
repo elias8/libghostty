@@ -79,7 +79,6 @@ export 'src/foundation/terminal_theme.dart'
         SelectionTheme,
         TerminalTheme;
 export 'src/kitty_png_decoder.dart' show decodeKittyPng;
-export 'src/links/activation_modifier.dart' show ActivationModifier;
 export 'src/links/link_settings.dart'
     show ActivatedLink, LinkHighlightMode, LinkRule, LinkSettings, LinkType;
 export 'src/view/terminal_scope.dart' show TerminalScope;
