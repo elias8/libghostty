@@ -1,37 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/widgets.dart' show Offset;
-import 'package:libghostty/libghostty.dart' show Mods, Position, Terminal;
+import 'package:libghostty/libghostty.dart' show Mods, Position;
 
 import '../foundation.dart';
 import 'activation_policy.dart';
 import 'link_resolver.dart';
 import 'link_settings.dart';
 import 'link_snapshot.dart';
-
-/// Immutable inputs needed to resolve links for one terminal viewport.
-@internal
-@immutable
-final class const LinkContext({
-  required final int cols,
-  required final String? cwd,
-  required final int rows,
-  required final Terminal terminal,
-}) {
-  @override
-  int get hashCode => Object.hash(cols, cwd, rows, identityHashCode(terminal));
-
-  bool get hasViewport => rows > 0 && cols > 0;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is LinkContext &&
-          cols == other.cols &&
-          cwd == other.cwd &&
-          rows == other.rows &&
-          identical(terminal, other.terminal);
-}
 
 /// Owns link detection, render snapshots, and pointer activation for one view.
 ///
@@ -41,9 +17,7 @@ final class const LinkContext({
 /// renderer snapshots without rebuilding link matches; content or matching
 /// changes invalidate both caches and any in-flight activation candidate.
 @internal
-final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
-  final LinkResolver _resolver = resolver ?? LinkResolver();
-
+final class LinkInteraction() extends ChangeNotifier {
   LinkContext? _context;
   CellRange? _highlighted;
   var _idleStyle = const HyperlinkStyle();
@@ -107,7 +81,7 @@ final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
     if (!_canActivate(pointerKind, virtualMods)) return false;
 
     final cell = metrics.cellAt(localPosition);
-    final link = _linkAt(cell);
+    final link = _context?.linkAt(cell, _settings);
     if (link == null) return false;
 
     _pressCandidate = _LinkPressCandidate(cell, link);
@@ -163,7 +137,7 @@ final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
     if (cached != null) return cached;
 
     final context = _context;
-    final snapshot = context == null || !context.hasViewport
+    final snapshot = context == null || context.rows <= 0 || context.cols <= 0
         ? LinkSnapshot.empty
         : _buildSnapshot(context);
     _snapshot = snapshot;
@@ -210,7 +184,8 @@ final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
   LinkSnapshot _buildSnapshot(LinkContext context) {
     if (_settings.types.isEmpty) return .empty;
     if (_needsIdleSnapshot()) {
-      return _idleSnapshotFor(context).withHighlighted(_highlighted);
+      final idle = _idleSnapshot ??= context.buildSnapshot(_settings);
+      return idle.withHighlighted(_highlighted);
     }
     final range = _highlighted;
     return range == null ? .empty : .highlighted(range);
@@ -261,7 +236,7 @@ final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
     final cell = metrics.cellAt(localPosition);
     if (cell == _lastHoverCell) return _highlighted;
 
-    final link = _linkAt(cell);
+    final link = _context?.linkAt(cell, _settings);
     _lastHoverCell = cell;
     final nextRange = link?.range;
     if (nextRange == _highlighted) return _highlighted;
@@ -269,39 +244,6 @@ final class LinkInteraction({LinkResolver? resolver}) extends ChangeNotifier {
     _highlighted = nextRange;
     _snapshot = null;
     return _highlighted;
-  }
-
-  LinkSnapshot _idleSnapshotFor(LinkContext context) {
-    final cached = _idleSnapshot;
-    if (cached != null) return cached;
-
-    final snapshot = _resolver.buildSnapshot(
-      context.terminal,
-      _settings,
-      rows: context.rows,
-      cols: context.cols,
-    );
-    _idleSnapshot = snapshot;
-    return snapshot;
-  }
-
-  ActivatedLink? _linkAt(Position cell) {
-    final context = _context;
-    if (context == null || !context.hasViewport) return null;
-    if (cell.row < 0 ||
-        cell.row >= context.rows ||
-        cell.col < 0 ||
-        cell.col >= context.cols) {
-      return null;
-    }
-    return _resolver.linkAt(
-      context.terminal,
-      cell,
-      _settings,
-      rows: context.rows,
-      cols: context.cols,
-      cwd: context.cwd,
-    );
   }
 
   bool _needsIdleSnapshot() {

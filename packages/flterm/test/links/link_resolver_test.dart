@@ -1,55 +1,128 @@
-@Tags(['ffi'])
-library;
-
 import 'dart:convert';
-import 'dart:typed_data';
 
-import 'package:flterm/src/foundation.dart';
+import 'package:flterm/src/foundation/cell_range.dart';
 import 'package:flterm/src/links/link_resolver.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart' show Position, Terminal;
 
+import '../support/web.dart';
+
 void main() {
-  group('LinkResolver', () {
+  setUpWebTerminal();
+
+  group('LinkContext', () {
     late Terminal terminal;
-    late LinkResolver resolver;
+    late LinkContext context;
 
     setUp(() {
       terminal = Terminal(cols: 80, rows: 5);
-      resolver = LinkResolver();
+      context = LinkContext(terminal: terminal, rows: 5, cols: 80);
     });
 
     tearDown(() => terminal.dispose());
 
     void write(String text) {
-      terminal.write(Uint8List.fromList(utf8.encode(text)));
+      terminal.write(utf8.encode(text));
     }
 
     ActivatedLink? linkAt(int col, {LinkSettings? settings}) {
-      return resolver.linkAt(
-        terminal,
+      return context.linkAt(
         Position(row: 0, col: col),
         settings ?? const LinkSettings(types: {LinkType.text}),
-        rows: 5,
-        cols: 80,
-        cwd: '/workspace',
       );
     }
 
     group('linkAt', () {
-      test('resolves OSC 8 hyperlinks from cell metadata', () {
-        write('\x1b]8;;https://example.test\x07label\x1b]8;;\x07');
-
-        final link = linkAt(1, settings: const LinkSettings())!;
-
+      test('wrapped OSC 8 offsets skip wide tails and trimmed blanks', () {
+        final small = Terminal(cols: 8, rows: 4);
+        addTearDown(small.dispose);
+        const uri = 'https://example.test';
+        const open = '\x1b]8;;$uri\x07';
+        const close = '\x1b]8;;\x07';
+        small.write(
+          utf8.encode(
+            'plain\r\nabc😀${open}defgh${close}x\r\n'
+            'z$open   $close',
+          ),
+        );
+        const settings = LinkSettings(types: {LinkType.osc8});
+        final viewport = LinkContext(terminal: small, rows: 4, cols: 8);
+        final snapshot = viewport.buildSnapshot(settings);
+        final link = snapshot.matches.single.link;
         expect(link.type, LinkType.osc8);
         expect(link.id, isNull);
-        expect(link.text, 'label');
-        expect(link.uri, Uri.parse('https://example.test'));
-        expect(link.range.start, const Position(row: 0, col: 0));
-        expect(link.range.end, const Position(row: 0, col: 4));
+        expect(link.text, 'defgh');
+        expect(
+          link.range,
+          const CellRange(
+            start: Position(row: 1, col: 5),
+            end: Position(row: 2, col: 1),
+          ),
+        );
+        expect(link.uri, Uri.parse(uri));
+        expect(viewport.linkAt(const Position(row: 2, col: 0), settings), link);
+        final stale = LinkContext(
+          terminal: small,
+          rows: 6,
+          cols: 10,
+        ).buildSnapshot(settings);
+        expect(stale.matches.map((match) => match.link.text), ['def', 'gh']);
       });
+
+      test('both halves of a wide glyph activate and highlight its link', () {
+        write('a\x1b]8;;https://example.test\x07界\x1b]8;;\x07!');
+        final link = linkAt(1, settings: const LinkSettings())!;
+        expect(link.text, '界');
+        expect(linkAt(2, settings: const LinkSettings()), link);
+        expect(link.range.end, const Position(row: 0, col: 2));
+        expect(linkAt(3, settings: const LinkSettings()), isNull);
+      });
+
+      test('wide glyph wrap padding is absent from custom link text', () {
+        final small = Terminal(cols: 4, rows: 2);
+        addTearDown(small.dispose);
+        small.write(utf8.encode('abc界'));
+        final settings = LinkSettings(
+          types: const {LinkType.custom},
+          rules: [LinkRule(id: 'wide', pattern: RegExp('abc界'))],
+        );
+        final link = LinkContext(
+          terminal: small,
+          rows: 2,
+          cols: 4,
+        ).linkAt(const Position(row: 1, col: 1), settings);
+        expect(link?.text, 'abc界');
+        expect(link?.range.end, const Position(row: 1, col: 1));
+      });
+
+      test(
+        'concealed cells cannot activate or contribute to link captures',
+        () {
+          write(
+            'A\x1b[8m\x1b]8;;https://hidden.test\x07界\x1b]8;;\x07'
+            ' https://secret.test\x1b[28m B https://public.test',
+          );
+          final settings = LinkSettings(
+            rules: [LinkRule(id: 'capture', pattern: RegExp('A(.*)B'))],
+          );
+          final snapshot = context.buildSnapshot(settings);
+          final link = snapshot.matches.single.link;
+          expect(link.text, 'https://public.test');
+          expect(linkAt(link.range.start.col, settings: settings), link);
+          for (final col in [0, 1, 2, 6]) {
+            expect(linkAt(col, settings: settings), isNull);
+          }
+        },
+      );
+
+      test(
+        'concealed suffixes cannot turn a URL prefix into a different link',
+        () {
+          write('https://example.test/\x1b[8mhidden\x1b[28m public');
+          expect(linkAt(1), isNull);
+        },
+      );
 
       test('resolves URLs with built-in text detection', () {
         write('open https://example.test/path.');
@@ -60,96 +133,29 @@ void main() {
         expect(link.id, isNull);
         expect(link.text, 'https://example.test/path');
         expect(link.uri, Uri.parse('https://example.test/path'));
-        expect(link.file, isNull);
       });
 
-      test('resolves relative file paths with line and column suffixes', () {
-        write('./lib/main.dart:12:4');
+      for (final path in [
+        '.',
+        './lib/main.dart:12:4',
+        './.git/logs/refs/heads/backup',
+        r'.\.git\logs\refs\heads\backup',
+        r'C:\Project\app\main.dart:12:4',
+        r'$PWD/main.dart',
+      ]) {
+        test('preserves the path $path without inferring a URI', () {
+          write(path);
+          final link = linkAt(0)!;
+          expect(link.type, LinkType.text);
+          expect(link.text, path);
+          expect(link.uri, isNull);
+        });
+      }
 
+      test('retains the host of a file URI', () {
+        write('file://remote.example/work/app.dart');
         final link = linkAt(2)!;
-
-        expect(link.type, LinkType.text);
-        expect(link.id, isNull);
-        expect(link.text, './lib/main.dart:12:4');
-        expect(link.file, isNotNull);
-        expect(link.file!.path, './lib/main.dart');
-        expect(link.file!.line, 12);
-        expect(link.file!.column, 4);
-        expect(link.file!.cwd, '/workspace');
-        expect(link.file!.resolvedPath, '/workspace/lib/main.dart');
-      });
-
-      test('resolves current directory path from file URI cwd', () {
-        write('du -h .');
-
-        final link = resolver.linkAt(
-          terminal,
-          const Position(row: 0, col: 6),
-          const LinkSettings(types: {LinkType.text}),
-          rows: 5,
-          cols: 80,
-          cwd: 'file:///workspace/project',
-        )!;
-
-        expect(link.text, '.');
-        expect(link.file!.path, '.');
-        expect(link.file!.resolvedPath, '/workspace/project');
-      });
-
-      test('resolves relative file paths from hostname file URI cwd', () {
-        write('./.git/logs/refs/heads/backup');
-
-        final link = resolver.linkAt(
-          terminal,
-          const Position(row: 0, col: 4),
-          const LinkSettings(types: {LinkType.text}),
-          rows: 5,
-          cols: 80,
-          cwd: 'file:///opt/workspace/app',
-        )!;
-
-        expect(link.file!.path, './.git/logs/refs/heads/backup');
-        expect(
-          link.file!.resolvedPath,
-          '/opt/workspace/app/.git/logs/refs/heads/backup',
-        );
-      });
-
-      test('resolves Windows relative file paths from file URI cwd', () {
-        write(r'.\.git\logs\refs\heads\backup');
-
-        final link = resolver.linkAt(
-          terminal,
-          const Position(row: 0, col: 4),
-          const LinkSettings(types: {LinkType.text}),
-          rows: 5,
-          cols: 80,
-          cwd: 'file:///C:/Project/app',
-        )!;
-
-        expect(link.file!.path, r'.\.git\logs\refs\heads\backup');
-        expect(
-          link.file!.resolvedPath,
-          r'C:\Project\app\.git\logs\refs\heads\backup',
-        );
-      });
-
-      test('resolves Windows absolute file paths without cwd', () {
-        write(r'C:\Project\app\main.dart:12:4');
-
-        final link = resolver.linkAt(
-          terminal,
-          const Position(row: 0, col: 3),
-          const LinkSettings(types: {LinkType.text}),
-          rows: 5,
-          cols: 80,
-          cwd: null,
-        )!;
-
-        expect(link.file!.path, r'C:\Project\app\main.dart');
-        expect(link.file!.line, 12);
-        expect(link.file!.column, 4);
-        expect(link.file!.resolvedPath, r'C:\Project\app\main.dart');
+        expect(link.uri, Uri.parse('file://remote.example/work/app.dart'));
       });
 
       test('resolves relative file paths before following prose', () {
@@ -170,7 +176,7 @@ void main() {
         expect(link.text, '../test folder/file.txt');
       });
 
-      test('reports capture groups for custom regex rules', () {
+      test('preserves unmatched optional groups in custom links', () {
         write('failed ISSUE-123');
 
         final link = linkAt(
@@ -178,7 +184,7 @@ void main() {
           settings: LinkSettings(
             types: const {LinkType.text, LinkType.custom},
             rules: [
-              LinkRule.regex(id: 'issue', pattern: RegExp(r'ISSUE-(\d+)')),
+              LinkRule(id: 'issue', pattern: RegExp(r'ISSUE-(\d+)(?:-(\w+))?')),
             ],
           ),
         )!;
@@ -186,7 +192,7 @@ void main() {
         expect(link.type, LinkType.custom);
         expect(link.id, 'issue');
         expect(link.text, 'ISSUE-123');
-        expect(link.captureGroups, ['123']);
+        expect(link.captureGroups, ['123', null]);
       });
 
       test(
@@ -198,7 +204,7 @@ void main() {
             10,
             settings: LinkSettings(
               rules: [
-                LinkRule.regex(
+                LinkRule(
                   id: 'issue-url',
                   pattern: RegExp(r'https://example\.test/issue/(\d+)'),
                   priority: 10,
@@ -216,13 +222,9 @@ void main() {
       test('does not scan beyond the visible grid dimensions', () {
         write('https://example.test');
 
-        final link = resolver.linkAt(
-          terminal,
+        final link = LinkContext(terminal: terminal, rows: 0, cols: 80).linkAt(
           const Position(row: 0, col: 1),
           const LinkSettings(types: {LinkType.text}),
-          rows: 0,
-          cols: 80,
-          cwd: null,
         );
 
         expect(link, isNull);
@@ -230,64 +232,54 @@ void main() {
     });
 
     group('buildSnapshot', () {
-      test('highlights only cells inside the resolved text link', () {
-        write('https://a.test tail');
-
-        final snapshot = resolver.buildSnapshot(
-          terminal,
-          const LinkSettings(types: {LinkType.text}),
-          rows: 5,
-          cols: 80,
-          highlighted: const CellRange(
-            start: Position(row: 0, col: 0),
-            end: Position(row: 0, col: 79),
-          ),
+      test('link offsets survive a wrap, interior blanks and a wide tail', () {
+        final grid = Terminal(cols: 8, rows: 4);
+        addTearDown(grid.dispose);
+        grid.write(utf8.encode('head\r\n123456a  b\r\n界x\x1b[2Cy'));
+        final settings = LinkSettings(
+          types: const {LinkType.custom},
+          rules: [LinkRule(id: 'blanks', pattern: RegExp('a  b|x  y'))],
         );
+        final snapshot = LinkContext(
+          terminal: grid,
+          rows: 4,
+          cols: 8,
+        ).buildSnapshot(settings);
+        expect(snapshot.matches.map((match) => match.link.range), const [
+          CellRange(
+            start: Position(row: 1, col: 6),
+            end: Position(row: 2, col: 1),
+          ),
+          CellRange(
+            start: Position(row: 3, col: 2),
+            end: Position(row: 3, col: 5),
+          ),
+        ]);
+      });
 
+      test('highlighting stops at the end of each matched link', () {
+        write('https://a.test ISSUE-123 tail');
+        final settings = LinkSettings(
+          rules: [LinkRule(id: 'issue', pattern: RegExp(r'ISSUE-\d+'))],
+        );
+        final snapshot = context
+            .buildSnapshot(settings)
+            .withHighlighted(
+              const CellRange(
+                start: Position(row: 0, col: 0),
+                end: Position(row: 0, col: 79),
+              ),
+            );
         expect(snapshot.isHighlighted(const Position(row: 0, col: 13)), isTrue);
         expect(
           snapshot.isHighlighted(const Position(row: 0, col: 14)),
           isFalse,
         );
-      });
-
-      test('highlights hover-only custom matches', () {
-        write('see ISSUE-123 tail');
-
-        final snapshot = resolver.buildSnapshot(
-          terminal,
-          LinkSettings(
-            rules: [LinkRule.regex(id: 'issue', pattern: RegExp(r'ISSUE-\d+'))],
-          ),
-          rows: 5,
-          cols: 80,
-          highlighted: const CellRange(
-            start: Position(row: 0, col: 4),
-            end: Position(row: 0, col: 12),
-          ),
-        );
-
-        expect(snapshot.isHighlighted(const Position(row: 0, col: 8)), isTrue);
-      });
-
-      test('does not highlight outside hover-only custom matches', () {
-        write('see ISSUE-123 tail');
-
-        final snapshot = resolver.buildSnapshot(
-          terminal,
-          LinkSettings(
-            rules: [LinkRule.regex(id: 'issue', pattern: RegExp(r'ISSUE-\d+'))],
-          ),
-          rows: 5,
-          cols: 80,
-          highlighted: const CellRange(
-            start: Position(row: 0, col: 4),
-            end: Position(row: 0, col: 79),
-          ),
-        );
-
+        const issue = Position(row: 0, col: 23);
+        expect(snapshot.contains(issue), isFalse);
+        expect(snapshot.isHighlighted(issue), isTrue);
         expect(
-          snapshot.isHighlighted(const Position(row: 0, col: 13)),
+          snapshot.isHighlighted(const Position(row: 0, col: 24)),
           isFalse,
         );
       });

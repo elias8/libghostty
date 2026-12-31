@@ -3,7 +3,7 @@
 
 import 'package:flutter/foundation.dart' show internal;
 
-/// Built-in URL, URI, and file path patterns used by [TextLinkDetector].
+/// Built-in URL, URI, and file path patterns used for terminal links.
 ///
 /// We keep these patterns close to Ghostty's URL and path matching behavior
 /// where that behavior maps cleanly to Dart regular expressions.
@@ -15,8 +15,14 @@ abstract final class TextLinkPatterns() {
   /// Maximum matches accepted from one logical line for each detector pass.
   static const maxMatchesPerLine = 256;
 
-  /// Pattern for URLs, URIs, POSIX paths, Windows paths, and `.` or `..`.
-  static final link = RegExp(_source);
+  /// Matches URLs, URIs, POSIX paths, Windows paths, and `.` or `..`.
+  static Iterable<RegExpMatch> matches(String text) =>
+      _marker.hasMatch(text) ? _link.allMatches(text) : const [];
+
+  // Avoid the path alternatives on ordinary output, including timestamps.
+  // Every built-in link has a path separator, a dot, or a known URI scheme.
+  static final _marker = RegExp('[/\\\\.]|$_urlSchemes');
+  static final _link = RegExp(_source);
 
   static const _urlSchemes =
       r'https?://|mailto:|ftp://|file:|ssh:|git://|ssh://|tel:|magnet:|ipfs://|ipns://|gemini://|gopher://|news:';
@@ -45,29 +51,52 @@ abstract final class TextLinkPatterns() {
       r'(?<![\w$~])[\w][\w\-.]*\\[\w\-.~:\\/$?#@!&*+;=%\\]*\.[\w\-.~:\\/$?#@!&*+;=%\\]+';
   static const _currentDirectoryPath = r'(?<![\w./$~-])\.{1,2}(?![\w./])';
   static final _source = [
-    r'(?:',
-    r'(?:',
-    _urlSchemes,
-    r')(?:',
-    _ipv6Url,
-    r'|',
-    _urlChars,
-    r'+)+',
-    r'|',
-    _posixRootedPrefix,
-    r'(?:',
-    _posixDottedPath,
-    r'|',
-    _posixUndottedPath,
-    r')',
-    r'|',
+    '(?<uri>(?:$_urlSchemes)(?:$_ipv6Url|$_urlChars+)+)',
+    '$_posixRootedPrefix(?:$_posixDottedPath|$_posixUndottedPath)',
     _posixBarePath,
-    r'|',
     _windowsRootedPath,
-    r'|',
     _windowsBarePath,
-    r'|',
     _currentDirectoryPath,
-    r')',
-  ].join();
+  ].join('|');
+
+  /// Retain path spelling and parse only the URI alternative of [matches].
+  static (String, Uri?) parse(RegExpMatch match) {
+    final uri = match.namedGroup('uri');
+    if (uri == null) return (_trimTrailingPathProse(match[0]!), null);
+    final text = _trimTrailingPunctuation(uri);
+    return (text, Uri.tryParse(text));
+  }
+
+  static String _trimTrailingPathProse(String text) {
+    if (!text.contains(' ')) return text;
+
+    final segments = text.split(' ');
+    var end = segments.first.length;
+    var foundPath = false;
+    for (final segment in segments.skip(1)) {
+      final fileLike =
+          segment.contains('/') ||
+          segment.contains(r'\') ||
+          segment.contains('.');
+      if (segment.isEmpty || (foundPath && !fileLike)) break;
+      foundPath |= fileLike;
+      end += segment.length + 1;
+    }
+    return text.substring(0, end);
+  }
+
+  static String _trimTrailingPunctuation(String text) {
+    var end = text.length;
+    while (end > 0) {
+      final code = text.codeUnitAt(end - 1);
+      if (code != 0x2E && code != 0x2C) break;
+      end--;
+    }
+    if (end > 0 && text.codeUnitAt(end - 1) == 0x29) {
+      final opens = '('.allMatches(text).length;
+      final closes = ')'.allMatches(text).length;
+      if (closes > opens) end--;
+    }
+    return text.substring(0, end);
+  }
 }

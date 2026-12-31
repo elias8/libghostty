@@ -9,7 +9,6 @@ import 'package:flterm/src/foundation/cell_metrics.dart';
 import 'package:flterm/src/foundation/cell_range.dart';
 import 'package:flterm/src/foundation/dynamic_color.dart';
 import 'package:flterm/src/foundation/terminal_theme.dart';
-import 'package:flterm/src/links/link_match.dart';
 import 'package:flterm/src/links/link_settings.dart'
     show ActivatedLink, LinkType;
 import 'package:flterm/src/links/link_snapshot.dart';

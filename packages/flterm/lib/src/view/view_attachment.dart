@@ -514,14 +514,12 @@ final class ViewAttachment._(
   void _syncLinks() {
     final idleStyle = _idleLinkStyle;
     if (idleStyle == null) return;
-    final cwd = terminal.pwd;
     final grid = terminal.geometry;
     links.update(
       context: LinkContext(
         terminal: terminal,
         rows: grid.rows,
         cols: grid.cols,
-        cwd: cwd.isEmpty ? null : cwd,
       ),
       settings: _linkSettings,
       idleStyle: idleStyle,

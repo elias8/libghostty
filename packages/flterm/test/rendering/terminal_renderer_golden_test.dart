@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/links/link_interaction.dart';
+import 'package:flterm/src/links/link_resolver.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flterm/src/rendering.dart';
 import 'package:flterm/src/rendering/atlas_pool.dart';
@@ -311,7 +312,6 @@ void main() {
             terminal: terminal,
             rows: defaultRows,
             cols: defaultCols,
-            cwd: null,
           ),
           settings: LinkSettings(modifier: .none, onActivate: (_) {}),
           idleStyle: theme.hyperlink.idle,

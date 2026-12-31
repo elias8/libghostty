@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/links/link_interaction.dart';
+import 'package:flterm/src/links/link_resolver.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +22,7 @@ void main() {
     late LinkInteraction interaction;
 
     LinkContext context() {
-      return LinkContext(terminal: terminal, rows: 4, cols: 80, cwd: null);
+      return LinkContext(terminal: terminal, rows: 4, cols: 80);
     }
 
     void updateLinks({
