@@ -195,7 +195,8 @@ class FrameBuilder(
       _build(dirty == .clean ? .partial : dirty, linkSnapshot);
       if (terminalDirty || terminalChanged) _renderState.clean();
     }
-    // Cursor-only focus/blink changes can admit ink while every row is clean.
+    // Admit row glyphs in grid order before looking up the cursor overlay.
+    if (terminalDirty || terminalChanged) _cursorBuilder.refreshGlyph();
     _atlas.ensureImage();
   }
 
@@ -247,6 +248,7 @@ class FrameBuilder(
     _state.preeditActive = preedit.active;
     _decodedRows.clear();
     _build(.full, links);
+    _cursorBuilder.refreshGlyph();
     _atlas.ensureImage();
     _renderState.clean();
   }

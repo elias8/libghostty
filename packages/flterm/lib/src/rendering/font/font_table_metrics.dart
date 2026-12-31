@@ -4,21 +4,13 @@ import 'package:meta/meta.dart';
 
 /// Parses font table metrics from raw TrueType/OpenType font file bytes.
 ///
-/// Reads the `head`, `hhea`, `post`, and `OS/2` tables to extract exact
-/// decoration metrics. Returns `null` if the data is malformed or missing
-/// required tables (`head` and `hhea`).
+/// Reads the `head`, `post`, and `OS/2` tables to extract decoration metrics.
+/// Returns `null` if the table directory or required design-unit scale is
+/// invalid. Missing decoration fields are returned as `null`.
 ///
-/// Zero-valued thickness fields (underline or strikethrough) are treated
+/// Non-positive thickness fields (underline or strikethrough) are treated
 /// as broken and returned as `null`, since they signal a degenerate font
 /// table that should fall back to heuristic estimation.
-///
-/// ```dart
-/// final metrics = parseFontTableMetrics(fontBytes);
-/// if (metrics != null) {
-///   final ppu = fontSize / metrics.unitsPerEm;
-///   final thickness = metrics.underlineThickness! * ppu;
-/// }
-/// ```
 FontTableMetrics? parseFontTableMetrics(Uint8List data) {
   if (data.length < 12) return null;
 
@@ -27,32 +19,21 @@ FontTableMetrics? parseFontTableMetrics(Uint8List data) {
   final numTables = byteData.getUint16(4);
   if (data.length < 12 + numTables * 16) return null;
 
-  final tables = _readTableDirectory(data, byteData, numTables);
+  final tables = _readTableDirectory(byteData, numTables);
   if (tables == null) return null;
 
   final head = tables.head;
-  final hhea = tables.hhea;
-
-  if (head == null || hhea == null) return null;
-  if (head.length < 20 || hhea.length < 10) return null;
+  if (head == null || head.length < 20) return null;
 
   // head: unitsPerEm (uint16 @ +18).
   final unitsPerEm = byteData.getUint16(head.offset + 18);
   if (unitsPerEm == 0) return null;
-
-  // hhea: ascent (int16 @ +4), descent (int16 @ +6), lineGap (int16 @ +8).
-  final ascent = byteData.getInt16(hhea.offset + 4);
-  final descent = byteData.getInt16(hhea.offset + 6);
-  final lineGap = byteData.getInt16(hhea.offset + 8);
 
   final underline = _readUnderlineMetrics(byteData, tables.post);
   final strike = _readOs2Metrics(byteData, tables.os2);
 
   return FontTableMetrics(
     unitsPerEm: unitsPerEm,
-    ascent: ascent,
-    descent: descent,
-    lineGap: lineGap,
     underlinePosition: underline.position,
     underlineThickness: underline.thickness,
     strikethroughPosition: strike.position,
@@ -82,44 +63,37 @@ _readOs2Metrics(ByteData byteData, _FontTableSlice? table) {
 
   return (
     position: rawThickness != 0 || rawPosition != 0 ? rawPosition : null,
-    thickness: rawThickness != 0 ? rawThickness : null,
+    thickness: rawThickness > 0 ? rawThickness : null,
     capHeight: capHeight,
     exHeight: exHeight,
   );
 }
 
-({
-  _FontTableSlice? head,
-  _FontTableSlice? hhea,
-  _FontTableSlice? post,
-  _FontTableSlice? os2,
-})?
-_readTableDirectory(Uint8List data, ByteData byteData, int numTables) {
+({_FontTableSlice? head, _FontTableSlice? post, _FontTableSlice? os2})?
+_readTableDirectory(ByteData byteData, int numTables) {
   _FontTableSlice? head;
-  _FontTableSlice? hhea;
   _FontTableSlice? post;
   _FontTableSlice? os2;
 
+  final dataLength = byteData.lengthInBytes;
   for (var i = 0; i < numTables; i++) {
     final entryOffset = 12 + i * 16;
-    final tag = String.fromCharCodes(data, entryOffset, entryOffset + 4);
+    final tag = byteData.getUint32(entryOffset);
     final offset = byteData.getUint32(entryOffset + 8);
     final length = byteData.getUint32(entryOffset + 12);
-    if (offset > data.length || length > data.length - offset) return null;
+    if (offset > dataLength || length > dataLength - offset) return null;
 
     switch (tag) {
-      case 'head':
+      case 0x68656164: // head
         head = (offset: offset, length: length);
-      case 'hhea':
-        hhea = (offset: offset, length: length);
-      case 'post':
+      case 0x706f7374: // post
         post = (offset: offset, length: length);
-      case 'OS/2':
+      case 0x4f532f32: // OS/2
         os2 = (offset: offset, length: length);
     }
   }
 
-  return (head: head, hhea: hhea, post: post, os2: os2);
+  return (head: head, post: post, os2: os2);
 }
 
 ({int? position, int? thickness}) _readUnderlineMetrics(
@@ -134,33 +108,19 @@ _readTableDirectory(Uint8List data, ByteData byteData, int numTables) {
   final rawThickness = byteData.getInt16(table.offset + 10);
   return (
     position: rawThickness != 0 || rawPosition != 0 ? rawPosition : null,
-    thickness: rawThickness != 0 ? rawThickness : null,
+    thickness: rawThickness > 0 ? rawThickness : null,
   );
 }
 
 typedef _FontTableSlice = ({int offset, int length});
 
-/// Metrics extracted from a TrueType/OpenType font's binary tables.
+/// Metrics read by [parseFontTableMetrics] from a TrueType or OpenType font.
 ///
-/// Parsed from the `head`, `hhea`, `post`, and `OS/2` tables. All values
-/// are in font design units; convert to pixels with
-/// `value * fontSize / unitsPerEm`.
-///
-/// See also:
-/// - [parseFontTableMetrics], which creates this from raw font bytes.
+/// Convert design units to pixels with `value * fontSize / unitsPerEm`.
 @immutable
 final class const FontTableMetrics({
   /// Font design units per em square.
   required final int unitsPerEm,
-
-  /// Typographic ascent in font units (positive, above baseline).
-  required final int ascent,
-
-  /// Typographic descent in font units (negative, below baseline).
-  required final int descent,
-
-  /// Line gap in font units.
-  required final int lineGap,
 
   /// Underline position in font units (negative = below baseline).
   /// Null if the font's `post` table has a degenerate value.

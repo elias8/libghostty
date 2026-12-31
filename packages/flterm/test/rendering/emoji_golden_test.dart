@@ -10,7 +10,7 @@ import 'dart:ui' as ui;
 import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/rendering.dart';
 import 'package:flterm/src/rendering/atlas/atlas.dart';
-import 'package:flterm/src/rendering/atlas/lanes/emoji_lane.dart';
+import 'package:flterm/src/rendering/atlas/atlas_lane.dart';
 import 'package:flterm/src/rendering/atlas_pool.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';

@@ -1,13 +1,18 @@
 import 'dart:typed_data';
-import 'dart:ui'
-    show BlendMode, Canvas, Color, FontWeight, Paint, PictureRecorder, Rect;
+import 'dart:ui';
 
 import 'package:flterm/src/foundation/cell_metrics.dart';
 import 'package:flterm/src/rendering/atlas/atlas_config.dart';
 import 'package:flterm/src/rendering/atlas/atlas_entry.dart';
-import 'package:flterm/src/rendering/atlas/lanes/sprite_lane.dart';
+import 'package:flterm/src/rendering/atlas/atlas_lane.dart';
+import 'package:flterm/src/rendering/atlas/sprite_buffer.dart';
+import 'package:flterm/src/rendering/font/measure_cell_metrics.dart';
 import 'package:flterm/src/rendering/sprite/sprite_face.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libghostty/libghostty.dart';
+
+import '../helpers/font_bytes_io.dart'
+    if (dart.library.js_interop) '../helpers/font_bytes_web.dart';
 
 void main() {
   group('SpriteLane', () {
@@ -165,6 +170,16 @@ void main() {
       expect(lane.hasPending, isFalse);
     });
 
+    test('a knockout sprite cannot erase the next queued glyph', () async {
+      final face = SpriteFace();
+      lane.rasterizeSprite(face.glyphFor(0x1FBBD)!);
+      final (entry, rgba, width) = await rasterizeGlyph(0x2588);
+      expect(
+        _alphaAt(rgba, width, _cellLeft(entry) + 4, _cellTop(entry) + 8),
+        255,
+      );
+    });
+
     test('clear removes pending sprites without creating an image', () {
       final glyph = SpriteFace().glyphFor(0x2500)!;
       lane.rasterizeSprite(glyph);
@@ -268,6 +283,158 @@ void main() {
 
         expect(seamRed, 0xAA);
         expect(seamGreen, 0xFF);
+      },
+    );
+  });
+
+  group('DecorationLane', () {
+    AtlasConfig config() {
+      return AtlasConfig(
+        fontSize: 14,
+        fontWeight: FontWeight.normal,
+        fontFamily: 'monospace',
+        fontFamilyFallback: const [],
+        metrics: const CellMetrics(cellWidth: 8, cellHeight: 16, baseline: 12),
+        devicePixelRatio: 1.0,
+      );
+    }
+
+    late DecorationLane lane;
+    late Uint8List font;
+
+    setUpAll(() async {
+      font = await readFont('JetBrainsMono-Regular.ttf');
+      await loadFontFromList(font, fontFamily: 'JetBrains Mono');
+    });
+
+    setUp(() {
+      lane = DecorationLane(initialSize: 32, maxSize: 128)..configure(config());
+    });
+
+    tearDown(() {
+      lane.dispose();
+    });
+
+    for (final (size, dpr) in [(14.0, 1.25), (15.0, 1.2)]) {
+      test(
+        'two underlined cells paint one crisp row at ${size}px × $dpr',
+        () async {
+          final metrics = measureCellMetrics(
+            fontSize: size,
+            fontFamily: 'JetBrains Mono',
+            fontData: font,
+            devicePixelRatio: dpr,
+          );
+          lane.configure(
+            config().copyWith(
+              fontSize: size,
+              fontFamily: 'JetBrains Mono',
+              metrics: metrics,
+              devicePixelRatio: dpr,
+            ),
+          );
+          final entry = lane.rasterizeDecoration(.single) as AtlasEntry;
+          lane.ensureImage();
+
+          final sprites = AtlasSprites()
+            ..configure(1, 2)
+            ..beginRow(0)
+            ..add(0, 0, entry, 1 / dpr, 0xFFFF0000)
+            ..add(metrics.cellWidth, 0, entry, 1 / dpr, 0xFFFF0000)
+            ..endRow()
+            ..seal();
+          addTearDown(sprites.dispose);
+          final recorder = PictureRecorder();
+          final canvas = Canvas(recorder)..scale(dpr);
+          sprites.paint(canvas, lane.image, 1 / dpr, Paint());
+          final cellWidth = (metrics.cellWidth * dpr).round();
+          final picture = recorder.endRecording();
+          addTearDown(picture.dispose);
+          final image = await picture.toImage(
+            cellWidth * 3,
+            (metrics.cellHeight * dpr).round(),
+          );
+          addTearDown(image.dispose);
+          final pixels = (await image.toByteData())!;
+
+          // JetBrains Mono's post table gives -155/1000 em for position and
+          // 50/1000 em for thickness: one physical pixel at both test sizes.
+          final yInk = (metrics.baseline * dpr + 0.155 * size * dpr).round();
+          for (var y = 0; y < image.height; y++) {
+            for (var x = 0; x < image.width; x++) {
+              final rgba = pixels.getUint32(4 * (image.width * y + x));
+              expect(
+                rgba,
+                y == yInk && x < 2 * cellWidth ? 0xFF0000FF : 0,
+                reason: 'Pixel ($x, $y)',
+              );
+            }
+          }
+        },
+      );
+    }
+
+    test(
+      'dashed ink stays inside its slot before an adjacent empty entry',
+      () async {
+        lane.configure(
+          AtlasConfig(
+            fontSize: 14,
+            fontWeight: FontWeight.normal,
+            fontFamily: 'monospace',
+            fontFamilyFallback: const [],
+            metrics: const CellMetrics(
+              cellWidth: 10,
+              cellHeight: 16,
+              baseline: 12,
+            ),
+            devicePixelRatio: 1,
+          ),
+        );
+        final dashed =
+            lane.rasterizeDecoration(SgrUnderline.dashed) as AtlasEntry;
+        final empty = lane.rasterizeDecoration(SgrUnderline.none) as AtlasEntry;
+        expect(empty.srcLeft, dashed.srcRight + 1);
+        lane.ensureImage();
+        final image = lane.image!;
+        final bytes = (await image.toByteData())!;
+        var ink = 0;
+        for (var y = dashed.srcTop.toInt(); y < dashed.srcBottom; y++) {
+          for (var x = dashed.srcLeft.toInt(); x < dashed.srcRight; x++) {
+            if (bytes.getUint8((y * image.width + x) * 4 + 3) > 0) ink++;
+          }
+        }
+        expect(ink, greaterThan(0));
+        for (var y = empty.srcTop.toInt(); y < empty.srcBottom; y++) {
+          for (var x = empty.srcLeft.toInt(); x < empty.srcRight; x++) {
+            expect(
+              bytes.getUint8((y * image.width + x) * 4 + 3),
+              0,
+              reason: 'Dashed ink must not bleed into the adjacent slot.',
+            );
+          }
+        }
+      },
+    );
+
+    test('rasterizeDecoration allocates a pending decoration entry', () {
+      final entry = lane.rasterizeDecoration(SgrUnderline.single) as AtlasEntry;
+
+      expect(entry.lane, AtlasEntryLane.decoration);
+      expect(entry.srcRight, greaterThan(entry.srcLeft));
+      expect(lane.hasPending, isTrue);
+      expect(lane.image, isNull);
+    });
+
+    test(
+      'ensureImage creates the atlas image and clears pending decorations',
+      () {
+        lane.rasterizeDecoration(SgrUnderline.single);
+
+        lane.ensureImage();
+
+        expect(lane.image, isNotNull);
+        expect(lane.hasPending, isFalse);
       },
     );
   });

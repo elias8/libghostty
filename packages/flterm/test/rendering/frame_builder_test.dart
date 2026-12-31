@@ -20,15 +20,17 @@ import 'package:flterm/src/rendering/paint_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart';
 
+import 'helpers/font_loader.dart' show loadBundledFonts;
+
 void main() {
   group('FrameBuilder', () {
     const metrics = CellMetrics(cellWidth: 8, cellHeight: 16, baseline: 12);
 
-    AtlasConfig config() {
+    AtlasConfig config({String fontFamily = 'monospace'}) {
       return AtlasConfig(
         fontSize: 14,
         fontWeight: FontWeight.normal,
-        fontFamily: 'monospace',
+        fontFamily: fontFamily,
         fontFamilyFallback: const [],
         metrics: metrics,
         devicePixelRatio: 1.0,
@@ -97,9 +99,13 @@ void main() {
       PaintState state,
       FrameBuilder builder,
     })
-    createFrame({required int cols, required int rows}) {
+    createFrame({
+      required int cols,
+      required int rows,
+      String fontFamily = 'monospace',
+    }) {
       final terminal = Terminal(cols: cols, rows: rows);
-      final atlas = Atlas(config());
+      final atlas = Atlas(config(fontFamily: fontFamily));
       final sprites = SpriteBuffer();
       final state = PaintState(TerminalTheme.dark(), metrics)
         ..cols = cols
@@ -180,11 +186,7 @@ void main() {
       builder.sync(terminal, terminalDirty: true);
       final recorder = PictureRecorder();
       final canvas = Canvas(recorder);
-      for (final vertices in sprites.background.buildVertices(
-        Uint16List.fromList([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]),
-      )) {
-        canvas.drawVertices(vertices, BlendMode.src, Paint());
-      }
+      sprites.background.paint(canvas, Paint());
       final picture = recorder.endRecording();
       final image = picture.toImageSync(64, 32);
       final pixels = (await image.toByteData())!;
@@ -358,6 +360,15 @@ void main() {
         hasLength(3),
       );
       expect(atlas.cacheSize, initialCacheSize);
+    });
+
+    test('proportional punctuation follows the cell grid', () async {
+      await loadBundledFonts();
+      final frame = createFrame(cols: 8, rows: 1, fontFamily: 'Noto Sans JP');
+      writeUtf8(frame.terminal, '\x1b[?25l .@!#');
+      frame.builder.sync(frame.terminal, terminalDirty: true);
+      expect(xPositions(frame.sprites.regular), [8, 16, 24, 32]);
+      expect(frame.sprites.shaped.count, 0);
     });
 
     test('shared operator paragraphs survive replacing one visible row', () {

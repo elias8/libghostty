@@ -47,12 +47,7 @@ final class _CursorFrameBuilder(
     _lastCell = cell;
     _state.cursor = cell == null ? cursor.copyWith(visible: false) : cursor;
     _state.cursorWide = cell?.wide ?? false;
-    if (cell == null) {
-      dispose();
-      return;
-    }
-    _resolveFillColor(color, cell);
-    refreshGlyph();
+    if (cell != null) _resolveFillColor(color, cell);
   }
 
   (Color, Color) _resolveCellColors(_CursorCell cell) {

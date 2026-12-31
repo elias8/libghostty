@@ -1,10 +1,16 @@
-import 'package:flterm/src/foundation/color_palette.dart';
+import 'dart:convert';
+
+import 'package:flterm/flterm.dart' show ColorPalette, TerminalTheme;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart'
-    show RgbColor, defaultColorPalette, generateColorPalette;
+    show RgbColor, Terminal, defaultColorPalette, generateColorPalette;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/web.dart';
+
 void main() {
+  setUpWebTerminal();
+
   group('ColorPalette', () {
     const bg = Color(0xFF181818);
     const fg = Color(0xFFD8D8D8);
@@ -99,25 +105,17 @@ void main() {
         expect(palette[196], const Color(0xFFFF0000));
       });
 
-      void expectXtermGrayscaleRamp(ColorPalette palette) {
+      test('grayscale ramp values follow the standard formula', () {
         for (var i = 232; i < 256; i++) {
           final v = (i - 232) * 10 + 8;
           expect(palette[i], Color.fromARGB(255, v, v, v), reason: 'index $i');
         }
-      }
-
-      test('grayscale ramp values follow the standard formula', () {
-        expectXtermGrayscaleRamp(palette);
       });
 
-      void expectOpaqueColors(ColorPalette palette) {
+      test('returns opaque colors for all indices', () {
         for (var i = 0; i < 256; i++) {
           expect((palette[i].a * 255.0).round(), 255, reason: 'index $i');
         }
-      }
-
-      test('returns opaque colors for all indices', () {
-        expectOpaqueColors(palette);
       });
 
       test('equality and hashCode include background and foreground', () {
@@ -135,6 +133,12 @@ void main() {
           foreground: fg,
         );
         expect(palette, isNot(equals(differentBg)));
+        final differentFg = ColorPalette(
+          ansiColors: ansiColors,
+          background: bg,
+          foreground: const Color(0xFFFFFFFF),
+        );
+        expect(palette, isNot(equals(differentFg)));
       });
 
       test('copyWith rebuilds the palette in the same (xterm cube) mode', () {
@@ -153,6 +157,28 @@ void main() {
           throwsArgumentError,
         );
       });
+    });
+
+    test('applying a palette preserves program overrides and the cursor', () {
+      final terminal = Terminal(cols: 24, rows: 3);
+      addTearDown(terminal.dispose);
+      const cursor = RgbColor(10, 20, 30);
+      terminal
+        ..cursorColor = cursor
+        ..write(utf8.encode('\x1b]4;1;#010203\x07'));
+      final palette = TerminalTheme.light().palette;
+      palette.applyTo(terminal);
+      expect(terminal.cursorColor, cursor);
+      expect(
+        terminal.backgroundDefault!.toArgb32,
+        palette.background.toARGB32(),
+      );
+      expect(
+        terminal.foregroundDefault!.toArgb32,
+        palette.foreground.toARGB32(),
+      );
+      expect(terminal.palette[1], const RgbColor(1, 2, 3));
+      expect(terminal.paletteDefault[1].toArgb32, palette[1].toARGB32());
     });
 
     group('generated', () {
@@ -179,50 +205,26 @@ void main() {
         );
       });
 
-      test('matches libghostty generation for harmonious light themes', () {
-        const lightBg = Color(0xFFF0F0F0);
-        const lightFg = Color(0xFF1E1E1E);
-        final lightPalette = ColorPalette.generated(
-          ansiColors: ansiColors,
-          background: lightBg,
-          foreground: lightFg,
-          harmonious: true,
-        );
+      for (final harmonious in [false, true]) {
+        test('matches libghostty generation for light themes '
+            '(harmonious: $harmonious)', () {
+          const lightBg = Color(0xFFF0F0F0);
+          const lightFg = Color(0xFF1E1E1E);
+          final lightPalette = ColorPalette.generated(
+            ansiColors: ansiColors,
+            background: lightBg,
+            foreground: lightFg,
+            harmonious: harmonious,
+          );
 
-        expectMatchesLibghosttyGenerated(
-          lightPalette,
-          background: lightBg,
-          foreground: lightFg,
-          harmonious: true,
-        );
-      });
-
-      test('matches libghostty generation for non-harmonious light themes', () {
-        const lightBg = Color(0xFFF0F0F0);
-        const lightFg = Color(0xFF1E1E1E);
-        final lightPalette = ColorPalette.generated(
-          ansiColors: ansiColors,
-          background: lightBg,
-          foreground: lightFg,
-        );
-
-        expectMatchesLibghosttyGenerated(
-          lightPalette,
-          background: lightBg,
-          foreground: lightFg,
-          harmonious: false,
-        );
-      });
-
-      test('preserves ANSI colors skipped by generation', () {
-        expectMatchesLibghosttyGenerated(
-          palette,
-          background: bg,
-          foreground: fg,
-          harmonious: false,
-        );
-        expectAnsiColors(palette);
-      });
+          expectMatchesLibghosttyGenerated(
+            lightPalette,
+            background: lightBg,
+            foreground: lightFg,
+            harmonious: harmonious,
+          );
+        });
+      }
 
       test('copyWith preserves the generated mode', () {
         final modified = palette.copyWith(background: const Color(0xFF111111));

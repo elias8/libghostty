@@ -19,6 +19,8 @@ void main() {
           Paint()..color = const Color(0xFFFF0000),
         );
       });
+      expect(await _pixel(texture.image!, 0, 0), [255, 0, 0, 255]);
+      expect(await _pixel(texture.image!, 3, 3), [0, 0, 0, 0]);
       final recorder = PictureRecorder();
       Canvas(recorder).drawImage(texture.image!, Offset.zero, Paint());
       final held = recorder.endRecording();

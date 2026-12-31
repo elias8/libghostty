@@ -23,7 +23,6 @@ void main() {
 
       final tableSizes = <String, int>{};
       if (includeTables.contains('head')) tableSizes['head'] = 54;
-      if (includeTables.contains('hhea')) tableSizes['hhea'] = 36;
       if (includeTables.contains('post')) tableSizes['post'] = 32;
       if (includeTables.contains('OS/2')) tableSizes['OS/2'] = 96;
 
@@ -55,13 +54,6 @@ void main() {
         bd.setUint16(off + 18, unitsPerEm);
       }
 
-      if (tableOffsets.containsKey('hhea')) {
-        final off = tableOffsets['hhea']!;
-        bd.setInt16(off + 4, 800);
-        bd.setInt16(off + 6, -200);
-        bd.setInt16(off + 8, 0);
-      }
-
       if (tableOffsets.containsKey('post')) {
         final off = tableOffsets['post']!;
         bd.setInt16(off + 8, underlinePosition);
@@ -84,13 +76,30 @@ void main() {
 
     setUpAll(loadBundledFonts);
 
+    test(
+      'recognizes table tags in an offset view and validates unknown tables',
+      () {
+        final raw = buildMinimalFont(includeTables: ['head', 'OS/2', 'post']);
+        final storage = Uint8List(raw.length + 8)
+          ..setRange(3, 3 + raw.length, raw);
+        final data = Uint8List.sublistView(storage, 3, 3 + raw.length);
+        expect(parseFontTableMetrics(data)?.unitsPerEm, 1000);
+        final directory = ByteData.sublistView(data);
+        const lastEntry = 12 + 2 * 16;
+        directory.setUint32(lastEntry, 0x78747261); // xtra
+        directory.setUint32(lastEntry + 12, 0);
+        final metrics = parseFontTableMetrics(data);
+        expect(metrics?.unitsPerEm, 1000);
+        expect(metrics?.underlinePosition, isNull);
+        directory.setUint32(lastEntry + 8, data.length + 1);
+        expect(parseFontTableMetrics(data), isNull);
+      },
+    );
+
     test('parses JetBrains Mono tables correctly', () {
       final metrics = parseFontTableMetrics(jetBrainsMonoBytes!);
       expect(metrics, isNotNull);
       expect(metrics!.unitsPerEm, 1000);
-      expect(metrics.ascent, 1020);
-      expect(metrics.descent, -300);
-      expect(metrics.lineGap, 0);
       expect(metrics.underlinePosition, -155);
       expect(metrics.underlineThickness, 50);
       expect(metrics.strikethroughPosition, 320);
@@ -114,48 +123,43 @@ void main() {
     });
 
     test('returns null when a table offset is outside the data', () {
-      final data = buildMinimalFont(includeTables: ['head', 'hhea']);
+      final data = buildMinimalFont(includeTables: ['head']);
       ByteData.sublistView(data).setUint32(20, data.length + 1);
 
       expect(parseFontTableMetrics(data), isNull);
     });
 
     test('returns null when a table extends past the data', () {
-      final data = buildMinimalFont(includeTables: ['head', 'hhea']);
+      final data = buildMinimalFont(includeTables: ['head']);
       ByteData.sublistView(data).setUint32(24, data.length);
 
       expect(parseFontTableMetrics(data), isNull);
     });
 
     test('returns null when head table is missing', () {
-      final data = buildMinimalFont(includeTables: ['hhea']);
-      expect(parseFontTableMetrics(data), isNull);
-    });
-
-    test('returns null when hhea table is missing', () {
-      final data = buildMinimalFont(includeTables: ['head']);
+      final data = buildMinimalFont(includeTables: ['post']);
       expect(parseFontTableMetrics(data), isNull);
     });
 
     test('returns null when unitsPerEm is zero', () {
-      final data = buildMinimalFont(
-        includeTables: ['head', 'hhea'],
-        unitsPerEm: 0,
-      );
+      final data = buildMinimalFont(includeTables: ['head'], unitsPerEm: 0);
       expect(parseFontTableMetrics(data), isNull);
     });
 
-    test('returns null underline fields when post table is absent', () {
-      final data = buildMinimalFont(includeTables: ['head', 'hhea']);
-      final metrics = parseFontTableMetrics(data);
-      expect(metrics, isNotNull);
-      expect(metrics!.underlinePosition, isNull);
-      expect(metrics.underlineThickness, isNull);
+    test('reads available underline fields without vertical metrics', () {
+      for (final hasPost in [false, true]) {
+        final data = buildMinimalFont(
+          includeTables: ['head', if (hasPost) 'post'],
+        );
+        final metrics = parseFontTableMetrics(data)!;
+        expect(metrics.underlinePosition, hasPost ? -150 : null);
+        expect(metrics.underlineThickness, hasPost ? 50 : null);
+      }
     });
 
     test('treats zero underline thickness as broken', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'post'],
+        includeTables: ['head', 'post'],
         underlinePosition: -100,
         underlineThickness: 0,
       );
@@ -165,9 +169,22 @@ void main() {
       expect(metrics.underlineThickness, isNull);
     });
 
+    test('rejects negative stroke sizes without dropping valid positions', () {
+      final data = buildMinimalFont(
+        includeTables: ['head', 'post', 'OS/2'],
+        underlineThickness: -100,
+        strikethroughSize: -200,
+      );
+      final metrics = parseFontTableMetrics(data)!;
+      expect(metrics.underlineThickness, isNull);
+      expect(metrics.strikethroughThickness, isNull);
+      expect(metrics.underlinePosition, -150);
+      expect(metrics.strikethroughPosition, 300);
+    });
+
     test('treats zero underline position and thickness as broken', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'post'],
+        includeTables: ['head', 'post'],
         underlinePosition: 0,
         underlineThickness: 0,
       );
@@ -178,7 +195,7 @@ void main() {
     });
 
     test('returns null strikethrough fields when OS/2 table is absent', () {
-      final data = buildMinimalFont(includeTables: ['head', 'hhea']);
+      final data = buildMinimalFont(includeTables: ['head']);
       final metrics = parseFontTableMetrics(data);
       expect(metrics, isNotNull);
       expect(metrics!.strikethroughPosition, isNull);
@@ -187,7 +204,7 @@ void main() {
 
     test('treats zero strikethrough size as broken', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'OS/2'],
+        includeTables: ['head', 'OS/2'],
         strikethroughSize: 0,
       );
       final metrics = parseFontTableMetrics(data);
@@ -198,7 +215,7 @@ void main() {
 
     test('returns null cap/x-height when OS/2 version < 2', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'OS/2'],
+        includeTables: ['head', 'OS/2'],
         os2Version: 1,
       );
       final metrics = parseFontTableMetrics(data);
@@ -209,7 +226,7 @@ void main() {
 
     test('reads cap/x-height from OS/2 version 2+', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'OS/2'],
+        includeTables: ['head', 'OS/2'],
         os2Version: 2,
       );
       final metrics = parseFontTableMetrics(data);
@@ -220,7 +237,7 @@ void main() {
 
     test('returns null cap/x-height when values are zero', () {
       final data = buildMinimalFont(
-        includeTables: ['head', 'hhea', 'OS/2'],
+        includeTables: ['head', 'OS/2'],
         os2Version: 2,
         capHeight: 0,
         exHeight: 0,

@@ -10,6 +10,8 @@ import '../rendering/helpers/font_loader.dart' show loadBundledFonts;
 
 void main() {
   group('SelectionMagnifier golden', () {
+    setUpAll(loadBundledFonts);
+
     final sceneKey = GlobalKey();
     late ValueNotifier<MagnifierInfo> magnifierInfo;
 
@@ -30,7 +32,6 @@ void main() {
       required TargetPlatform platform,
       required Widget magnifier,
     }) async {
-      await loadBundledFonts();
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(200, 220);
       addTearDown(tester.view.resetDevicePixelRatio);

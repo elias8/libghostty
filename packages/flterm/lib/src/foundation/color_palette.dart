@@ -1,11 +1,19 @@
 import 'dart:collection';
+import 'dart:ui';
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:libghostty/libghostty.dart'
-    show RgbColor, defaultColorPalette, generateColorPalette;
+    show RgbColor, Terminal, defaultColorPalette, generateColorPalette;
 import 'package:meta/meta.dart';
 
 List<RgbColor> _basePalette(List<Color> ansiColors) {
+  if (ansiColors.length != 16) {
+    throw ArgumentError.value(
+      ansiColors.length,
+      'ansiColors',
+      'must contain exactly 16 colors',
+    );
+  }
   final palette = defaultColorPalette();
   for (var i = 0; i < ansiColors.length; i++) {
     palette[i] = _toRgbColor(ansiColors[i]);
@@ -16,40 +24,23 @@ List<RgbColor> _basePalette(List<Color> ansiColors) {
 Color _toColor(RgbColor color) => Color(color.toArgb32);
 
 RgbColor _toRgbColor(Color color) {
+  final rgb = color.withValues(colorSpace: ColorSpace.sRGB);
   return RgbColor(
-    (color.r * 255.0).round(),
-    (color.g * 255.0).round(),
-    (color.b * 255.0).round(),
+    (rgb.r * 255.0).round().clamp(0, 255),
+    (rgb.g * 255.0).round().clamp(0, 255),
+    (rgb.b * 255.0).round().clamp(0, 255),
   );
-}
-
-void _validateAnsi(List<Color> ansiColors) {
-  if (ansiColors.length != 16) {
-    throw ArgumentError.value(
-      ansiColors.length,
-      'ansiColors',
-      'must contain exactly 16 colors',
-    );
-  }
 }
 
 /// The default background, foreground, and 256-color palette for a terminal.
 ///
-/// Indices 0–15 hold the 16 ANSI base colors. Indices 16–255 hold the
-/// extended palette produced by one of two modes:
-///
-/// - Default constructor: the standard xterm 6×6×6 RGB cube (16–231) plus
-///   a 24-step grayscale ramp (232–255), matching mainstream terminal
-///   defaults.
-/// - [ColorPalette.generated]: indices 16–255 are derived from
-///   [background], [foreground], and the 16 base colors using libghostty's
-///   terminal palette generation.
+/// The first 16 entries are the ANSI colors. By default the remaining
+/// entries use the xterm color cube and grayscale ramp. Use
+/// [ColorPalette.generated] to derive them from your theme instead.
 ///
 /// ```dart
-/// final palette = ColorPalette(
-///   ansiColors: const [Color(0xFF1D1F21), /* ...14 more... */ Color(0xFFEAEAEA)],
-///   background: const Color(0xFF1D1F21),
-///   foreground: const Color(0xFFC5C8C6),
+/// final palette = TerminalTheme.dark().palette.copyWith(
+///   background: const Color(0xFF101010),
 /// );
 /// final red = palette[1];
 /// ```
@@ -73,7 +64,6 @@ final class const ColorPalette._({
     required Color background,
     required Color foreground,
   }) {
-    _validateAnsi(ansiColors);
     return ColorPalette._(
       background: background,
       foreground: foreground,
@@ -88,8 +78,8 @@ final class const ColorPalette._({
   ///
   /// Indices 0–15 are always preserved from [ansiColors]. For light themes,
   /// [harmonious] controls whether generated entries keep the theme's
-  /// background-to-foreground orientation; when false, the generated cube and
-  /// grayscale ramp run dark-to-light.
+  /// light-to-dark order. When false, the color cube and grayscale ramp
+  /// run from dark to light.
   ///
   /// [ansiColors] must contain exactly 16 entries.
   factory generated({
@@ -98,7 +88,6 @@ final class const ColorPalette._({
     required Color foreground,
     bool harmonious = false,
   }) {
-    _validateAnsi(ansiColors);
     return ColorPalette._(
       background: background,
       foreground: foreground,
@@ -126,29 +115,50 @@ final class const ColorPalette._({
       Object.hash(background, foreground, Object.hashAll(_colors));
 
   @override
-  bool operator ==(Object other) {
-    if (other is! ColorPalette) return false;
-    if (background != other.background) return false;
-    if (foreground != other.foreground) return false;
-    for (var i = 0; i < 256; i++) {
-      if (_colors[i] != other._colors[i]) return false;
-    }
-    return true;
-  }
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ColorPalette &&
+          background == other.background &&
+          foreground == other.foreground &&
+          listEquals(_colors, other._colors);
 
   /// Returns the [Color] at the given palette [index] (0–255).
   Color operator [](int index) => _colors[index];
 
+  /// Sets the default foreground, background, and 256 colors of [terminal].
+  ///
+  /// Converts Flutter colors to opaque sRGB. Active program overrides and
+  /// the cursor color stay intact.
+  /// Call this when creating the terminal or changing its color scheme.
+  ///
+  /// ```dart
+  /// theme.palette.applyTo(terminal);
+  /// ```
+  void applyTo(Terminal terminal) {
+    terminal
+      ..foreground = _toRgbColor(foreground)
+      ..background = _toRgbColor(background)
+      ..palette = _colors.map(_toRgbColor).toList(growable: false);
+  }
+
   /// Returns a copy of this palette with the given fields replaced.
   ///
-  /// Preserves the construction mode: if this palette was built via
-  /// [ColorPalette.generated], the copy is generated too (with the same
-  /// [harmonious] setting). Otherwise the copy uses the xterm cube.
+  /// A [ColorPalette.generated] copy keeps the same `harmonious` setting.
+  /// A standard palette keeps the xterm color cube.
   ColorPalette copyWith({
     List<Color>? ansiColors,
     Color? background,
     Color? foreground,
   }) {
+    if (ansiColors == null && background == null && foreground == null) {
+      return ColorPalette._(
+        background: this.background,
+        foreground: this.foreground,
+        colors: _colors,
+        generated: _generated,
+        harmonious: _harmonious,
+      );
+    }
     final newAnsi = ansiColors ?? this.ansiColors;
     final newBg = background ?? this.background;
     final newFg = foreground ?? this.foreground;
@@ -170,15 +180,11 @@ final class const ColorPalette._({
   /// Linearly interpolates between two palettes.
   ///
   /// [background], [foreground], and each of the 256 entries are interpolated
-  /// independently via [Color.lerp]. Used by `TerminalTheme.lerp` for animated
-  /// theme transitions; the per-entry lerp avoids regenerating the extended
-  /// palette every frame.
-  ///
-  /// The resulting palette is not tagged as generated even if both inputs
-  /// were; lerp always produces a plain palette whose [copyWith] uses the
-  /// xterm cube.
+  /// independently with [Color.lerp]. Changing an intermediate palette with
+  /// [copyWith] uses the xterm cube even if the inputs were generated.
   static ColorPalette? lerp(ColorPalette? begin, ColorPalette? end, double t) {
-    if (identical(begin, end)) return begin;
+    if (identical(begin, end) || t == 0) return begin;
+    if (t == 1) return end;
     if (begin == null || end == null) return t < 0.5 ? begin : end;
     return ColorPalette._(
       background: Color.lerp(begin.background, end.background, t)!,

@@ -9,7 +9,7 @@ import '../paint_state.dart';
 ///
 /// At full opacity, fills the grid with the opaque terminal background
 /// color and then draws per-cell explicit background rects on top via a
-/// batched [Canvas.drawVertices] call.
+/// batched [Canvas.drawRawAtlas] call.
 ///
 /// When [PaintState.backgroundOpacity] is less than 1.0, skips
 /// the grid fill so the backdrop behind the repaint boundary layer
@@ -35,8 +35,6 @@ class BackgroundPainter(final PaintState _state, final SpriteBuffer _sprites) {
       );
     }
 
-    for (final vertices in _sprites.backgroundVertices) {
-      canvas.drawVertices(vertices, BlendMode.srcOver, _vertexPaint);
-    }
+    _sprites.background.paint(canvas, _vertexPaint);
   }
 }
