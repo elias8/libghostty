@@ -3,6 +3,7 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 import 'package:libghostty/src/bindings/kitty_graphics/wasm.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
@@ -50,6 +51,48 @@ void main() {
 
           expect(bindings.kittyGraphicsGet(const .fromAddress(64))?.value, 128);
         },
+      );
+    });
+
+    test('reads pixel strings and propagates missing pixels', () {
+      final harness = FaultExports();
+      final memory = Memory(harness.exports);
+      var result = Result.success;
+      harness.object['ghostty_kitty_graphics_image_get'] =
+          (JSNumber image, JSNumber data, JSNumber out) {
+            expect(data.toDartInt, KittyGraphicsImageData.pixels.value);
+            memory.writePtr(out.toDartInt + fixture.layout.stringPtr, 256);
+            memory.writeU32(out.toDartInt + fixture.layout.stringLen, 3);
+            return result.value.toJS;
+          }.toJS;
+      memory.writeBytes(256, Uint8List.fromList([255, 0, 42]));
+      final bindings = WasmKittyGraphicsBindings(
+        harness.exports,
+        fixture.layout,
+      );
+      final destination = Uint8List(3);
+      expect(
+        bindings.kittyGraphicsImageGetPixelData(
+          const .fromAddress(64),
+          destination,
+        ),
+        3,
+      );
+      expect(destination, [255, 0, 42]);
+      expect(
+        () => bindings.kittyGraphicsImageGetPixelData(
+          const .fromAddress(64),
+          Uint8List(2),
+        ),
+        throwsRangeError,
+      );
+      result = Result.noValue;
+      expect(
+        () => bindings.kittyGraphicsImageGetPixelData(
+          const .fromAddress(64),
+          destination,
+        ),
+        throwsA(isA<NoValueException>()),
       );
     });
 

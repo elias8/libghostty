@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flterm/flterm.dart' show decodeKittyPng;
 import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/rendering/kitty_image_cache.dart';
 import 'package:flterm/src/rendering/kitty_placement_cache.dart';
@@ -14,23 +15,11 @@ import 'package:flterm/src/rendering/paint_state.dart';
 import 'package:flterm/src/rendering/painters/kitty_graphics_painter.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:image/image.dart' as img;
 import 'package:libghostty/libghostty.dart'
-    show DecodedImage, KittyGraphics, LibGhostty, Terminal;
+    show KittyGraphics, LibGhostty, Terminal;
 
 void main() {
   group('KittyGraphicsPainter golden', () {
-    DecodedImage? decodePng(Uint8List bytes) {
-      final decoded = img.decodePng(bytes);
-      if (decoded == null) return null;
-      final rgba = decoded.convert(format: img.Format.uint8, numChannels: 4);
-      return DecodedImage(
-        width: rgba.width,
-        height: rgba.height,
-        rgba: Uint8List.fromList(rgba.toUint8List()),
-      );
-    }
-
     Future<ui.Image> imageFromRgba(Uint8List rgba, int width, int height) {
       final completer = Completer<ui.Image>();
       ui.decodeImageFromPixels(
@@ -41,17 +30,6 @@ void main() {
         completer.complete,
       );
       return completer.future;
-    }
-
-    Uint8List loadFixture(String name) {
-      final path = [
-        Directory.current.path,
-        'test',
-        'fixtures',
-        'kitty_graphics',
-        name,
-      ].join(Platform.pathSeparator);
-      return File(path).readAsBytesSync();
     }
 
     Future<ui.Image> paint({
@@ -242,14 +220,16 @@ void main() {
     testWidgets('routes a PNG through the full pipeline', (tester) async {
       late ui.Image captured;
       await tester.runAsync(() async {
-        LibGhostty.setPngDecoder(decodePng);
+        LibGhostty.setPngDecoder(decodeKittyPng);
         addTearDown(LibGhostty.clearPngDecoder);
 
         final terminal = Terminal(cols: 80, rows: 24)
           ..kittyImageStorageLimit = 1 << 20;
         addTearDown(terminal.dispose);
 
-        final payload = base64Encode(loadFixture('test_image.png'));
+        final payload = base64Encode(
+          File('test/fixtures/kitty_graphics/test_image.png').readAsBytesSync(),
+        );
         terminal.write(
           Uint8List.fromList('\x1b_Gf=100,a=t,i=1;$payload\x1b\\'.codeUnits),
         );
