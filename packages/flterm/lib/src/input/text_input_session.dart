@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:meta/meta.dart';
 
@@ -11,20 +12,16 @@ typedef TextInputGeometryChanged = void Function({
   required Rect composingRect,
 });
 
-/// Flutter text input connection for terminal editing.
+/// Translates platform text edits into terminal input.
 ///
-/// The terminal has no editable text buffer, so this client keeps a sentinel
-/// editing value only to give platform IMEs an anchor for composing ranges.
-/// It turns platform edits into terminal events: committed text, newlines,
-/// deletions, and visible preedit text.
+/// The terminal has no editable text buffer. A placeholder gives the input
+/// method a place to compose text. Reset it after each commit and never
+/// send it to the terminal.
 ///
-/// The sentinel never becomes terminal content. Delta edits are translated
-/// relative to it, then the platform value is reset after each commit. Some
-/// platforms report Enter through both an action and a delta; the short-lived
-/// dedupe counters ensure one terminal newline while leaving later input
-/// untouched.
+/// Some keyboards report Enter as both an action and an edit. Suppress
+/// the matching event so each press sends one newline.
 @internal
-final class TextInputSession() with DeltaTextInputClient {
+final class TextInputSession() with TextInputClient, DeltaTextInputClient {
   static const _newlineActionDedupeWindow = Duration(milliseconds: 100);
   static const _sentinel = TextEditingValue(
     selection: .collapsed(offset: 1),
@@ -35,15 +32,14 @@ final class TextInputSession() with DeltaTextInputClient {
 
   _CommittedCompositionEdit _committedCompositionEdit = .none;
   TextInputConnection? _connection;
-  var _hadVisiblePreeditText = false;
   Brightness _keyboardAppearance = .dark;
-  var _newlineActionsToSuppress = 0;
+  // Positive balance awaits actions, negative balance awaits deltas.
+  var _newlines = 0;
   Timer? _newlineActionDedupeTimer;
-  var _newlineDeltasToSuppress = 0;
-  VoidCallback? _onNewline;
-  ValueChanged<int>? _onDelete;
-  ValueChanged<String>? _onPreeditChanged;
-  ValueChanged<String>? _onTextCommitted;
+  VoidCallback? onNewline;
+  ValueChanged<int>? onDelete;
+  ValueChanged<String>? onPreeditChanged;
+  ValueChanged<String>? onTextCommitted;
   TextEditingValue _value = _sentinel;
   int? _viewId;
 
@@ -62,37 +58,28 @@ final class TextInputSession() with DeltaTextInputClient {
   /// Text input accepts one client at a time. Another client can replace this
   /// connection without invoking [connectionClosed], so non-nullness alone
   /// does not prove ownership.
-  bool get isAttached => _connection?.attached ?? false;
+  bool get isAttached => _activeConnection != null;
 
   set keyboardAppearance(Brightness value) {
     if (_keyboardAppearance == value) return;
     _keyboardAppearance = value;
-    final connection = _connection;
-    if (connection != null && connection.attached) {
-      connection.updateConfig(_configuration);
-    }
+    _activeConnection?.updateConfig(_configuration);
   }
 
-  set onDelete(ValueChanged<int>? callback) => _onDelete = callback;
-
-  set onNewline(VoidCallback? callback) => _onNewline = callback;
-
-  set onPreeditChanged(ValueChanged<String>? callback) {
-    _onPreeditChanged = callback;
-  }
-
-  set onTextCommitted(ValueChanged<String>? callback) {
-    _onTextCommitted = callback;
-  }
+  /// The marked text to draw at the cursor, excluding the placeholder.
+  String get preeditText => _value.terminalComposingText;
 
   /// Replaces an active connection because platform text input is view-bound.
   set viewId(int value) {
     if (_viewId == value) return;
-    final wasAttached = _connection != null;
-    if (wasAttached) _closeConnection();
+    final wasAttached = isAttached;
+    if (_connection != null) detach();
     _viewId = value;
     if (wasAttached) _openConnection();
   }
+
+  TextInputConnection? get _activeConnection =>
+      (_connection?.attached ?? false) ? _connection : null;
 
   TextInputConfiguration get _configuration {
     final viewId = _viewId;
@@ -108,7 +95,9 @@ final class TextInputSession() with DeltaTextInputClient {
       inputAction: .newline,
       smartDashesType: .disabled,
       smartQuotesType: .disabled,
-      enableDeltaModel: true,
+      // Browsers can report a new IME selection before the corresponding
+      // insertion delta. Read the complete DOM edit atomically on the web.
+      enableDeltaModel: !kIsWeb,
       enableSuggestions: false,
       enableInlinePrediction: false,
       enableInteractiveSelection: false,
@@ -120,7 +109,11 @@ final class TextInputSession() with DeltaTextInputClient {
   @override
   void connectionClosed() {
     _connection = null;
-    _resetInputState();
+    final hadPreedit = _value.hasVisiblePreedit;
+    _value = _sentinel;
+    _clearNewlineActionSuppression();
+    _committedCompositionEdit = .none;
+    if (hadPreedit) onPreeditChanged?.call('');
   }
 
   /// Lets one plain desktop Backspace/Delete reach the platform IME after a
@@ -131,92 +124,65 @@ final class TextInputSession() with DeltaTextInputClient {
     return true;
   }
 
-  void detach() => _closeConnection();
-
-  @override
-  void didChangeInputControl(TextInputControl? _, TextInputControl? _) {}
-
-  void ensureAttached({Brightness? keyboardAppearance}) {
-    if (keyboardAppearance != null) _keyboardAppearance = keyboardAppearance;
-    final connection = _connection;
-    if (connection == null) return _openConnection();
-    if (!connection.attached) {
-      _closeConnection();
-      return _openConnection();
-    }
-    connection.updateConfig(_configuration);
+  void detach() {
+    _connection?.close();
+    connectionClosed();
   }
 
-  void hide() => _closeConnection();
-
-  @override
-  void insertContent(KeyboardInsertedContent content) {}
-
-  @override
-  void insertTextPlaceholder(Size size) {}
-
-  @override
-  bool onFocusReceived() => false;
+  void ensureAttached() {
+    if (isAttached) return;
+    if (_connection != null) detach();
+    _openConnection();
+  }
 
   @override
   void performAction(TextInputAction action) {
     if (action != .newline) return;
-    if (_newlineActionsToSuppress > 0) {
-      _newlineActionsToSuppress--;
-      _finishNewlineDedupeIfIdle();
-      return;
-    }
-    _onNewline?.call();
-    _newlineDeltasToSuppress++;
-    _armNewlineActionDedupeTimer();
+    _commitNewlines(-1);
   }
 
   @override
   void performPrivateCommand(String action, Map<String, dynamic> data) {}
 
-  @override
-  void performSelector(String selectorName) {}
-
-  @override
-  void removeTextPlaceholder() {}
-
   void show() {
+    // A new web connection already sends show when it opens the DOM editor.
+    final needsShow = !kIsWeb || isAttached;
     ensureAttached();
-    _connection?.show();
+    if (needsShow) _connection?.show();
   }
 
   @override
   void showAutocorrectionPromptRect(int start, int end) {}
 
   @override
-  void showToolbar() {}
-
-  @override
   void updateEditingValue(TextEditingValue value) {
-    final expireSuppressionAfterUpdate =
-        _committedCompositionEdit == .suppressNextDeletionDelta;
+    final previous = _value;
     _value = value;
-    _processEditingValue(value);
-    if (expireSuppressionAfterUpdate &&
-        _committedCompositionEdit == .suppressNextDeletionDelta) {
-      _clearCommittedCompositionEdit();
+    if (_applyEdit(
+      previous,
+      null,
+      fromComposition: previous.hasVisiblePreedit,
+    )) {
+      _finishBatch();
     }
   }
 
   @override
   void updateEditingValueWithDeltas(List<TextEditingDelta> deltas) {
-    final expireSuppressionAfterBatch =
-        _committedCompositionEdit == .suppressNextDeletionDelta;
-    var fromCompositionInBatch = _hadVisiblePreeditText || hasActiveComposition;
+    var fromCompositionInBatch = hasActiveComposition;
     for (final delta in deltas) {
-      _value = delta.apply(_value);
-      _processDelta(delta, fromCompositionInBatch: fromCompositionInBatch);
-      fromCompositionInBatch = fromCompositionInBatch || _hadVisiblePreeditText;
+      final previous = _value;
+      _value = delta.apply(previous);
+      if (!_applyEdit(
+        previous,
+        delta,
+        fromComposition: fromCompositionInBatch,
+      )) {
+        return;
+      }
+      fromCompositionInBatch |= hasActiveComposition;
     }
-    if (expireSuppressionAfterBatch &&
-        _committedCompositionEdit == .suppressNextDeletionDelta) {
-      _clearCommittedCompositionEdit();
-    }
+    if (deltas.isNotEmpty) _finishBatch();
   }
 
   @override
@@ -229,71 +195,128 @@ final class TextInputSession() with DeltaTextInputClient {
     required Rect caretRect,
     required Rect composingRect,
   }) {
-    final connection = _connection;
-    if (connection == null || !connection.attached) return;
-    connection
-      ..setEditableSizeAndTransform(editableSize, transform)
+    _activeConnection
+      ?..setEditableSizeAndTransform(editableSize, transform)
       ..setCaretRect(caretRect)
       ..setComposingRect(composingRect);
   }
 
-  void _armNewlineActionDedupeTimer() {
-    _newlineActionDedupeTimer?.cancel();
-    _newlineActionDedupeTimer = Timer(
-      _newlineActionDedupeWindow,
-      _clearNewlineActionSuppression,
-    );
+  // Input callbacks can close or replace the connection synchronously. Stop
+  // the old batch before publishing preedit or resetting a new editor.
+  bool _applyEdit(
+    TextEditingValue previous,
+    TextEditingDelta? delta, {
+    required bool fromComposition,
+  }) {
+    final connection = _connection;
+    if (_value.hasVisiblePreedit) {
+      _committedCompositionEdit = .none;
+      // Some IMEs advance the mark without first ending composition. Send
+      // only the newly finalized prefix and leave the editing buffer intact.
+      final end = _value.markedStart;
+      if (previous.hasVisiblePreedit &&
+          end > previous.markedStart &&
+          (delta == null || delta.oldText == previous.text)) {
+        final mark = _mappedMark(previous);
+        if (mark != null && end <= mark.end) {
+          _commitText(_value.text.substring(mark.start, end));
+        }
+      }
+    } else {
+      _applyUnmarkedEdit(previous, delta, fromComposition: fromComposition);
+    }
+    if (connection != _activeConnection) return false;
+    final visible = preeditText;
+    if (visible == previous.terminalComposingText) return true;
+    onPreeditChanged?.call(visible);
+    return connection == _activeConnection;
   }
 
-  void _clearCommittedCompositionEdit() {
-    _committedCompositionEdit = .none;
+  void _applyUnmarkedEdit(
+    TextEditingValue previous,
+    TextEditingDelta? delta, {
+    required bool fromComposition,
+  }) {
+    final wasVisible = previous.hasVisiblePreedit;
+    final finalMarkedText = wasVisible && !hasActiveComposition
+        ? _finalMarkedText(previous, delta)
+        : null;
+    final inserted = _value.hasTerminalComposingRange
+        ? null
+        : switch (delta) {
+            TextEditingDeltaInsertion(:final textInserted) => textInserted,
+            TextEditingDeltaReplacement(:final replacementText) =>
+              replacementText,
+            _ => null,
+          };
+    if (inserted != null) {
+      _commitInputText(
+        finalMarkedText ?? inserted,
+        fromComposition: fromComposition,
+      );
+    } else if (!wasVisible &&
+        !hasActiveComposition &&
+        (delta is TextEditingDeltaDeletion ||
+            (delta == null &&
+                previous.text == _sentinel.text &&
+                _value.text.isEmpty &&
+                _value.selection.isValid))) {
+      final suppress = _committedCompositionEdit == .suppressNextDeletionDelta;
+      _committedCompositionEdit = .none;
+      _value = _sentinel;
+      if (!suppress) {
+        _clearNewlineActionSuppression();
+        // The platform counts UTF-16 code units. A surrogate pair is one key.
+        onDelete?.call(
+          delta is TextEditingDeltaDeletion
+              ? delta.textDeleted.runes.length
+              : 1,
+        );
+      }
+    } else if (wasVisible || delta == null) {
+      final text =
+          finalMarkedText ?? _value.text.substring(_value.contentStart);
+      if (text.isNotEmpty) {
+        _commitInputText(text, fromComposition: wasVisible);
+      } else if (wasVisible) {
+        _committedCompositionEdit = .none;
+        if (!hasActiveComposition) _value = _sentinel;
+      }
+    }
   }
 
   void _clearNewlineActionSuppression() {
     _newlineActionDedupeTimer?.cancel();
     _newlineActionDedupeTimer = null;
-    _newlineActionsToSuppress = 0;
-    _newlineDeltasToSuppress = 0;
-  }
-
-  void _closeConnection() {
-    _connection?.close();
-    _connection = null;
-    _resetInputState();
-  }
-
-  void _commitEndedCompositionFromValue() {
-    final committed = _value.terminalCommittedText;
-    if (committed.isEmpty) {
-      _clearCommittedCompositionEdit();
-      return;
-    }
-    _commitInputText(committed, fromComposition: true);
+    _newlines = 0;
   }
 
   void _commitInputText(String text, {required bool fromComposition}) {
-    _commitText(text);
     _committedCompositionEdit =
-        text.isNotEmpty && (fromComposition || text.isImeLikeCommit)
+        text.isNotEmpty &&
+            (fromComposition || text.codeUnits.any((unit) => unit > 0x7f))
         ? .pending
         : .none;
-    _resetBuffer();
+    _value = _sentinel;
+    _commitText(text);
   }
 
   void _commitNewlines(int count) {
-    final suppressed = count < _newlineDeltasToSuppress
-        ? count
-        : _newlineDeltasToSuppress;
-    _newlineDeltasToSuppress -= suppressed;
-    final emitted = count - suppressed;
-    for (var i = 0; i < emitted; i++) {
-      _onNewline?.call();
-    }
-    _newlineActionsToSuppress += emitted;
-    if (_newlineActionsToSuppress > 0 || _newlineDeltasToSuppress > 0) {
-      _armNewlineActionDedupeTimer();
-    } else {
-      _finishNewlineDedupeIfIdle();
+    final old = _newlines;
+    _newlines += count;
+    if (_newlines == 0) return _clearNewlineActionSuppression();
+    // A partial duplicate must not extend the original deadline.
+    if (_newlines.sign != count.sign) return;
+    _newlineActionDedupeTimer?.cancel();
+    _newlineActionDedupeTimer = Timer(
+      _newlineActionDedupeWindow,
+      _clearNewlineActionSuppression,
+    );
+    final emit = old.sign == count.sign ? count.abs() : _newlines.abs();
+    final connection = _connection;
+    for (var i = 0; i < emit; i++) {
+      onNewline?.call();
+      if (connection != _activeConnection) return;
     }
   }
 
@@ -305,119 +328,83 @@ final class TextInputSession() with DeltaTextInputClient {
 
     _clearNewlineActionSuppression();
 
-    var offset = 0;
-    for (final match in _newlinePattern.allMatches(text)) {
-      final chunk = text.substring(offset, match.start);
-      if (chunk.isNotEmpty) _onTextCommitted?.call(chunk);
-      _onNewline?.call();
-      offset = match.end;
+    if (text.isNotEmpty) {
+      onTextCommitted?.call(
+        text.contains('\n') ? text.replaceAll(_newlinePattern, '\r') : text,
+      );
     }
-
-    final tail = text.substring(offset);
-    if (tail.isNotEmpty) _onTextCommitted?.call(tail);
   }
 
-  void _finishNewlineDedupeIfIdle() {
-    if (_newlineActionsToSuppress == 0 && _newlineDeltasToSuppress == 0) {
-      _clearNewlineActionSuppression();
+  // Delta normalization can omit unchanged parts of the old marked range.
+  // Map only that range, not the whole editor buffer (which may include
+  // already-committed text). A null result preserves explicit delta handling.
+  String? _finalMarkedText(TextEditingValue previous, TextEditingDelta? delta) {
+    final range = previous.composing;
+    final start = previous.markedStart;
+    final ownedBuffer =
+        start == previous.contentStart && range.end == previous.text.length;
+    if (delta == null) {
+      final mark = _mappedMark(previous);
+      // Some clients drop the placeholder on commit.
+      return mark?.textInside(_value.text) ?? (ownedBuffer ? null : '');
     }
+    final hasExplicitText =
+        delta is TextEditingDeltaInsertion ||
+        delta is TextEditingDeltaReplacement;
+    if (delta.oldText != previous.text) {
+      // A non-text finalization can carry a newer authoritative whole-buffer
+      // value. Use it only if the prior mark owned the entire buffer.
+      return hasExplicitText || ownedBuffer ? null : '';
+    }
+    final edited = switch (delta) {
+      TextEditingDeltaInsertion(:final insertionOffset) => TextRange.collapsed(
+        insertionOffset,
+      ),
+      TextEditingDeltaReplacement(:final replacedRange) => replacedRange,
+      TextEditingDeltaDeletion(:final deletedRange) => deletedRange,
+      _ => null,
+    };
+    if (edited == null) return previous.terminalComposingText;
+    if (edited.start < start || edited.end > range.end) {
+      return hasExplicitText ? null : '';
+    }
+    final end = range.end + _value.text.length - previous.text.length;
+    return _value.text.substring(start, end);
+  }
+
+  void _finishBatch() {
+    if (_committedCompositionEdit == .suppressNextDeletionDelta) {
+      _committedCompositionEdit = .none;
+    }
+    // A later delta in this batch may have started a new composition. An
+    // intermediate reset would erase that mark in the platform editor.
+    if (!identical(_value, _sentinel)) return;
+    _activeConnection?.setEditingState(_value);
+  }
+
+  // Prefixes and suffixes outside the mark can already have been committed.
+  // Only reuse the old range when its surroundings still match the edit.
+  TextRange? _mappedMark(TextEditingValue previous) {
+    final start = previous.markedStart;
+    final end =
+        previous.composing.end + _value.text.length - previous.text.length;
+    if (end < start ||
+        !_value.text.startsWith(previous.text.substring(0, start)) ||
+        !_value.text.endsWith(
+          previous.text.substring(previous.composing.end),
+        )) {
+      return null;
+    }
+    return TextRange(start: start, end: end);
   }
 
   void _openConnection() {
     final connection = TextInput.attach(this, _configuration);
     _connection = connection;
+    // The web engine only enables the DOM editor on TextInput.show.
+    if (kIsWeb) connection.show();
     _value = _sentinel;
     connection.setEditingState(_value);
-  }
-
-  void _processDelta(
-    TextEditingDelta delta, {
-    required bool fromCompositionInBatch,
-  }) {
-    final preeditText = _value.terminalComposingText;
-    final hasActiveComposition = _value.hasTerminalComposingRange;
-    final hasVisiblePreeditText = preeditText.isNotEmpty;
-    var committedFromDelta = false;
-    final String? committedText = switch (delta) {
-      TextEditingDeltaInsertion(:final textInserted)
-          when !hasActiveComposition =>
-        textInserted,
-      TextEditingDeltaReplacement(:final replacementText)
-          when !hasActiveComposition =>
-        replacementText,
-      _ => null,
-    };
-
-    if (committedText != null) {
-      _commitInputText(committedText, fromComposition: fromCompositionInBatch);
-      committedFromDelta = true;
-    } else if (delta is TextEditingDeltaDeletion &&
-        !hasActiveComposition &&
-        !_hadVisiblePreeditText) {
-      // After an IME candidate commit, desktop IMEs may report the first
-      // plain delete through both the raw key path and the text-input delta
-      // path. The controller forwards that key to the platform once, and this
-      // client drops only the matching deletion delta.
-      if (_committedCompositionEdit == .suppressNextDeletionDelta) {
-        _clearCommittedCompositionEdit();
-        _resetBuffer();
-        return;
-      }
-      final count = delta.deletedRange.end - delta.deletedRange.start;
-      _clearNewlineActionSuppression();
-      _onDelete?.call(count);
-      _clearCommittedCompositionEdit();
-      _resetBuffer();
-    }
-
-    if (hasVisiblePreeditText) {
-      _clearCommittedCompositionEdit();
-      _onPreeditChanged?.call(preeditText);
-    } else if (_hadVisiblePreeditText) {
-      if (!committedFromDelta) _commitEndedCompositionFromValue();
-      _onPreeditChanged?.call('');
-    }
-
-    _hadVisiblePreeditText = hasVisiblePreeditText;
-  }
-
-  void _processEditingValue(TextEditingValue value) {
-    final preeditText = value.terminalComposingText;
-    if (preeditText.isNotEmpty) {
-      _clearCommittedCompositionEdit();
-      _onPreeditChanged?.call(preeditText);
-      _hadVisiblePreeditText = true;
-      return;
-    }
-
-    final hadVisiblePreeditText = _hadVisiblePreeditText;
-    if (hadVisiblePreeditText) _commitEndedCompositionFromValue();
-    if (hadVisiblePreeditText) _onPreeditChanged?.call('');
-    _hadVisiblePreeditText = false;
-    if (hadVisiblePreeditText) return;
-
-    final committed = value.terminalCommittedText;
-    if (committed.isNotEmpty) {
-      _commitInputText(committed, fromComposition: false);
-    }
-  }
-
-  void _resetBuffer() {
-    _value = _sentinel;
-    final connection = _connection;
-    if (connection != null && connection.attached) {
-      connection.setEditingState(_value);
-    }
-  }
-
-  void _resetInputState() {
-    final hadVisiblePreeditText =
-        _hadVisiblePreeditText || _value.terminalComposingText.isNotEmpty;
-    _value = _sentinel;
-    _clearNewlineActionSuppression();
-    _clearCommittedCompositionEdit();
-    _hadVisiblePreeditText = false;
-    if (hadVisiblePreeditText) _onPreeditChanged?.call('');
   }
 }
 
@@ -429,35 +416,18 @@ enum _CommittedCompositionEdit() {
 
 /// Extracts terminal-owned text from Flutter's sentinel editing value.
 extension _EditingValue on TextEditingValue {
-  bool get hasTerminalComposingRange {
-    final composing = this.composing;
-    return composing.isValid &&
-        !composing.isCollapsed &&
-        composing.start >= 0 &&
-        composing.end <= text.length;
-  }
+  int get contentStart => text.startsWith(TextInputSession._sentinel.text)
+      ? TextInputSession._sentinel.text.length
+      : 0;
 
-  String get terminalCommittedText =>
-      _withoutTerminalInputSentinel(0, text.length);
+  bool get hasTerminalComposingRange =>
+      isComposingRangeValid && !composing.isCollapsed;
 
-  String get terminalComposingText {
-    if (!hasTerminalComposingRange) return '';
-    final composing = this.composing;
-    return _withoutTerminalInputSentinel(composing.start, composing.end);
-  }
+  bool get hasVisiblePreedit =>
+      hasTerminalComposingRange && markedStart < composing.end;
 
-  String _withoutTerminalInputSentinel(int start, int end) {
-    var contentStart = start;
-    if (start == 0 &&
-        end > 0 &&
-        text.startsWith(TextInputSession._sentinel.text)) {
-      contentStart = TextInputSession._sentinel.text.length;
-    }
-    if (contentStart >= end) return '';
-    return text.substring(contentStart, end);
-  }
-}
+  int get markedStart => composing.start == 0 ? contentStart : composing.start;
 
-extension _InputString on String {
-  bool get isImeLikeCommit => codeUnits.any((codeUnit) => codeUnit > 0x7f);
+  String get terminalComposingText =>
+      hasVisiblePreedit ? text.substring(markedStart, composing.end) : '';
 }

@@ -1,4 +1,5 @@
 import 'package:flterm/src/input/text_input_session.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,7 +10,7 @@ void main() {
     late TextInputSession handler;
     late List<String> commits;
     late List<int> deletes;
-    late List<void> newlines;
+    late int newlineCount;
 
     List<MethodCall> recordTextInputCalls() {
       final calls = <MethodCall>[];
@@ -39,13 +40,6 @@ void main() {
       return args[1]! as Map<String, Object?>;
     }
 
-    Map<String, Object?> textInputUpdateConfig(List<MethodCall> calls) {
-      final updateConfigCall = calls.singleWhere(
-        (call) => call.method == 'TextInput.updateConfig',
-      );
-      return updateConfigCall.arguments! as Map<String, Object?>;
-    }
-
     Map<String, Object?> textInputCall(List<MethodCall> calls, String method) {
       final call = calls.singleWhere((call) => call.method == method);
       return call.arguments! as Map<String, Object?>;
@@ -55,249 +49,202 @@ void main() {
       handler = TextInputSession()..viewId = 0;
       commits = [];
       deletes = [];
-      newlines = [];
+      newlineCount = 0;
       handler.onTextCommitted = commits.add;
       handler.onDelete = deletes.add;
-      handler.onNewline = () => newlines.add(null);
+      handler.onNewline = () => newlineCount++;
     });
 
     tearDown(() => handler.detach());
 
     group('updateEditingValueWithDeltas', () {
-      test('commits inserted text', () {
+      void enter() => handler.performAction(.newline);
+
+      void insert(String text) {
         handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
+          TextEditingDeltaInsertion(
             oldText: '',
-            textInserted: 'a',
+            textInserted: text,
             insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
+            selection: .collapsed(offset: text.length),
+            composing: TextRange.empty,
+          ),
+        ]);
+      }
+
+      void deletePlaceholder() {
+        handler.updateEditingValueWithDeltas(const [
+          TextEditingDeltaDeletion(
+            oldText: ' ',
+            deletedRange: TextRange(start: 0, end: 1),
+            selection: .collapsed(offset: 0),
+            composing: TextRange.empty,
+          ),
+        ]);
+      }
+
+      test(
+        'a replacement connection does not inherit a pending edit batch',
+        () {
+          recordTextInputCalls();
+          handler.ensureAttached();
+          handler.onTextCommitted = (text) {
+            commits.add(text);
+            handler.detach();
+            handler.ensureAttached();
+          };
+
+          handler.updateEditingValueWithDeltas(const [
+            TextEditingDeltaInsertion(
+              oldText: ' ',
+              textInserted: '界',
+              insertionOffset: 1,
+              selection: .collapsed(offset: 2),
+              composing: TextRange.empty,
+            ),
+            TextEditingDeltaInsertion(
+              oldText: ' 界',
+              textInserted: 'x',
+              insertionOffset: 2,
+              selection: .collapsed(offset: 3),
+              composing: TextRange(start: 2, end: 3),
+            ),
+          ]);
+
+          expect(commits, ['界']);
+          expect(handler.isAttached, isTrue);
+          expect(handler.hasActiveComposition, isFalse);
+          expect(handler.currentTextEditingValue.text, ' ');
+        },
+      );
+
+      test('detaching on Enter stops a grouped newline insertion', () {
+        recordTextInputCalls();
+        handler.ensureAttached();
+        handler.onNewline = () {
+          newlineCount++;
+          handler.detach();
+        };
+
+        handler.updateEditingValueWithDeltas(const [
+          TextEditingDeltaInsertion(
+            oldText: ' ',
+            textInserted: '\n\n',
+            insertionOffset: 1,
+            selection: .collapsed(offset: 3),
             composing: TextRange.empty,
           ),
         ]);
 
-        expect(commits, ['a']);
+        expect(newlineCount, 1);
+        expect(handler.isAttached, isFalse);
       });
 
       test('commits multi-character insertion', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'hello',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 5),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('hello');
 
         expect(commits, ['hello']);
       });
 
-      test('commits text around newlines', () {
+      test(
+        'commits mixed text and normalizes newlines without key callbacks',
+        () {
+          insert('a\nb\rc');
+
+          expect(commits, ['a\rb\rc']);
+          expect(newlineCount, 0);
+        },
+      );
+
+      test('does not commit an empty replacement', () {
         handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'a\nb\rc',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 5),
+          const TextEditingDeltaReplacement(
+            oldText: 'a',
+            replacementText: '',
+            replacedRange: TextRange(start: 0, end: 1),
+            selection: TextSelection.collapsed(offset: 0),
             composing: TextRange.empty,
           ),
         ]);
 
-        expect(commits, ['a', 'b', 'c']);
-      });
-
-      test('reports inserted newlines', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'a\nb\rc',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 5),
-            composing: TextRange.empty,
-          ),
-        ]);
-
-        expect(newlines, hasLength(2));
-      });
-
-      test('deduplicates newline action after newline insertion', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-
-        handler.performAction(TextInputAction.newline);
-
-        expect(newlines, hasLength(1));
-      });
-
-      test('deduplicates newline insertion after newline action', () {
-        handler.performAction(TextInputAction.newline);
-
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-
-        expect(newlines, hasLength(1));
+        expect(commits, isEmpty);
+        expect(newlineCount, 0);
       });
 
       test('deduplicates burst newline insertions after actions', () {
-        handler.performAction(TextInputAction.newline);
-        handler.performAction(TextInputAction.newline);
+        enter();
+        enter();
 
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
+        insert('\n');
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('deduplicates burst newline actions after insertions', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
+        insert('\n');
 
-        handler.performAction(TextInputAction.newline);
-        handler.performAction(TextInputAction.newline);
+        enter();
+        enter();
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
+      });
+
+      testWidgets('a partial duplicate keeps the original Enter deadline', (
+        tester,
+      ) async {
+        enter();
+        enter();
+        await tester.pump(const Duration(milliseconds: 90));
+        insert('\n');
+        expect(newlineCount, 2);
+
+        await tester.pump(const Duration(milliseconds: 20));
+        insert('\n');
+        expect(newlineCount, 3);
+        enter();
+        expect(newlineCount, 3);
       });
 
       test('deduplicates grouped newline insertion after actions', () {
-        handler.performAction(TextInputAction.newline);
-        handler.performAction(TextInputAction.newline);
+        enter();
+        enter();
 
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 2),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n\n');
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('deduplicates actions after grouped newline insertion', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n\r\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 3),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n\r\n');
 
-        handler.performAction(TextInputAction.newline);
-        handler.performAction(TextInputAction.newline);
+        enter();
+        enter();
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('committed text ends pending newline action suppression', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'a',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
+        insert('a');
 
-        handler.performAction(TextInputAction.newline);
+        enter();
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('committed text ends pending newline delta suppression', () {
-        handler.performAction(TextInputAction.newline);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'a',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        enter();
+        insert('a');
 
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('reports deletion character count', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: 'ab',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 2),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('ab');
         commits.clear();
 
         handler.updateEditingValueWithDeltas([
@@ -326,51 +273,21 @@ void main() {
       });
 
       test('deletion ends pending newline action suppression', () {
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaDeletion(
-            oldText: ' ',
-            deletedRange: TextRange(start: 0, end: 1),
-            selection: TextSelection.collapsed(offset: 0),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
+        deletePlaceholder();
 
-        handler.performAction(TextInputAction.newline);
+        enter();
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('deletion ends pending newline delta suppression', () {
-        handler.performAction(TextInputAction.newline);
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaDeletion(
-            oldText: ' ',
-            deletedRange: TextRange(start: 0, end: 1),
-            selection: TextSelection.collapsed(offset: 0),
-            composing: TextRange.empty,
-          ),
-        ]);
+        enter();
+        deletePlaceholder();
 
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaInsertion(
-            oldText: '',
-            textInserted: '\n',
-            insertionOffset: 0,
-            selection: TextSelection.collapsed(offset: 1),
-            composing: TextRange.empty,
-          ),
-        ]);
+        insert('\n');
 
-        expect(newlines, hasLength(2));
+        expect(newlineCount, 2);
       });
 
       test('does not commit composing insertion', () {
@@ -404,6 +321,202 @@ void main() {
         expect(commits, isEmpty);
         expect(preedit, isEmpty);
         expect(handler.hasActiveComposition, isTrue);
+      });
+
+      for (final (mark, suffix) in [('日本', '🙂'), ('e\u0301', '界')]) {
+        test('commits the full macOS composition when $mark is retained', () {
+          final preedit = <String>[];
+          handler.onPreeditChanged = preedit.add;
+
+          // AppKit replaces the whole mark. Flutter can report just the
+          // added suffix when the replacement keeps the original prefix.
+          TextEditingDelta edit(
+            String before,
+            String after, {
+            bool composing = false,
+          }) => TextEditingDelta.fromJSON({
+            'oldText': ' $before',
+            'deltaText': after,
+            'deltaStart': 1,
+            'deltaEnd': 1 + before.length,
+            'selectionBase': 1 + after.length,
+            'selectionExtent': 1 + after.length,
+            'composingBase': composing ? 1 : -1,
+            'composingExtent': composing ? 1 + after.length : -1,
+          });
+
+          handler.updateEditingValueWithDeltas([
+            edit('', 'に', composing: true),
+            edit('に', mark, composing: true),
+          ]);
+          expect(commits, isEmpty);
+
+          handler.updateEditingValueWithDeltas([edit(mark, '$mark$suffix')]);
+          expect(commits, ['$mark$suffix']);
+          expect(preedit, ['に', mark, '']);
+        });
+      }
+
+      const surrounding = ' previous日本🙂tail';
+      const markRange = TextRange(start: 9, end: 13);
+      const finalized = TextSelection.collapsed(offset: 9);
+      for (final (name, delta, expected) in [
+        (
+          'interior insertion',
+          const TextEditingDeltaInsertion(
+            oldText: surrounding,
+            textInserted: 'X',
+            insertionOffset: 10,
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          '日X本🙂',
+        ),
+        (
+          'suffix deletion',
+          const TextEditingDeltaDeletion(
+            oldText: surrounding,
+            deletedRange: TextRange(start: 11, end: 13),
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          '日本',
+        ),
+        (
+          'partial replacement',
+          const TextEditingDeltaReplacement(
+            oldText: surrounding,
+            replacementText: 'X',
+            replacedRange: TextRange(start: 10, end: 13),
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          '日X',
+        ),
+        (
+          'full replacement',
+          const TextEditingDeltaReplacement(
+            oldText: surrounding,
+            replacementText: 'e\u0301',
+            replacedRange: markRange,
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          'e\u0301',
+        ),
+        (
+          'unchanged finalization',
+          const TextEditingDeltaNonTextUpdate(
+            oldText: surrounding,
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          '日本🙂',
+        ),
+        (
+          'full removal',
+          const TextEditingDeltaDeletion(
+            oldText: surrounding,
+            deletedRange: markRange,
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          '',
+        ),
+        (
+          'outside insertion',
+          const TextEditingDeltaInsertion(
+            oldText: surrounding,
+            textInserted: 'Y',
+            insertionOffset: 17,
+            selection: finalized,
+            composing: TextRange.empty,
+          ),
+          'Y',
+        ),
+      ]) {
+        test('finalizes only the owned text on $name', () {
+          handler.updateEditingValue(
+            const TextEditingValue(
+              text: surrounding,
+              selection: finalized,
+              composing: markRange,
+            ),
+          );
+          expect(commits, isEmpty);
+          handler.updateEditingValueWithDeltas([delta]);
+          expect(commits, expected.isEmpty ? isEmpty : [expected]);
+          expect(deletes, isEmpty);
+        });
+      }
+
+      test(
+        'a batch that starts another composition keeps the editor intact',
+        () {
+          final calls = recordTextInputCalls();
+          handler.ensureAttached();
+          calls.clear();
+
+          handler.updateEditingValueWithDeltas([
+            const TextEditingDeltaInsertion(
+              oldText: ' ',
+              textInserted: '한',
+              insertionOffset: 1,
+              selection: TextSelection.collapsed(offset: 2),
+              composing: TextRange.empty,
+            ),
+            const TextEditingDeltaInsertion(
+              oldText: ' 한',
+              textInserted: 'ㄱ',
+              insertionOffset: 2,
+              selection: TextSelection.collapsed(offset: 3),
+              composing: TextRange(start: 2, end: 3),
+            ),
+          ]);
+
+          expect(commits, ['한']);
+          expect(handler.preeditText, 'ㄱ');
+          expect(
+            calls.where((call) => call.method == 'TextInput.setEditingState'),
+            isEmpty,
+          );
+        },
+      );
+
+      test('an IME can commit a prefix and keep the next syllable marked', () {
+        final preedit = <String>[];
+        handler.onPreeditChanged = preedit.add;
+        handler.updateEditingValueWithDeltas([
+          const TextEditingDeltaInsertion(
+            oldText: ' ',
+            textInserted: '한',
+            insertionOffset: 1,
+            selection: TextSelection.collapsed(offset: 2),
+            composing: TextRange(start: 1, end: 2),
+          ),
+          const TextEditingDeltaInsertion(
+            oldText: ' 한',
+            textInserted: 'ㄱ',
+            insertionOffset: 2,
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 2, end: 3),
+          ),
+        ]);
+        expect(commits, ['한']);
+        expect(preedit, ['한', 'ㄱ']);
+        expect(handler.currentTextEditingValue.text, ' 한ㄱ');
+
+        handler.updateEditingValueWithDeltas([
+          const TextEditingDeltaReplacement(
+            oldText: ' 한ㄱ',
+            replacedRange: TextRange(start: 2, end: 3),
+            replacementText: '글',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange.empty,
+          ),
+        ]);
+        expect(commits, ['한', '글']);
+        expect(preedit, ['한', 'ㄱ', '']);
       });
 
       test('commits final composing text', () {
@@ -591,11 +704,22 @@ void main() {
 
         expect(commits, isEmpty);
         expect(deletes, isEmpty);
-        expect(newlines, isEmpty);
+        expect(newlineCount, 0);
       });
     });
 
     group('updateEditingValue', () {
+      test('detaching on commit clears composition deletion suppression', () {
+        recordTextInputCalls();
+        handler.ensureAttached();
+        handler.onTextCommitted = (_) => handler.detach();
+
+        handler.updateEditingValue(const TextEditingValue(text: ' 界'));
+        handler.ensureAttached();
+
+        expect(handler.consumeCommittedCompositionEdit(), isFalse);
+      });
+
       test('commits finalized composing text', () {
         final preedit = <String>[];
         handler.onPreeditChanged = preedit.add;
@@ -620,6 +744,37 @@ void main() {
 
         expect(commits, ['\u4f60']);
         expect(preedit, ['ni', '']);
+      });
+
+      test('full values commit only newly finalized marked text', () {
+        handler.updateEditingValue(
+          const TextEditingValue(
+            text: ' previousにtail',
+            composing: TextRange(start: 9, end: 10),
+          ),
+        );
+        expect(commits, isEmpty);
+        handler.updateEditingValue(
+          const TextEditingValue(
+            text: ' previous日ほtail',
+            composing: TextRange(start: 10, end: 11),
+          ),
+        );
+        expect(commits, ['日']);
+        handler.updateEditingValue(
+          const TextEditingValue(text: ' previous日本tail'),
+        );
+        expect(commits, ['日', '本']);
+      });
+
+      test('deleting the sentinel in full-value mode sends one Backspace', () {
+        handler.updateEditingValue(
+          const TextEditingValue(selection: TextSelection.collapsed(offset: 0)),
+        );
+
+        expect(deletes, [1]);
+        expect(commits, isEmpty);
+        expect(handler.currentTextEditingValue.text, ' ');
       });
 
       test('keeps platform text input attached after candidate commit', () {
@@ -699,7 +854,7 @@ void main() {
       test('fires onNewline for newline action', () {
         handler.performAction(TextInputAction.newline);
 
-        expect(newlines, hasLength(1));
+        expect(newlineCount, 1);
       });
     });
 
@@ -751,27 +906,6 @@ void main() {
         expect(handler.isAttached, isTrue);
       });
 
-      test('suppresses the next deletion delta', () {
-        handler.updateEditingValue(
-          const TextEditingValue(
-            text: ' \u4f60',
-            selection: TextSelection.collapsed(offset: 2),
-          ),
-        );
-        handler.consumeCommittedCompositionEdit();
-
-        handler.updateEditingValueWithDeltas([
-          const TextEditingDeltaDeletion(
-            oldText: '\u4f60',
-            deletedRange: TextRange(start: 0, end: 1),
-            selection: TextSelection.collapsed(offset: 0),
-            composing: TextRange.empty,
-          ),
-        ]);
-
-        expect(deletes, isEmpty);
-      });
-
       test('suppresses only one deletion delta', () {
         handler.updateEditingValue(
           const TextEditingValue(
@@ -788,6 +922,8 @@ void main() {
             composing: TextRange.empty,
           ),
         ]);
+
+        expect(deletes, isEmpty);
 
         handler.updateEditingValueWithDeltas([
           const TextEditingDeltaDeletion(
@@ -938,33 +1074,6 @@ void main() {
       });
     });
 
-    group('onFocusReceived', () {
-      test('returns false', () {
-        final acquiredFocus = handler.onFocusReceived();
-
-        expect(acquiredFocus, isFalse);
-      });
-    });
-
-    group('hide', () {
-      test('clears preedit text', () {
-        final preedit = <String>[];
-        handler.onPreeditChanged = preedit.add;
-        handler.updateEditingValue(
-          const TextEditingValue(
-            text: ' ni',
-            selection: TextSelection.collapsed(offset: 3),
-            composing: TextRange(start: 1, end: 3),
-          ),
-        );
-        preedit.clear();
-
-        handler.hide();
-
-        expect(preedit, ['']);
-      });
-    });
-
     group('show', () {
       test('reuses an active connection', () {
         final calls = recordTextInputCalls();
@@ -973,6 +1082,10 @@ void main() {
         handler.show();
 
         expect(textInputSetClientCalls(calls), hasLength(1));
+        expect(
+          calls.where((call) => call.method == 'TextInput.show'),
+          hasLength(2),
+        );
       });
     });
 
@@ -993,51 +1106,30 @@ void main() {
         );
       });
 
-      test('attaches without showing the keyboard', () {
+      test(
+        'reuses the connection and preserves keyboard appearance on reopen',
+        () {
+          final calls = recordTextInputCalls();
+          handler.keyboardAppearance = Brightness.light;
+          handler.ensureAttached();
+          handler.ensureAttached();
+          expect(
+            calls.map((call) => call.method),
+            isNot(contains('TextInput.updateConfig')),
+          );
+          expect(textInputSetClientCalls(calls), hasLength(1));
+          handler.detach();
+          calls.clear();
+          handler.ensureAttached();
+          expect(
+            textInputConfig(calls)['keyboardAppearance'],
+            Brightness.light.toString(),
+          );
+        },
+      );
+
+      test('reopens an orphaned connection and clears its preedit', () {
         final calls = recordTextInputCalls();
-
-        handler.ensureAttached();
-
-        expect(textInputSetClientCalls(calls), hasLength(1));
-        expect(calls.where((call) => call.method == 'TextInput.show'), isEmpty);
-      });
-
-      test('reuses an active connection', () {
-        final calls = recordTextInputCalls();
-
-        handler.ensureAttached();
-        handler.ensureAttached();
-
-        expect(textInputSetClientCalls(calls), hasLength(1));
-      });
-
-      test('preserves keyboard appearance when omitted', () {
-        final calls = recordTextInputCalls();
-        handler.ensureAttached(keyboardAppearance: Brightness.light);
-        calls.clear();
-
-        handler.ensureAttached();
-
-        expect(
-          textInputUpdateConfig(calls)['keyboardAppearance'],
-          Brightness.light.toString(),
-        );
-      });
-
-      test('reopens a connection orphaned by another client', () {
-        final calls = recordTextInputCalls();
-        handler.ensureAttached();
-        final other = TextInputSession()..viewId = 0;
-        addTearDown(other.detach);
-        other.ensureAttached();
-        calls.clear();
-
-        handler.ensureAttached();
-
-        expect(textInputSetClientCalls(calls), hasLength(1));
-      });
-
-      test('clears visible preedit when reopening an orphaned connection', () {
         final preedit = <String>[];
         handler.onPreeditChanged = preedit.add;
         handler.ensureAttached();
@@ -1051,17 +1143,20 @@ void main() {
         final other = TextInputSession()..viewId = 0;
         addTearDown(other.detach);
         other.ensureAttached();
+        calls.clear();
         preedit.clear();
 
         handler.ensureAttached();
 
+        expect(textInputSetClientCalls(calls), hasLength(1));
         expect(preedit, ['']);
       });
 
       test('uses terminal text input traits', () {
         final calls = recordTextInputCalls();
 
-        handler.ensureAttached(keyboardAppearance: Brightness.light);
+        handler.keyboardAppearance = Brightness.light;
+        handler.ensureAttached();
 
         final config = textInputConfig(calls);
         expect(config['autocorrect'], isFalse);
@@ -1081,7 +1176,7 @@ void main() {
         );
         expect(config['enableIMEPersonalizedLearning'], isFalse);
         expect(config['enableInlinePrediction'], isFalse);
-        expect(config['enableDeltaModel'], isTrue);
+        expect(config['enableDeltaModel'], !kIsWeb);
         expect(
           (config['inputType']! as Map<String, Object?>)['name'],
           'TextInputType.multiline',
@@ -1113,17 +1208,9 @@ void main() {
         expect(calls.map((call) => call.method), [
           'TextInput.clearClient',
           'TextInput.setClient',
+          if (kIsWeb) 'TextInput.show',
           'TextInput.setEditingState',
         ]);
-      });
-
-      test('uses the new view for the replacement connection', () {
-        final calls = recordTextInputCalls();
-        handler.ensureAttached();
-        calls.clear();
-
-        handler.viewId = 1;
-
         expect(textInputConfig(calls)['viewId'], 1);
       });
     });
@@ -1136,7 +1223,7 @@ void main() {
 
         handler.keyboardAppearance = Brightness.light;
 
-        final config = textInputUpdateConfig(calls);
+        final config = textInputCall(calls, 'TextInput.updateConfig');
         expect(config['keyboardAppearance'], Brightness.light.toString());
       });
     });
@@ -1190,6 +1277,23 @@ void main() {
     });
 
     group('detach', () {
+      test('clears preedit text', () {
+        final preedit = <String>[];
+        handler.onPreeditChanged = preedit.add;
+        handler.updateEditingValue(
+          const TextEditingValue(
+            text: ' ni',
+            selection: TextSelection.collapsed(offset: 3),
+            composing: TextRange(start: 1, end: 3),
+          ),
+        );
+        preedit.clear();
+
+        handler.detach();
+
+        expect(preedit, ['']);
+      });
+
       test('clears the active connection', () {
         handler.ensureAttached();
 
