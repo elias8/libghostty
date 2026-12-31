@@ -8,7 +8,6 @@ import 'dart:typed_data';
 import 'package:libghostty/src/bindings/terminal/wasm.dart';
 import 'package:libghostty/src/bindings/types.dart';
 import 'package:libghostty/src/bindings/wasm/adapter.dart';
-import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_enums.g.dart';
 import 'package:libghostty/src/types/types.dart';
@@ -19,18 +18,12 @@ import '../helpers/wasm_binding_fixture.dart';
 
 void main() {
   final fixture = WasmBindingFixture();
-  late Layouts layout;
-
-  setUpAll(() async {
-    await fixture.load();
-    layout = fixture.layout;
-  });
-
+  setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
   group('WasmTerminalBindings', () {
     test('reuses linear memory and table slots after callback failures', () {
-      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final bindings = WasmTerminalBindings(fixture.exports, fixture.layout);
       final memory = Memory(fixture.exports);
       final table = fixture.exports['__indirect_function_table']! as web.Table;
       final bytes = Uint8List(65536)..[0] = 7;
@@ -63,7 +56,7 @@ void main() {
     });
 
     test('distinguishes unlimited scrollback from the upstream reset', () {
-      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final bindings = WasmTerminalBindings(fixture.exports, fixture.layout);
       final terminal = bindings.terminalNew(8, 4);
       addTearDown(() => bindings.terminalFree(terminal));
       bindings.terminalSetScrollbackMaxBytes(terminal, null);
@@ -82,7 +75,7 @@ void main() {
     });
 
     test('reads updated coordinates and dimensions after memory grows', () {
-      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final bindings = WasmTerminalBindings(fixture.exports, fixture.layout);
       final terminal = bindings.terminalNew(8, 4);
       addTearDown(() => bindings.terminalFree(terminal));
       expect(bindings.terminalGetCursorY(terminal), 0);
@@ -107,7 +100,7 @@ void main() {
     });
 
     test('reads packed cursor style and colors', () {
-      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final bindings = WasmTerminalBindings(fixture.exports, fixture.layout);
       final terminal = bindings.terminalNew(8, 4);
       addTearDown(() => bindings.terminalFree(terminal));
       bindings.terminalVtWrite(
@@ -123,7 +116,7 @@ void main() {
     });
 
     test('writes through ground and reports partial consumption', () {
-      final bindings = WasmTerminalBindings(fixture.exports, layout);
+      final bindings = WasmTerminalBindings(fixture.exports, fixture.layout);
       final terminal = bindings.terminalNew(8, 4);
       addTearDown(() => bindings.terminalFree(terminal));
 
@@ -161,7 +154,7 @@ void main() {
         JSNumber _,
         JSNumber _,
       ) => result.toJS).toJS;
-      final bindings = WasmTerminalBindings(harness.exports, layout);
+      final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
       const terminal = LibGhosttyHandle.fromAddress(7);
 
       expect(bindings.terminalGetKittyImageMediumFile(terminal), isNull);
@@ -169,14 +162,32 @@ void main() {
       expect(bindings.terminalGetKittyImageMediumTempFile(terminal), isNull);
       expect(bindings.terminalGetKittyImageStorageLimit(terminal), isNull);
       for (final value in [true, false, null]) {
-        bindings.terminalSetKittyImageMediumFile(terminal, enabled: value);
-        bindings.terminalSetKittyImageMediumSharedMem(terminal, enabled: value);
+        expect(
+          () => bindings.terminalSetKittyImageMediumFile(
+            terminal,
+            enabled: value,
+          ),
+          throwsA(isA<UnsupportedException>()),
+        );
+        expect(
+          () => bindings.terminalSetKittyImageMediumSharedMem(
+            terminal,
+            enabled: value,
+          ),
+          throwsA(isA<UnsupportedException>()),
+        );
       }
       for (final value in ['/tmp/kitty', null]) {
-        bindings.terminalSetKittyImageMediumTempFile(terminal, value);
+        expect(
+          () => bindings.terminalSetKittyImageMediumTempFile(terminal, value),
+          throwsA(isA<UnsupportedException>()),
+        );
       }
       for (final value in [42, null]) {
-        bindings.terminalSetKittyImageStorageLimit(terminal, value);
+        expect(
+          () => bindings.terminalSetKittyImageStorageLimit(terminal, value),
+          throwsA(isA<UnsupportedException>()),
+        );
       }
       expect(
         () => bindings.terminalGetTitle(terminal),
@@ -215,26 +226,21 @@ void main() {
                 expect(paste.toDartInt % 4, 0);
                 expect(memory.readU8(written.toDartInt), 0);
                 final mimes = memory.readPtr(
-                  paste.toDartInt + layout.pasteMimes,
+                  paste.toDartInt + fixture.layout.pasteMimes,
                 );
                 expect(mimes % 4, 0);
-                expect(memory.readU32(mimes + layout.stringLen), 10);
-                expect(memory.readBytes(memory.readPtr(mimes), 10), [
-                  116,
-                  101,
-                  120,
-                  116,
-                  47,
-                  112,
-                  108,
-                  97,
-                  105,
-                  110,
-                ]);
+                expect(memory.readU32(mimes + fixture.layout.stringLen), 10);
+                expect(
+                  memory.readBytes(memory.readPtr(mimes), 10),
+                  'text/plain'.codeUnits,
+                );
                 if (accepted) memory.writeU8(written.toDartInt, 1);
                 return Result.success.value.toJS;
               }.toJS;
-          final bindings = WasmTerminalBindings(harness.exports, layout);
+          final bindings = WasmTerminalBindings(
+            harness.exports,
+            fixture.layout,
+          );
 
           harness.failAt = harness.attempts + 1;
 
@@ -326,15 +332,15 @@ void main() {
               ['i32'],
             ),
           );
-          memory.writePtr(128 + layout.writerWrite, 0);
-          memory.writePtr(128 + layout.writerUserdata, 0);
+          memory.writePtr(128 + fixture.layout.writerWrite, 0);
+          memory.writePtr(128 + fixture.layout.writerUserdata, 0);
           harness.object['ghostty_terminal_paste'] =
               (JSNumber _, JSNumber paste, JSNumber written) {
                 final reader = memory.readU32(
-                  paste.toDartInt + layout.pasteReader,
+                  paste.toDartInt + fixture.layout.pasteReader,
                 );
                 final mime = memory.readPtr(
-                  paste.toDartInt + layout.pasteMimes,
+                  paste.toDartInt + fixture.layout.pasteMimes,
                 );
                 final accepted =
                     (table.get(reader)! as JSFunction).callAsFunction(
@@ -347,7 +353,10 @@ void main() {
                 memory.writeU8(written.toDartInt, accepted.toDartInt);
                 return Result.success.value.toJS;
               }.toJS;
-          final bindings = WasmTerminalBindings(harness.exports, layout);
+          final bindings = WasmTerminalBindings(
+            harness.exports,
+            fixture.layout,
+          );
           final request = PasteRequest.mime(
             source: .text,
             mimes: const ['text/plain'],
@@ -447,17 +456,19 @@ void main() {
         harness.object['ghostty_terminal_paste'] =
             (JSNumber terminal, JSNumber paste, JSNumber written) {
               final readerIndex = memory.readU32(
-                paste.toDartInt + layout.pasteReader,
+                paste.toDartInt + fixture.layout.pasteReader,
               );
               final reader = table.get(readerIndex)! as JSFunction;
               cachedReader = reader;
               final writer = 128 + depth * 32;
-              memory.writePtr(writer + layout.writerWrite, 0);
+              memory.writePtr(writer + fixture.layout.writerWrite, 0);
               memory.writePtr(
-                writer + layout.writerUserdata,
+                writer + fixture.layout.writerUserdata,
                 terminal.toDartInt,
               );
-              final mime = memory.readPtr(paste.toDartInt + layout.pasteMimes);
+              final mime = memory.readPtr(
+                paste.toDartInt + fixture.layout.pasteMimes,
+              );
               depth++;
               try {
                 final accepted =
@@ -469,7 +480,7 @@ void main() {
               }
               return Result.success.value.toJS;
             }.toJS;
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         final failure = StateError('reader failed');
 
         PasteRequest mime(bool Function(PasteSink) read) => PasteRequest.mime(
@@ -552,7 +563,7 @@ void main() {
           web.TableDescriptor(element: 'anyfunc', initial: 0, maximum: 0),
         );
         harness.object['__indirect_function_table'] = table;
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         var reads = 0;
         final request = PasteRequest.mime(
           source: .text,
@@ -576,12 +587,24 @@ void main() {
     });
 
     group('terminalVtWrite', () {
+      FaultExports writeHarness({required int memoryMiB}) {
+        final harness = FaultExports();
+        final pages = memoryMiB * 1024 * 1024 ~/ 65536;
+        harness.object['memory'] = web.Memory(
+          web.MemoryDescriptor(initial: pages, maximum: pages),
+        );
+        harness.object['__indirect_function_table'] = web.Table(
+          web.TableDescriptor(element: 'anyfunc', initial: 0),
+        );
+        return harness;
+      }
+
       test('short writes survive allocation failure, growth and nesting', () {
         final harness = FaultExports()..failAt = 1;
         harness.object['__indirect_function_table'] = web.Table(
           web.TableDescriptor(element: 'anyfunc', initial: 0),
         );
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         final memory = Memory(harness.exports);
         final inner = Uint8List.fromList([0xff, 0, 0x80]);
         var nestedWrites = 0;
@@ -605,7 +628,9 @@ void main() {
         expect(write, throwsA(isA<OutOfMemoryException>()));
         write();
         for (final length in [8, 9, 256, 257, 1]) {
-          final bytes = Uint8List(length + 1)..fillRange(1, length + 1, 0xa5);
+          final bytes = Uint8List.fromList([
+            for (var i = 0; i <= length; i++) (i * 37 + length) & 0xff,
+          ]);
           outer = Uint8List.sublistView(bytes, 1);
           write();
         }
@@ -614,24 +639,27 @@ void main() {
 
       for (final length in [70 * 1024, 1024 * 1024, 16 * 1024 * 1024]) {
         test('write storage retention at $length bytes', () {
-          final harness = FaultExports();
-          harness.object['memory'] = web.Memory(
-            web.MemoryDescriptor(initial: 1024, maximum: 1024),
-          );
-          harness.object['__indirect_function_table'] = web.Table(
-            web.TableDescriptor(element: 'anyfunc', initial: 0),
+          final harness = writeHarness(
+            memoryMiB: length > 1024 * 1024 ? 64 : 4,
           );
           final memory = Memory(harness.exports);
           final payload = Uint8List(length)..last = 0x5a;
           var writes = 0;
           harness.object['ghostty_terminal_vt_write'] =
               (JSNumber _, JSNumber pointer, JSNumber size) {
-                final allocation = (pointer.toDartInt, size.toDartInt);
-                expect(harness.frees, isNot(contains(allocation)));
-                expect(memory.readBytes(allocation.$1, allocation.$2), payload);
+                final address = pointer.toDartInt;
+                expect(size.toDartInt, payload.length);
+                expect(
+                  harness.frees.map((block) => block.$1),
+                  isNot(contains(address)),
+                );
+                expect(memory.readBytes(address, size.toDartInt), payload);
                 writes++;
               }.toJS;
-          final bindings = WasmTerminalBindings(harness.exports, layout);
+          final bindings = WasmTerminalBindings(
+            harness.exports,
+            fixture.layout,
+          );
           bindings.terminalVtWrite(const .fromAddress(7), payload);
           final first = harness.allocations.single;
           bindings.terminalVtWrite(const .fromAddress(8), payload);
@@ -647,13 +675,7 @@ void main() {
       }
 
       test('oversize write remains live across nested writes', () {
-        final harness = FaultExports();
-        harness.object['memory'] = web.Memory(
-          web.MemoryDescriptor(initial: 1024, maximum: 1024),
-        );
-        harness.object['__indirect_function_table'] = web.Table(
-          web.TableDescriptor(element: 'anyfunc', initial: 0),
-        );
+        final harness = writeHarness(memoryMiB: 32);
         final memory = Memory(harness.exports);
         final outer = Uint8List(16 * 1024 * 1024)..last = 0x5a;
         final inner = Uint8List(70 * 1024)..last = 0xa5;
@@ -661,31 +683,27 @@ void main() {
         var depth = 0;
         harness.object['ghostty_terminal_vt_write'] =
             (JSNumber _, JSNumber pointer, JSNumber size) {
-              final allocation = (pointer.toDartInt, size.toDartInt);
-              expect(harness.frees, isNot(contains(allocation)));
+              final address = pointer.toDartInt;
+              final freed = harness.frees.map((block) => block.$1);
+              expect(freed, isNot(contains(address)));
               if (depth == 0) {
                 depth++;
                 bindings.terminalVtWrite(const .fromAddress(8), inner);
                 depth--;
-                expect(memory.readBytes(allocation.$1, allocation.$2), outer);
-                expect(harness.frees, isNot(contains(allocation)));
+                expect(memory.readBytes(address, size.toDartInt), outer);
+                expect(freed, isNot(contains(address)));
               } else {
-                expect(memory.readBytes(allocation.$1, allocation.$2), inner);
+                expect(memory.readBytes(address, size.toDartInt), inner);
               }
             }.toJS;
-        bindings = WasmTerminalBindings(harness.exports, layout);
+        bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         bindings.terminalVtWrite(const .fromAddress(7), outer);
         expect(harness.allocations, hasLength(2));
         expect(harness.frees, [harness.allocations.first]);
       });
+
       test('failed burst preserves reusable storage and permits retry', () {
-        final harness = FaultExports();
-        harness.object['memory'] = web.Memory(
-          web.MemoryDescriptor(initial: 1024, maximum: 1024),
-        );
-        harness.object['__indirect_function_table'] = web.Table(
-          web.TableDescriptor(element: 'anyfunc', initial: 0),
-        );
+        final harness = writeHarness(memoryMiB: 4);
         final memory = Memory(harness.exports);
         final small = Uint8List(70 * 1024)..last = 0x5a;
         final burst = Uint8List(2 * 1024 * 1024)..last = 0xa5;
@@ -698,7 +716,7 @@ void main() {
               );
               writes++;
             }.toJS;
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         bindings.terminalVtWrite(const .fromAddress(7), small);
         final retained = harness.allocations.single;
         harness.failAt = harness.attempts + 1;
@@ -735,7 +753,7 @@ void main() {
               return Result.success.value.toJS;
             }.toJS;
         harness.object['ghostty_terminal_free'] = ((JSNumber _) {}).toJS;
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         var reply = Uint8List.fromList([1, 2, 3]);
         bindings.terminalSetOnEnquiry(const .fromAddress(7), () => reply);
 
@@ -759,7 +777,7 @@ void main() {
         reply = Uint8List(0);
         invoke();
         final emptyPointer = memory.readU32(64);
-        expect(memory.readU32(64 + layout.stringLen), 0);
+        expect(memory.readU32(64 + fixture.layout.stringLen), 0);
         expect(harness.allocations.last, (emptyPointer, 1));
         expect(harness.frees, contains((firstPointer, 3)));
 
@@ -773,7 +791,7 @@ void main() {
         invoke();
 
         expect(memory.readU32(64), 0);
-        expect(memory.readU32(64 + layout.stringLen), 0);
+        expect(memory.readU32(64 + fixture.layout.stringLen), 0);
         expect(harness.frees, isNot(contains((emptyPointer, 1))));
 
         harness.failAt = null;
@@ -807,12 +825,12 @@ void main() {
               final callback = table.get(callbackIndex)! as JSFunction;
               callback.callAsFunction(null, 64.toJS, 7.toJS, 0.toJS);
               final pointer = memory.readU32(64);
-              final length = memory.readU32(64 + layout.stringLen);
+              final length = memory.readU32(64 + fixture.layout.stringLen);
               replyAllocation = (pointer, length);
               expect(memory.readBytes(pointer, length), [1, 2, 3]);
               expect(harness.frees, isNot(contains(replyAllocation)));
             }.toJS;
-        final bindings = WasmTerminalBindings(harness.exports, layout);
+        final bindings = WasmTerminalBindings(harness.exports, fixture.layout);
         bindings.terminalSetOnEnquiry(const .fromAddress(7), () {
           bindings.terminalSetOnEnquiry(const .fromAddress(7), null);
           return Uint8List.fromList([1, 2, 3]);

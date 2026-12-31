@@ -8,8 +8,8 @@ import '../types/exceptions.dart';
 import 'output_size.dart';
 import 'result_helpers.dart';
 
-// Small terminal queries fit in 256 bytes. The render layouts use 1648
-// bytes on 64-bit hosts. Larger requests get their own blocks.
+// Small terminal queries fit in 256 bytes. The render layouts fit in
+// one 1664-byte block on 64-bit hosts. Larger requests get their own blocks.
 final terminalScratch = NativeScratch(256);
 final renderScratch = NativeScratch(1664);
 

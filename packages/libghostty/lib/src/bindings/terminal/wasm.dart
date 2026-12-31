@@ -799,7 +799,7 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal, {
     bool? enabled,
   }) {
-    terminalKittySet(() => _setBool(terminal, .kittyImageMediumFile, enabled));
+    _setBool(terminal, .kittyImageMediumFile, enabled);
   }
 
   @override
@@ -807,9 +807,7 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal, {
     bool? enabled,
   }) {
-    terminalKittySet(
-      () => _setBool(terminal, .kittyImageMediumSharedMem, enabled),
-    );
+    _setBool(terminal, .kittyImageMediumSharedMem, enabled);
   }
 
   @override
@@ -817,9 +815,7 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     String? directory,
   ) {
-    terminalKittySet(
-      () => _setString(terminal, .kittyImageMediumTempFile, directory),
-    );
+    _setString(terminal, .kittyImageMediumTempFile, directory);
   }
 
   @override
@@ -827,7 +823,12 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     int? limit,
   ) {
-    terminalKittySet(() => _setU64(terminal, .kittyImageStorageLimit, limit));
+    // Clamp to wasm32 before encoding. JS integers can exceed even uint64.
+    _setU64(
+      terminal,
+      .kittyImageStorageLimit,
+      limit == null ? null : min(limit, 0xffffffff),
+    );
   }
 
   @override

@@ -771,7 +771,9 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
     _terminal.scrollbackMaxBytes = _config.scrollbackMaxBytes;
     _terminal.scrollbackMaxLines = _config.scrollbackMaxLines;
     _terminal.resizePullScrollback = _config.resizePullScrollback;
-    _terminal.kittyImageStorageLimit = _config.kittyImageStorageLimit;
+    if (LibGhosttyBuildInfo.instance.kittyGraphics) {
+      _terminal.kittyImageStorageLimit = _config.kittyImageStorageLimit;
+    }
     _terminal.clipboardWriteMaxBytes = _config.clipboardWriteMaxBytes;
     _terminal.unknownSequenceMaxBytes = _config.unknownSequenceMaxBytes;
     _terminal.setApcBufferLimit(_config.apcBufferLimit);

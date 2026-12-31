@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:libghostty/libghostty.dart';
@@ -107,6 +108,85 @@ void main() {
       });
     });
 
+    test('resolves virtual and relative images from the captured rows', () {
+      terminal
+        ..kittyImageStorageLimit = 1 << 20
+        ..resize(cols: 10, rows: 5, cellWidthPx: 10, cellHeightPx: 10)
+        ..write(
+          utf8.encode(
+            '\x1b_Ga=T,f=24,i=1,p=1,s=1,v=2,U=1,c=2,r=1;////////\x1b\\'
+            '\x1b_Ga=p,i=1,p=2,P=1,Q=1,H=2,V=1,c=1,r=1\x1b\\'
+            '\x1b[2;4H\x1b[38;5;1;58;5;1m\u{10eeee}\u{10eeee}',
+          ),
+        );
+      renderState.update(terminal);
+      final generation = renderState.imagePlacementsGeneration;
+      final placements = renderState.kittyPlacements();
+      final run = placements.singleWhere((p) => p.kind == .virtual);
+      expect(run.imageId, 1);
+      expect(
+        run.imageGeneration,
+        KittyGraphics.of(terminal)!.image(1)!.generation,
+      );
+      expect(run.placementId, 1);
+      expect(run.z, -1);
+      expect(run.layer, ImageLayer.belowText);
+      expect(run.xOffset, 8);
+      expect(run.viewportCol, 3);
+      expect(run.viewportRow, 1);
+      expect(run.sourceHeight, 2);
+      expect(run.pixelWidth, 5);
+      final child = placements.singleWhere((p) => p.kind == .relative);
+      expect(child.viewportCol, 5);
+      expect(child.viewportRow, 2);
+      terminal.write(utf8.encode('\x1b[2J'));
+      expect(renderState.kittyPlacements(), placements);
+      renderState.update(terminal);
+      expect(renderState.imagePlacementsGeneration, isNot(generation));
+      expect(renderState.kittyPlacements(), isEmpty);
+    });
+
+    test('preserves signed coordinates and layer of a clipped image', () {
+      terminal
+        ..kittyImageStorageLimit = 1 << 20
+        ..resize(cols: 8, rows: 2, cellWidthPx: 8, cellHeightPx: 16)
+        ..write(
+          utf8.encode(
+            '\x1b_Ga=T,f=24,i=2,s=1,v=1,c=1,r=2,C=1,z=-1073741825;/wAA\x1b\\'
+            '\x1b[2;1H\n',
+          ),
+        );
+      renderState.update(terminal);
+      final placement = renderState.kittyPlacements().single;
+      expect(placement.kind, RenderStateKittyPlacementKind.fixed);
+      expect(placement.z, -1073741825);
+      expect(placement.layer, ImageLayer.belowBackground);
+      expect(placement.viewportRow, -1);
+      expect(placement.pixelHeight, 32);
+    });
+
+    test('captures images that are visible only in overscan', () {
+      terminal
+        ..kittyImageStorageLimit = 1 << 20
+        ..resize(cols: 8, rows: 2, cellWidthPx: 8, cellHeightPx: 16)
+        ..write(
+          utf8.encode(
+            '\x1b_Ga=T,f=24,i=2,s=1,v=1,c=1,r=1,C=1;/wAA\x1b\\'
+            '\x1b[2;1H\n',
+          ),
+        );
+      renderState.update(terminal);
+      expect(renderState.kittyPlacements(), isEmpty);
+
+      renderState
+        ..overscanRequest = const RenderOverscan(above: 1, below: 0)
+        ..update(terminal);
+      final placement = renderState.kittyPlacements().single;
+      expect(placement.imageId, 2);
+      expect(placement.viewportRow, -1);
+      expect(placement.gridRows, 1);
+    });
+
     group('dispose', () {
       test('is idempotent', () {
         renderState.dispose();
@@ -118,6 +198,8 @@ void main() {
         renderState.dispose();
 
         expect(() => renderState.cols, throwsStateError);
+        expect(renderState.kittyPlacements, throwsStateError);
+        expect(() => renderState.imagePlacementsGeneration, throwsStateError);
         expect(() => renderState.update(terminal), throwsStateError);
       });
     });

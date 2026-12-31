@@ -86,21 +86,31 @@ void main() {
       () {
         final terminal = createTerminal();
 
-        expect(bindings.terminalGetScrollbackMaxBytes(terminal), isA<int>());
+        expect(bindings.terminalGetScrollbackMaxBytes(terminal), 10000);
         expect(bindings.terminalGetScrollbackMaxLines(terminal), isNull);
-        expect(
-          bindings.terminalGetKittyImageStorageLimit(terminal),
-          isA<int>(),
-        );
-        expect(bindings.terminalGetKittyImageMediumFile(terminal), isA<bool>());
-        expect(
-          bindings.terminalGetKittyImageMediumSharedMem(terminal),
-          isA<bool>(),
-        );
+        bindings.terminalSetScrollbackMaxLines(terminal, 73);
+        expect(bindings.terminalGetScrollbackMaxLines(terminal), 73);
+
+        bindings.terminalSetKittyImageStorageLimit(terminal, 8192);
+        bindings.terminalSetKittyImageMediumTempFile(terminal, '/kitty-test');
+        expect(bindings.terminalGetKittyImageStorageLimit(terminal), 8192);
         expect(
           bindings.terminalGetKittyImageMediumTempFile(terminal),
-          isA<String>(),
+          '/kitty-test',
         );
+
+        for (final enabled in [true, false]) {
+          bindings.terminalSetKittyImageMediumFile(terminal, enabled: enabled);
+          bindings.terminalSetKittyImageMediumSharedMem(
+            terminal,
+            enabled: !enabled,
+          );
+          expect(bindings.terminalGetKittyImageMediumFile(terminal), enabled);
+          expect(
+            bindings.terminalGetKittyImageMediumSharedMem(terminal),
+            !enabled,
+          );
+        }
       },
     );
 
@@ -205,50 +215,8 @@ void main() {
       );
     });
 
-    test('keeps enquiry storage valid after allocation failure', () {
-      final allocator = _FailingCallbackAllocator();
-      addTearDown(allocator.dispose);
-      final callbackBindings = FfiTerminalBindings(
-        callbackAllocator: allocator,
-      );
-      final terminal = callbackBindings.terminalNew(8, 4);
-      addTearDown(() => callbackBindings.terminalFree(terminal));
-      final replies = <List<int>>[];
-      callbackBindings.terminalSetOnWritePty(
-        terminal,
-        (bytes) => replies.add(bytes.toList()),
-      );
-      var reply = Uint8List.fromList([65, 66]);
-      callbackBindings.terminalSetOnEnquiry(terminal, () => reply);
-      final enquiry = Uint8List.fromList([5]);
-      callbackBindings.terminalVtWrite(terminal, enquiry);
-      expect(replies, [
-        [65, 66],
-      ]);
-
-      reply = Uint8List.fromList([65, 66, 67, 68]);
-      allocator.failNext = true;
-      expect(
-        () => callbackBindings.terminalVtWrite(terminal, enquiry),
-        throwsA(same(allocator.failure)),
-      );
-      expect(allocator.freeCounts, isEmpty);
-      callbackBindings.terminalVtWrite(terminal, enquiry);
-      expect(replies, [
-        [65, 66],
-        [65, 66, 67, 68],
-      ]);
-      callbackBindings.terminalSetOnEnquiry(terminal, null);
-      expect(allocator.freeCounts.values, everyElement(1));
-      expect(
-        allocator.freeCounts.keys.toSet(),
-        allocator.allocations.keys.toSet(),
-      );
-    });
-
-    test(
-      'reuses exact reply sizes and releases storage on shrink and clear',
-      () {
+    group('terminalSetOnEnquiry', () {
+      test('keeps enquiry storage valid after allocation failure', () {
         final allocator = _FailingCallbackAllocator();
         addTearDown(allocator.dispose);
         final callbackBindings = FfiTerminalBindings(
@@ -261,35 +229,25 @@ void main() {
           terminal,
           (bytes) => replies.add(bytes.toList()),
         );
-        var reply = Uint8List.fromList([65, 66, 67, 68]);
+        var reply = Uint8List.fromList([65, 66]);
         callbackBindings.terminalSetOnEnquiry(terminal, () => reply);
         final enquiry = Uint8List.fromList([5]);
         callbackBindings.terminalVtWrite(terminal, enquiry);
-        final warmed = allocator.allocations.length;
-        reply = Uint8List.fromList([69, 70, 71, 72]);
-        callbackBindings.terminalVtWrite(terminal, enquiry);
-        expect(allocator.allocations, hasLength(warmed));
-        expect(allocator.freeCounts, isEmpty);
-        callbackBindings.terminalSetOnEnquiry(
-          terminal,
-          () => Uint8List.fromList([73, 74, 75, 76]),
-        );
-        callbackBindings.terminalVtWrite(terminal, enquiry);
-        expect(allocator.allocations, hasLength(warmed));
-        expect(allocator.freeCounts, isEmpty);
-        callbackBindings.terminalSetOnEnquiry(
-          terminal,
-          () => Uint8List.fromList([90]),
-        );
-        callbackBindings.terminalVtWrite(terminal, enquiry);
-        expect(allocator.sizes.values.last, 1);
-        expect(allocator.allocations, hasLength(warmed + 1));
-        expect(allocator.freeCounts.values, [1]);
         expect(replies, [
+          [65, 66],
+        ]);
+
+        reply = Uint8List.fromList([65, 66, 67, 68]);
+        allocator.failNext = true;
+        expect(
+          () => callbackBindings.terminalVtWrite(terminal, enquiry),
+          throwsA(same(allocator.failure)),
+        );
+        expect(allocator.freeCounts, isEmpty);
+        callbackBindings.terminalVtWrite(terminal, enquiry);
+        expect(replies, [
+          [65, 66],
           [65, 66, 67, 68],
-          [69, 70, 71, 72],
-          [73, 74, 75, 76],
-          [90],
         ]);
         callbackBindings.terminalSetOnEnquiry(terminal, null);
         expect(allocator.freeCounts.values, everyElement(1));
@@ -297,33 +255,87 @@ void main() {
           allocator.freeCounts.keys.toSet(),
           allocator.allocations.keys.toSet(),
         );
-      },
-    );
+      });
 
-    test('reuses empty reply storage and frees it with the terminal', () {
-      final allocator = _FailingCallbackAllocator();
-      addTearDown(allocator.dispose);
-      final callbackBindings = FfiTerminalBindings(
-        callbackAllocator: allocator,
+      test(
+        'reuses exact reply sizes and releases storage on shrink and clear',
+        () {
+          final allocator = _FailingCallbackAllocator();
+          addTearDown(allocator.dispose);
+          final callbackBindings = FfiTerminalBindings(
+            callbackAllocator: allocator,
+          );
+          final terminal = callbackBindings.terminalNew(8, 4);
+          addTearDown(() => callbackBindings.terminalFree(terminal));
+          final replies = <List<int>>[];
+          callbackBindings.terminalSetOnWritePty(
+            terminal,
+            (bytes) => replies.add(bytes.toList()),
+          );
+          var reply = Uint8List.fromList([65, 66, 67, 68]);
+          callbackBindings.terminalSetOnEnquiry(terminal, () => reply);
+          final enquiry = Uint8List.fromList([5]);
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          final warmed = allocator.allocations.length;
+          reply = Uint8List.fromList([69, 70, 71, 72]);
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          expect(allocator.allocations, hasLength(warmed));
+          expect(allocator.freeCounts, isEmpty);
+          callbackBindings.terminalSetOnEnquiry(
+            terminal,
+            () => Uint8List.fromList([73, 74, 75, 76]),
+          );
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          expect(allocator.allocations, hasLength(warmed));
+          expect(allocator.freeCounts, isEmpty);
+          callbackBindings.terminalSetOnEnquiry(
+            terminal,
+            () => Uint8List.fromList([90]),
+          );
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          expect(allocator.sizes.values.last, 1);
+          expect(allocator.allocations, hasLength(warmed + 1));
+          expect(allocator.freeCounts.values, [1]);
+          expect(replies, [
+            [65, 66, 67, 68],
+            [69, 70, 71, 72],
+            [73, 74, 75, 76],
+            [90],
+          ]);
+          callbackBindings.terminalSetOnEnquiry(terminal, null);
+          expect(allocator.freeCounts.values, everyElement(1));
+          expect(
+            allocator.freeCounts.keys.toSet(),
+            allocator.allocations.keys.toSet(),
+          );
+        },
       );
-      final terminal = callbackBindings.terminalNew(8, 4);
-      try {
-        callbackBindings.terminalSetOnEnquiry(terminal, () => Uint8List(0));
-        final enquiry = Uint8List.fromList([5]);
-        callbackBindings.terminalVtWrite(terminal, enquiry);
-        final warmed = allocator.allocations.length;
-        callbackBindings.terminalVtWrite(terminal, enquiry);
-        expect(allocator.allocations, hasLength(warmed));
-        expect(allocator.sizes.values.last, 1);
-        expect(allocator.freeCounts, isEmpty);
-      } finally {
-        callbackBindings.terminalFree(terminal);
-      }
-      expect(allocator.freeCounts.values, everyElement(1));
-      expect(
-        allocator.freeCounts.keys.toSet(),
-        allocator.allocations.keys.toSet(),
-      );
+
+      test('reuses empty reply storage and frees it with the terminal', () {
+        final allocator = _FailingCallbackAllocator();
+        addTearDown(allocator.dispose);
+        final callbackBindings = FfiTerminalBindings(
+          callbackAllocator: allocator,
+        );
+        final terminal = callbackBindings.terminalNew(8, 4);
+        try {
+          callbackBindings.terminalSetOnEnquiry(terminal, () => Uint8List(0));
+          final enquiry = Uint8List.fromList([5]);
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          final warmed = allocator.allocations.length;
+          callbackBindings.terminalVtWrite(terminal, enquiry);
+          expect(allocator.allocations, hasLength(warmed));
+          expect(allocator.sizes.values.last, 1);
+          expect(allocator.freeCounts, isEmpty);
+        } finally {
+          callbackBindings.terminalFree(terminal);
+        }
+        expect(allocator.freeCounts.values, everyElement(1));
+        expect(
+          allocator.freeCounts.keys.toSet(),
+          allocator.allocations.keys.toSet(),
+        );
+      });
     });
 
     test('copies VT input and exposes updated selector state', () {
@@ -402,9 +414,17 @@ void main() {
     });
 
     test('rejects output queries for an invalid terminal handle', () {
+      // Keep query scratch alive so the failure comes from the native call.
+      createTerminal();
       expect(
         () => bindings.terminalGetGeometry(const .fromAddress(0)),
-        throwsA(isA<LibGhosttyException>()),
+        throwsA(
+          isA<InvalidValueException>().having(
+            (error) => error.operation,
+            'operation',
+            'ghostty_terminal_get_multi',
+          ),
+        ),
       );
     });
   });

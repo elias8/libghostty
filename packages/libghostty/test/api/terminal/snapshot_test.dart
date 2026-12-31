@@ -343,6 +343,14 @@ void main() {
         final restored = decoder.ready();
         addTearDown(restored.dispose);
 
+        final pending = KittyGraphics.of(restored)!.image(42)!;
+        expect(pending.expectedByteLength, 3);
+        final pixels = Uint8List(pending.expectedByteLength);
+        expect(
+          () => pending.copyPixelDataInto(pixels),
+          throwsA(isA<NoValueException>()),
+        );
+
         final events = drainProgress(decoder);
 
         expect(events, [
@@ -353,11 +361,9 @@ void main() {
             bytes: 3,
           ),
         ]);
-        final pixels = Uint8List(3);
-        expect(
-          KittyGraphics.of(restored)!.image(42)!.copyPixelDataInto(pixels),
-          3,
-        );
+        expect(() => pending.expectedByteLength, throwsStateError);
+        final image = KittyGraphics.of(restored)!.image(42)!;
+        expect(image.copyPixelDataInto(pixels), image.expectedByteLength);
         expect(pixels, [255, 0, 0]);
       });
 

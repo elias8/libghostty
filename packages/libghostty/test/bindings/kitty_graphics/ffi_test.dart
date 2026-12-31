@@ -2,6 +2,7 @@
 library;
 
 import 'package:libghostty/src/bindings/kitty_graphics/ffi.dart';
+import 'package:libghostty/src/bindings/terminal/ffi.dart';
 import 'package:libghostty/src/types/exceptions.dart';
 import 'package:test/test.dart';
 
@@ -14,9 +15,18 @@ void main() {
     });
 
     test('propagates errors when reading storage from an invalid terminal', () {
+      final terminals = FfiTerminalBindings();
+      final live = terminals.terminalNew(8, 4);
+      addTearDown(() => terminals.terminalFree(live));
       expect(
         () => bindings.kittyGraphicsGet(const .fromAddress(0)),
-        throwsA(isA<InvalidValueException>()),
+        throwsA(
+          isA<InvalidValueException>().having(
+            (error) => error.operation,
+            'operation',
+            'ghostty_terminal_get',
+          ),
+        ),
       );
     });
 

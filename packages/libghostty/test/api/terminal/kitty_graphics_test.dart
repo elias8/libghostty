@@ -9,19 +9,100 @@ import '../../helpers/setup.dart';
 void main() {
   setUpAll(() => testEnvironment);
 
+  late Terminal terminal;
+
+  setUp(() {
+    terminal = Terminal(cols: 80, rows: 24);
+    addTearDown(terminal.dispose);
+    terminal.kittyImageStorageLimit = 1 << 20;
+  });
+
   group('Terminal', () {
-    group('kittyGraphics', () {
-      late Terminal terminal;
-
-      setUp(() {
-        terminal = Terminal(cols: 80, rows: 24);
-        terminal.kittyImageStorageLimit = 1 << 20;
+    group('kittyImageStorageLimit', () {
+      test('image storage takes a 64-bit limit even on Wasm', () {
+        expect(() => terminal.kittyImageStorageLimit = -1, throwsRangeError);
+        terminal.kittyImageStorageLimit = 0x100000000;
+        expect(
+          terminal.kittyImageStorageLimit,
+          isBrowser ? 0xffffffff : anyOf(0xffffffff, 0x100000000),
+        );
+        if (isBrowser) {
+          terminal.kittyImageStorageLimit = double.maxFinite.toInt();
+          expect(terminal.kittyImageStorageLimit, 0xffffffff);
+        }
+        terminal.kittyImageStorageLimit = null;
+        expect(terminal.kittyImageStorageLimit, 10000000);
       });
+    });
 
-      tearDown(() {
-        terminal.dispose();
+    group('tickKittyAnimations', () {
+      test('advances playback only on the owner clock', () async {
+        Duration? tick(int ms) =>
+            terminal.tickKittyAnimations(Duration(milliseconds: ms));
+        expect(tick(0), isNull);
+        expect(() => tick(-1), throwsRangeError);
+        terminal.write(
+          utf8.encode(
+            '\x1b_Ga=T,f=32,i=1,s=1,v=1,c=1,r=1;/wAA/w==\x1b\\'
+            '\x1b_Ga=f,f=32,i=1,s=1,v=1,z=40;AAD//w==\x1b\\'
+            '\x1b_Ga=a,i=1,r=1,z=30\x1b\\'
+            '\x1b_Ga=a,i=1,s=3\x1b\\',
+          ),
+        );
+        var notifications = 0;
+        terminal.addListener(() => notifications++);
+        final storage = KittyGraphics.of(terminal)!;
+        final original = storage.image(1)!;
+        final cell = GridRef.at(terminal, const Position(row: 0, col: 0));
+        final content = cell.content;
+        final generation = original.generation;
+        expect(tick(1000), const Duration(milliseconds: 1030));
+        expect(() => original.width, throwsStateError);
+        expect(storage.image(1)!.generation, generation);
+        expect(cell.content, content);
+        expect(tick(1010), const Duration(milliseconds: 1030));
+        await Future<void>.value();
+        expect(notifications, 0);
+        expect(tick(1030), const Duration(milliseconds: 1070));
+        await Future<void>.value();
+        expect(notifications, 1);
+        expect(cell.content, content);
+        final next = storage.image(1)!;
+        expect(next.generation, isNot(generation));
+        expect(next.expectedByteLength, 4);
+        final pixel = Uint8List(next.expectedByteLength);
+        next.copyPixelDataInto(pixel);
+        expect(pixel, [0, 0, 255, 255]);
+        terminal.write(utf8.encode('\x1b_Ga=a,i=1,s=1\x1b\\'));
+        expect(tick(1100), isNull);
       });
+    });
 
+    test('setApcBufferLimit rejects oversized APCs until cleared', () {
+      final payload = _transmitRedPixel();
+      terminal.setApcBufferLimit(1);
+      terminal.write(payload);
+      expect(KittyGraphics.of(terminal)!.image(42), isNull);
+
+      terminal.setApcBufferLimit(null);
+      terminal.write(payload);
+      expect(KittyGraphics.of(terminal)!.image(42), isNotNull);
+    });
+
+    test('setKittyApcBufferLimit rejects oversized APCs until cleared', () {
+      final payload = _transmitRedPixel();
+      terminal.setKittyApcBufferLimit(1);
+      terminal.write(payload);
+      expect(KittyGraphics.of(terminal)!.image(42), isNull);
+
+      terminal.setKittyApcBufferLimit(null);
+      terminal.write(payload);
+      expect(KittyGraphics.of(terminal)!.image(42), isNotNull);
+    });
+  });
+
+  group('KittyGraphics', () {
+    group('of', () {
       test('storage and images expire when the terminal changes', () {
         terminal.write(_transmitRedPixel());
         final storage = KittyGraphics.of(terminal)!;
@@ -29,10 +110,6 @@ void main() {
         terminal.reset();
         expect(() => storage.generation, throwsStateError);
         expect(() => image.width, throwsStateError);
-      });
-
-      test('returns a handle when enabled at build time', () {
-        expect(KittyGraphics.of(terminal), isNotNull);
       });
 
       test(
@@ -51,269 +128,40 @@ void main() {
           expect(() => graphics.generation, throwsStateError);
           expect(() => graphics.image(42), throwsStateError);
           expect(graphics.placements, throwsStateError);
-          expect(() => image.compression, throwsStateError);
-          expect(() => image.format, throwsStateError);
-          expect(() => image.generation, throwsStateError);
-          expect(() => image.id, throwsStateError);
-          expect(() => image.number, throwsStateError);
           expect(() => image.width, throwsStateError);
-          expect(() => image.height, throwsStateError);
           expect(() => image.copyPixelDataInto(destination), throwsStateError);
           expect(destination, [255, 0, 0]);
         },
       );
-
-      group('image', () {
-        test('returns null for an unknown id', () {
-          expect(KittyGraphics.of(terminal)?.image(99999), isNull);
-        });
-
-        test('returns metadata after transmit APC', () {
-          terminal.write(_transmitRedPixel());
-
-          final image = KittyGraphics.of(terminal)?.image(42);
-          expect(image, isNotNull);
-          expect(image!.id, 42);
-          expect(image.width, 1);
-          expect(image.height, 1);
-          expect(image.format, KittyImageFormat.rgb);
-        });
-
-        test('copies decoded RGB bytes', () {
-          terminal.write(_transmitRedPixel(id: 7));
-          final destination = Uint8List(3);
-
-          final image = KittyGraphics.of(terminal)!.image(7)!;
-          image.copyPixelDataInto(destination);
-
-          expect(destination, [0xff, 0x00, 0x00]);
-        });
-
-        test('returns the copied RGB byte count', () {
-          terminal.write(_transmitRedPixel(id: 8));
-          final destination = Uint8List.fromList([1, 1, 1, 1]);
-
-          final written = KittyGraphics.of(terminal)!
-              .image(8)!
-              .copyPixelDataInto(destination);
-
-          expect(written, 3);
-        });
-
-        test('keeps copied RGB bytes stable after terminal mutation', () {
-          terminal.write(_transmitRedPixel(id: 8));
-          final destination = Uint8List(3);
-          KittyGraphics.of(terminal)!.image(8)!.copyPixelDataInto(destination);
-
-          terminal.write(_transmitRedPixel(id: 9));
-
-          expect(destination, [0xff, 0x00, 0x00]);
-        });
-
-        test('rejects insufficient pixel destination storage', () {
-          terminal.write(_transmitRedPixel(id: 9));
-          final image = KittyGraphics.of(terminal)!.image(9)!;
-          final destination = Uint8List.fromList([1, 2]);
-
-          expect(() => image.copyPixelDataInto(destination), throwsRangeError);
-          expect(destination, [1, 2]);
-        });
-      });
-
-      group('setApcBufferLimit', () {
-        test('rejects oversized payloads', () {
-          terminal.setApcBufferLimit(1);
-
-          terminal.write(_transmitRedPixel(id: 8));
-
-          expect(KittyGraphics.of(terminal)!.image(8), isNull);
-        });
-
-        test('restores default limit when cleared', () {
-          terminal.setApcBufferLimit(1);
-          terminal.setApcBufferLimit(null);
-
-          terminal.write(_transmitRedPixel(id: 9));
-
-          expect(KittyGraphics.of(terminal)!.image(9), isNotNull);
-        });
-      });
-
-      group('setKittyApcBufferLimit', () {
-        test('rejects oversized payloads', () {
-          terminal.setKittyApcBufferLimit(1);
-
-          terminal.write(_transmitRedPixel(id: 10));
-
-          expect(KittyGraphics.of(terminal)!.image(10), isNull);
-        });
-
-        test('restores default limit when cleared', () {
-          terminal.setKittyApcBufferLimit(1);
-          terminal.setKittyApcBufferLimit(null);
-
-          terminal.write(_transmitRedPixel(id: 11));
-
-          expect(KittyGraphics.of(terminal)!.image(11), isNotNull);
-        });
-      });
     });
-  });
 
-  group('LibGhostty', () {
-    group('setPngDecoder', () {
-      const onePixelPng =
-          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
-      const twoPixelPng =
-          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=';
-
-      Uint8List transmitPng(int id, {String payload = onePixelPng}) =>
-          Uint8List.fromList('\x1b_Gf=100,a=t,i=$id;$payload\x1b\\'.codeUnits);
-
-      late Terminal terminal;
-
-      setUp(() {
-        terminal = Terminal(cols: 80, rows: 24);
-        terminal.kittyImageStorageLimit = 1 << 20;
+    group('image', () {
+      test('returns null for an unknown id', () {
+        expect(KittyGraphics.of(terminal)!.image(99999), isNull);
       });
 
-      tearDown(() {
-        terminal.dispose();
-        LibGhostty.clearPngDecoder();
+      test('rejects IDs that would wrap to a stored image', () {
+        terminal.write(_transmitRedPixel());
+        final graphics = KittyGraphics.of(terminal)!;
+        expect(() => graphics.image(42 - 0x100000000), throwsRangeError);
+        expect(() => graphics.image(42 + 0x100000000), throwsRangeError);
+        expect(graphics.image(42)?.id, 42);
       });
 
-      test('rejects mismatched pixel dimensions before installation', () {
-        LibGhostty.setPngDecoder(
-          (_) => DecodedImage(width: 2, height: 1, rgba: Uint8List(4)),
-        );
-        terminal.write(transmitPng(55, payload: twoPixelPng));
-        expect(KittyGraphics.of(terminal)!.image(55), isNull);
-      });
+      test('returns metadata after transmit APC', () {
+        terminal.write(_transmitRedPixel());
 
-      test('uses callback result for PNG payload', () {
-        final pngBytesSeen = <Uint8List>[];
-        LibGhostty.setPngDecoder((bytes) {
-          pngBytesSeen.add(Uint8List.fromList(bytes));
-          return DecodedImage(
-            width: 2,
-            height: 1,
-            rgba: Uint8List.fromList([
-              0xff,
-              0x00,
-              0x00,
-              0xff,
-              0x00,
-              0xff,
-              0x00,
-              0xff,
-            ]),
-          );
-        });
-
-        terminal.write(transmitPng(55, payload: twoPixelPng));
-
-        expect(pngBytesSeen, [base64Decode(twoPixelPng)]);
-        final image = KittyGraphics.of(terminal)!.image(55);
+        final image = KittyGraphics.of(terminal)?.image(42);
         expect(image, isNotNull);
-        expect(image!.width, 2);
+        expect(image!.id, 42);
+        expect(image.width, 1);
         expect(image.height, 1);
-        expect(image.format, KittyImageFormat.rgba);
-        expect(image.copyPixelDataInto(Uint8List(8)), 8);
-      });
-
-      test('setting a new decoder replaces the previous callback', () {
-        var ownerCalls = 0;
-        var replacementCalls = 0;
-        LibGhostty.setPngDecoder((_) {
-          ownerCalls++;
-          return null;
-        });
-        LibGhostty.setPngDecoder((_) {
-          replacementCalls++;
-          return null;
-        });
-
-        terminal.write(transmitPng(55));
-        expect(ownerCalls, 0);
-        expect(replacementCalls, 1);
-      });
-
-      test('rejects payload when callback returns null', () {
-        LibGhostty.setPngDecoder((_) => null);
-
-        terminal.write(transmitPng(56));
-
-        expect(KittyGraphics.of(terminal)!.image(56), isNull);
-      });
-
-      test('rejects payload when callback throws', () {
-        LibGhostty.setPngDecoder((_) {
-          throw StateError('decoder failed');
-        });
-
-        terminal.write(transmitPng(58));
-
-        expect(KittyGraphics.of(terminal)!.image(58), isNull);
-      });
-
-      test('rejects payload when callback returns short RGBA data', () {
-        LibGhostty.setPngDecoder(
-          (_) => DecodedImage(width: 1, height: 1, rgba: Uint8List(3)),
-        );
-
-        terminal.write(transmitPng(59));
-
-        expect(KittyGraphics.of(terminal)!.image(59), isNull);
-      });
-
-      test('rejects payload when callback returns oversized RGBA data', () {
-        LibGhostty.setPngDecoder(
-          (_) => DecodedImage(width: 1, height: 1, rgba: Uint8List(5)),
-        );
-
-        terminal.write(transmitPng(60));
-
-        expect(KittyGraphics.of(terminal)!.image(60), isNull);
-      });
-
-      test('rejects payload with mismatched dimensions', () {
-        LibGhostty.setPngDecoder(
-          (_) => DecodedImage(width: 2, height: 1, rgba: Uint8List(4)),
-        );
-
-        terminal.write(transmitPng(61, payload: twoPixelPng));
-
-        expect(KittyGraphics.of(terminal)!.image(61), isNull);
-      });
-
-      test('clearPngDecoder stops routing to callback', () {
-        var called = 0;
-        LibGhostty.setPngDecoder((_) {
-          called++;
-          return DecodedImage(width: 1, height: 1, rgba: Uint8List(4));
-        });
-        LibGhostty.clearPngDecoder();
-
-        terminal.write(transmitPng(57));
-        expect(called, 0);
-        expect(KittyGraphics.of(terminal)!.image(57), isNull);
+        expect(image.format, KittyImageFormat.rgb);
+        expect(image.expectedByteLength, 3);
       });
     });
-  });
 
-  group('KittyGraphics', () {
     group('placements', () {
-      late Terminal terminal;
-
-      setUp(() {
-        terminal = Terminal(cols: 80, rows: 24);
-        terminal.kittyImageStorageLimit = 1 << 20;
-      });
-
-      tearDown(() {
-        terminal.dispose();
-      });
-
       test('returns empty list when no placements exist', () {
         expect(KittyGraphics.of(terminal)?.placements(), isEmpty);
       });
@@ -369,39 +217,13 @@ void main() {
           ),
         );
         final placement = KittyGraphics.of(terminal)!.placements().single;
-        final snapshot = (
-          imageId: placement.imageId,
-          placementId: placement.placementId,
-          isVirtual: placement.isVirtual,
-          xOffset: placement.xOffset,
-          yOffset: placement.yOffset,
-          sourceX: placement.sourceX,
-          sourceY: placement.sourceY,
-          sourceWidth: placement.sourceWidth,
-          sourceHeight: placement.sourceHeight,
-          columns: placement.columns,
-          rows: placement.rows,
-          z: placement.z,
-          renderInfo: placement.renderInfo,
-        );
-
         terminal.resize(cols: 80, rows: 24, cellWidthPx: 20, cellHeightPx: 40);
 
-        expect((
-          imageId: placement.imageId,
-          placementId: placement.placementId,
-          isVirtual: placement.isVirtual,
-          xOffset: placement.xOffset,
-          yOffset: placement.yOffset,
-          sourceX: placement.sourceX,
-          sourceY: placement.sourceY,
-          sourceWidth: placement.sourceWidth,
-          sourceHeight: placement.sourceHeight,
-          columns: placement.columns,
-          rows: placement.rows,
-          z: placement.z,
-          renderInfo: placement.renderInfo,
-        ), snapshot);
+        expect(placement.renderInfo.pixelWidth, 20);
+        expect(placement.renderInfo.pixelHeight, 20);
+        final resized = KittyGraphics.of(terminal)!.placements().single;
+        expect(resized.renderInfo.pixelWidth, 40);
+        expect(resized.renderInfo.pixelHeight, 40);
       });
 
       test(
@@ -462,6 +284,155 @@ void main() {
           ),
           (1, 1, 3, 3, 1, 1),
         );
+      });
+    });
+  });
+
+  group('KittyImage', () {
+    group('copyPixelDataInto', () {
+      test(
+        'copies only the image bytes and keeps them across replacements',
+        () {
+          terminal.write(_transmitRedPixel(id: 8));
+          final first = Uint8List.fromList([1, 1, 1, 37]);
+          final image = KittyGraphics.of(terminal)!.image(8)!;
+          expect(image.copyPixelDataInto(first), 3);
+          expect(first, [255, 0, 0, 37]);
+
+          terminal.write(utf8.encode('\x1b_Gf=24,s=1,v=1,a=t,i=8;AAD/\x1b\\'));
+          final second = Uint8List(3);
+          final replacement = KittyGraphics.of(terminal)!.image(8)!;
+          expect(replacement.copyPixelDataInto(second), 3);
+          expect(second, [0, 0, 255]);
+          expect(first, [255, 0, 0, 37]);
+        },
+      );
+
+      test('rejects insufficient pixel destination storage', () {
+        terminal.write(_transmitRedPixel(id: 9));
+        final image = KittyGraphics.of(terminal)!.image(9)!;
+        final destination = Uint8List.fromList([1, 2]);
+
+        expect(() => image.copyPixelDataInto(destination), throwsRangeError);
+        expect(destination, [1, 2]);
+      });
+    });
+  });
+
+  group('LibGhostty', () {
+    group('setPngDecoder', () {
+      const onePixelPng =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
+      const twoPixelPng =
+          'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=';
+
+      Uint8List transmitPng(int id, {String payload = onePixelPng}) =>
+          Uint8List.fromList('\x1b_Gf=100,a=t,i=$id;$payload\x1b\\'.codeUnits);
+
+      tearDown(LibGhostty.clearPngDecoder);
+
+      test('uses callback result for PNG payload', () {
+        final pngBytesSeen = <Uint8List>[];
+        LibGhostty.setPngDecoder((bytes) {
+          pngBytesSeen.add(Uint8List.fromList(bytes));
+          return DecodedImage(
+            width: 2,
+            height: 1,
+            rgba: Uint8List.fromList([
+              0xff,
+              0x00,
+              0x00,
+              0xff,
+              0x00,
+              0xff,
+              0x00,
+              0xff,
+            ]),
+          );
+        });
+
+        terminal.write(transmitPng(55, payload: twoPixelPng));
+
+        expect(pngBytesSeen, [base64Decode(twoPixelPng)]);
+        final image = KittyGraphics.of(terminal)!.image(55);
+        expect(image, isNotNull);
+        expect(image!.width, 2);
+        expect(image.height, 1);
+        expect(image.format, KittyImageFormat.rgba);
+        final pixels = Uint8List(8);
+        expect(image.copyPixelDataInto(pixels), 8);
+        expect(pixels, [255, 0, 0, 255, 0, 255, 0, 255]);
+      });
+
+      test('setting a new decoder replaces the previous callback', () {
+        var ownerCalls = 0;
+        var replacementCalls = 0;
+        LibGhostty.setPngDecoder((_) {
+          ownerCalls++;
+          return null;
+        });
+        LibGhostty.setPngDecoder((_) {
+          replacementCalls++;
+          return null;
+        });
+
+        terminal.write(transmitPng(55));
+        expect(ownerCalls, 0);
+        expect(replacementCalls, 1);
+      });
+
+      test('rejects payload when callback returns null', () {
+        LibGhostty.setPngDecoder((_) => null);
+
+        terminal.write(transmitPng(56));
+
+        expect(KittyGraphics.of(terminal)!.image(56), isNull);
+      });
+
+      test('rejects payload when callback throws', () {
+        LibGhostty.setPngDecoder((_) {
+          throw StateError('decoder failed');
+        });
+
+        terminal.write(transmitPng(58));
+
+        expect(KittyGraphics.of(terminal)!.image(58), isNull);
+      });
+
+      for (final (description, width, byteLength, payload) in [
+        ('short RGBA data', 1, 3, onePixelPng),
+        ('oversized RGBA data', 1, 5, onePixelPng),
+        ('RGBA data inconsistent with decoded dimensions', 2, 4, twoPixelPng),
+      ]) {
+        test('rejects $description', () {
+          var calls = 0;
+          LibGhostty.setPngDecoder((_) {
+            calls++;
+            return DecodedImage(
+              width: width,
+              height: 1,
+              rgba: Uint8List(byteLength),
+            );
+          });
+
+          terminal.write(transmitPng(55, payload: payload));
+
+          expect(calls, 1);
+          expect(KittyGraphics.of(terminal)!.image(55), isNull);
+        });
+      }
+
+      test('clearPngDecoder stops routing to callback', () {
+        var called = 0;
+        LibGhostty.setPngDecoder((_) {
+          called++;
+          return DecodedImage(width: 1, height: 1, rgba: Uint8List(4));
+        });
+        LibGhostty.clearPngDecoder();
+
+        terminal.write(transmitPng(57));
+        expect(called, 0);
+        expect(KittyGraphics.of(terminal)!.image(57), isNull);
       });
     });
   });

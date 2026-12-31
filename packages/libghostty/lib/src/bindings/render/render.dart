@@ -21,13 +21,61 @@ const rowSummaryKeys = <RowData>[
 ];
 const renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
 
+// The generation occupies a whole 64-bit slot. The remaining fields use
+// the first four bytes of each slot on both native and WebAssembly.
+const imagePlacementKeys = <RenderStateImageData>[
+  .imageGeneration,
+  .kittyKind,
+  .imageId,
+  .kittyPlacementId,
+  .layer,
+  .z,
+  .cellOffsetX,
+  .cellOffsetY,
+  .viewportCol,
+  .viewportRow,
+  .gridCols,
+  .gridRows,
+  .pixelWidth,
+  .pixelHeight,
+  .sourceX,
+  .sourceY,
+  .sourceWidth,
+  .sourceHeight,
+];
+
 // Native and Wasm queries share output storage within each backend.
 final renderQuerySlots = [
   rowCellsSummaryKeys.length,
   cellSummaryKeys.length,
   rowSummaryKeys.length,
   renderStateSummaryKeys.length,
+  imagePlacementKeys.length,
 ].reduce(max);
+
+RenderedKittyPlacement readKittyPlacement(
+  int generation,
+  int Function(int) word,
+) => (
+  imageGeneration: generation,
+  kind: .fromValue(word(1)),
+  imageId: word(2),
+  placementId: word(3),
+  layer: .fromValue(word(4)),
+  z: word(5).toSigned(32),
+  xOffset: word(6),
+  yOffset: word(7),
+  viewportCol: word(8).toSigned(32),
+  viewportRow: word(9).toSigned(32),
+  gridCols: word(10),
+  gridRows: word(11),
+  pixelWidth: word(12),
+  pixelHeight: word(13),
+  sourceX: word(14),
+  sourceY: word(15),
+  sourceWidth: word(16),
+  sourceHeight: word(17),
+);
 
 abstract interface class RenderBindings() {
   bool cellGetHasHyperlink(RawCell cell);
@@ -50,6 +98,10 @@ abstract interface class RenderBindings() {
     TerminalColors? previous,
   ]);
   RenderStateCursor renderStateGetCursor(LibGhosttyHandle state);
+  int renderStateGetImagePlacementsGeneration(LibGhosttyHandle state);
+  List<RenderedKittyPlacement> renderStateGetKittyPlacements(
+    LibGhosttyHandle state,
+  );
   RenderOverscan renderStateGetOverscan(LibGhosttyHandle state);
   RenderOverscan renderStateGetOverscanRequest(LibGhosttyHandle state);
   RawRenderStateSummary renderStateGetSummary(LibGhosttyHandle state);

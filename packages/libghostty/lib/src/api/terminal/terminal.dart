@@ -114,6 +114,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   var _writing = false;
   var _writingContinuation = false;
   var _generation = 0;
+  var _imageTick = 0;
   var _appearanceNotificationPending = false;
 
   var _contentRevision = 0;
@@ -394,8 +395,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// The active screen's Kitty image storage limit in bytes.
   ///
-  /// Set this to zero to disable Kitty graphics or null to restore the
-  /// default limit. If the new limit evicts images from the active screen,
+  /// The setter applies to all initialized screens. Zero disables graphics
+  /// and clears storage. Null restores the default. The library clamps
+  /// limits larger than the address space to its maximum. Negative values
+  /// throw [RangeError]. Setting the limit on a build without Kitty graphics
+  /// throws [UnsupportedException].
+  ///
+  /// If the new limit evicts images from the active screen,
   /// listeners are notified in a microtask.
   ///
   /// Returns null if the library was built without Kitty graphics support.
@@ -406,7 +412,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   set kittyImageStorageLimit(int? value) {
-    _checkLimit(value);
+    if (value != null) RangeError.checkNotNegative(value, 'value');
     final previous = kittyImageStorageLimit;
     final generation = previous != null && (value == null || value < previous)
         ? KittyGraphics.of(this)?.generation
@@ -1338,6 +1344,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   /// Enables or disables the file medium for Kitty image loading.
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittyFileMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumFile(
       _mutatingHandle(),
@@ -1346,6 +1354,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   }
 
   /// Enables or disables the shared memory medium for Kitty image loading.
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittySharedMemMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumSharedMem(
       _mutatingHandle(),
@@ -1363,6 +1373,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```dart
   /// terminal.setKittyTempFileDirectory('/tmp/terminal-images');
   /// ```
+  ///
+  /// Throws [UnsupportedException] if the build lacks Kitty graphics.
   void setKittyTempFileDirectory(String? directory) {
     bindings.terminal.terminalSetKittyImageMediumTempFile(
       _mutatingHandle(),
@@ -1384,6 +1396,39 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
       _mutatingHandle(),
       enabled: enabled,
     );
+  }
+
+  /// Advances playing Kitty animations by at most one displayed frame.
+  ///
+  /// Pass a nonnegative [elapsed] time from the same monotonic clock for
+  /// the lifetime of the terminal. The return value is the absolute time
+  /// of the next frame on that clock, or null if nothing is playing or
+  /// Kitty graphics are unavailable. Times have millisecond precision.
+  ///
+  /// Call once when preparing a frame after output and at the returned
+  /// deadline. Look up [KittyImage] handles again after every tick. The
+  /// grid, selections and [KittyGraphics] remain valid. When the displayed
+  /// pixels change, listeners are notified in a microtask.
+  Duration? tickKittyAnimations(Duration elapsed) {
+    if (elapsed.isNegative) {
+      throw RangeError.value(elapsed.inMicroseconds, 'elapsed');
+    }
+    final kitty = bindings.kittyGraphics;
+    final graphics = kitty.kittyGraphicsGet(_requireHandle());
+    if (graphics == null) return null;
+    final previous = hasListeners
+        ? kitty.kittyGraphicsGetGeneration(graphics)
+        : null;
+    final next = kitty.kittyGraphicsAnimationTick(
+      graphics,
+      elapsed.inMilliseconds,
+    );
+    _imageTick++;
+    if (previous != null &&
+        previous != kitty.kittyGraphicsGetGeneration(graphics)) {
+      _scheduleAppearanceNotification();
+    }
+    return next == null ? null : Duration(milliseconds: next);
   }
 
   /// Processes [data] as output from the running program.

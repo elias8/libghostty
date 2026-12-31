@@ -12,14 +12,6 @@ T? terminalKittyOptional<T>(T? Function() operation) {
   }
 }
 
-void terminalKittySet(void Function() operation) {
-  try {
-    operation();
-  } on UnsupportedException {
-    return;
-  }
-}
-
 /// Callbacks cannot throw through Ghostty. Rethrow the first error when
 /// control returns to Dart, preserving any pending error of an outer call.
 final class CallbackErrors() {

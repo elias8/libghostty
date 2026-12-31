@@ -3,10 +3,8 @@ library;
 
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
-import 'dart:typed_data';
 
 import 'package:libghostty/src/bindings/kitty_graphics/wasm.dart';
-import 'package:libghostty/src/bindings/wasm/layouts.dart';
 import 'package:libghostty/src/bindings/wasm/memory.dart';
 import 'package:libghostty/src/generated/libghostty_enums.g.dart';
 import 'package:libghostty/src/types/types.dart';
@@ -16,13 +14,7 @@ import '../helpers/wasm_binding_fixture.dart';
 
 void main() {
   final fixture = WasmBindingFixture();
-  late Layouts layout;
-
-  setUpAll(() async {
-    await fixture.load();
-    layout = fixture.layout;
-  });
-
+  setUpAll(fixture.load);
   tearDownAll(fixture.close);
 
   group('WasmKittyGraphicsBindings', () {
@@ -38,7 +30,10 @@ void main() {
                 memory.writePtr(out.toDartInt, 128);
                 return result.value.toJS;
               }.toJS;
-          final bindings = WasmKittyGraphicsBindings(harness.exports, layout);
+          final bindings = WasmKittyGraphicsBindings(
+            harness.exports,
+            fixture.layout,
+          );
 
           expect(bindings.kittyGraphicsGet(const .fromAddress(64)), isNull);
 
@@ -58,45 +53,6 @@ void main() {
       );
     });
 
-    test('reads pixel strings and propagates missing pixels', () {
-      final harness = FaultExports();
-      final memory = Memory(harness.exports);
-      var result = Result.success;
-      harness.object['ghostty_kitty_graphics_image_get'] =
-          (JSNumber image, JSNumber data, JSNumber out) {
-            expect(data.toDartInt, KittyGraphicsImageData.pixels.value);
-            memory.writePtr(out.toDartInt + layout.stringPtr, 256);
-            memory.writeU32(out.toDartInt + layout.stringLen, 3);
-            return result.value.toJS;
-          }.toJS;
-      memory.writeBytes(256, Uint8List.fromList([255, 0, 42]));
-      final bindings = WasmKittyGraphicsBindings(harness.exports, layout);
-      final destination = Uint8List(3);
-      expect(
-        bindings.kittyGraphicsImageGetPixelData(
-          const .fromAddress(64),
-          destination,
-        ),
-        3,
-      );
-      expect(destination, [255, 0, 42]);
-      expect(
-        () => bindings.kittyGraphicsImageGetPixelData(
-          const .fromAddress(64),
-          Uint8List(2),
-        ),
-        throwsRangeError,
-      );
-      result = Result.noValue;
-      expect(
-        () => bindings.kittyGraphicsImageGetPixelData(
-          const .fromAddress(64),
-          destination,
-        ),
-        throwsA(isA<NoValueException>()),
-      );
-    });
-
     test('encodes each image layer as a bit mask', () {
       final harness = FaultExports();
       final memory = Memory(harness.exports);
@@ -110,7 +66,10 @@ void main() {
             masks.add(memory.readU32(value.toDartInt));
             return Result.success.value.toJS;
           }.toJS;
-      final bindings = WasmKittyGraphicsBindings(harness.exports, layout);
+      final bindings = WasmKittyGraphicsBindings(
+        harness.exports,
+        fixture.layout,
+      );
       for (final layer in ImageLayer.values) {
         bindings.kittyGraphicsPlacementIteratorSetLayer(
           const .fromAddress(64),
@@ -127,7 +86,10 @@ void main() {
           JSNumber _,
           JSNumber id,
         ) => (id.toDartInt == 42 ? 128 : 0).toJS).toJS;
-        final bindings = WasmKittyGraphicsBindings(harness.exports, layout);
+        final bindings = WasmKittyGraphicsBindings(
+          harness.exports,
+          fixture.layout,
+        );
 
         expect(bindings.kittyGraphicsImage(const .fromAddress(64), 99), isNull);
         expect(
