@@ -13,6 +13,8 @@ final class KittyPlacementCache({
   Set<int> _liveImageIds = const {};
   List<KittyPlacementSnapshot> _snapshots = const [];
   _SnapshotKey? _key;
+  Terminal? _terminal;
+  TerminalScreen? _screen;
   var _belowBackgroundEnd = 0;
   var _belowTextEnd = 0;
 
@@ -40,10 +42,9 @@ final class KittyPlacementCache({
     canvas.clipRect(Rect.fromLTWH(0, 0, width, height));
     for (var i = start; i < limit; i++) {
       final snap = snapshots[i];
-      final cached = _images.lookupById(snap.imageId);
-      if (cached is KittyImageReady &&
-          cached.generation == snap.imageGeneration) {
-        canvas.drawImageRect(cached.image, snap.src, snap.dst, _paint);
+      final image = _images.imageForPaint(snap.imageId, snap.imageGeneration);
+      if (image != null) {
+        canvas.drawImageRect(image, snap.src, snap.dst, _paint);
       }
     }
     canvas.restore();
@@ -82,7 +83,13 @@ final class KittyPlacementCache({
           ? metrics.cellHeight / heightPx
           : 1 / _state.devicePixelRatio,
     );
-    if (key == previous) return;
+    if (key == previous && identical(_terminal, terminal)) return;
+    final screen = terminal.activeScreen;
+    if (!identical(_terminal, terminal) || _screen != screen) {
+      clear();
+      _terminal = terminal;
+      _screen = screen;
+    }
     final graphics = KittyGraphics.of(terminal);
     if (graphics == null) {
       clear();
@@ -141,10 +148,19 @@ final class KittyPlacementCache({
     // Keep the last complete frame only while its placement geometry remains
     // compatible; changed geometry must wait for matching pixels instead.
     if (replacementPending && _hasCompatibleGeometry(nextSnapshots)) {
-      _images.evict({..._liveImageIds, ...nextLiveImageIds});
+      // Even a single image can finish decoding and be replaced again
+      // before the next paint, displacing the last displayed pixels.
+      for (final snapshot in _snapshots) {
+        _images.retainPresentedImage(
+          snapshot.imageId,
+          snapshot.imageGeneration,
+        );
+      }
+      _images.evict(nextLiveImageIds..addAll(_liveImageIds));
       return;
     }
 
+    _images.releasePresentedImages();
     _snapshots = nextSnapshots;
     _belowBackgroundEnd = belowBackground;
     _belowTextEnd = belowBackground + belowText;
@@ -155,10 +171,13 @@ final class KittyPlacementCache({
 
   void clear() {
     _snapshots = const [];
+    _images.releasePresentedImages();
     _liveImageIds = const {};
     _belowBackgroundEnd = _belowTextEnd = 0;
     _images.evict(_liveImageIds);
     _key = null;
+    _terminal = null;
+    _screen = null;
   }
 
   bool _hasCompatibleGeometry(List<KittyPlacementSnapshot> next) {

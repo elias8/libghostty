@@ -2,10 +2,19 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui'
-    show Image, ImageDecoderCallback, Rect, Size, decodeImageFromPixels;
+    show
+        Canvas,
+        Image,
+        ImageDecoderCallback,
+        Paint,
+        PictureRecorder,
+        Rect,
+        Size,
+        decodeImageFromPixels;
 
 import 'package:flterm/src/foundation/cell_metrics.dart';
 import 'package:flterm/src/foundation/terminal_theme.dart';
@@ -14,6 +23,14 @@ import 'package:flterm/src/rendering/kitty_placement_cache.dart';
 import 'package:flterm/src/rendering/paint_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart';
+
+const _id = 11;
+const _placement = 19;
+const _blackPixel = 0x000000ff;
+const _redPixel = 0xff0000ff;
+const _bluePixel = 0x0000ffff;
+const _enter = '\x1b[?1049h';
+const _leave = '\x1b[?1049l';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,16 +77,35 @@ void main() {
         sync();
       }
 
-      Future<Image> testImage() {
+      Future<Image> testImage([int gray = 0xff]) {
         final completer = Completer<Image>();
         decodeImageFromPixels(
-          Uint8List.fromList([0xff, 0xff, 0xff, 0xff]),
+          Uint8List.fromList([gray, gray, gray, 0xff]),
           1,
           1,
           .rgba8888,
           completer.complete,
         );
         return completer.future;
+      }
+
+      Future<List<int>> samples() async {
+        final recorder = PictureRecorder();
+        placements.paint(Canvas(recorder), placements.snapshots);
+        final picture = recorder.endRecording();
+        try {
+          final frame = await picture.toImage(64, 32);
+          try {
+            final pixels = (await frame.toByteData())!;
+            return [
+              for (final x in [4, 12]) pixels.getUint32((8 * 64 + x) * 4),
+            ];
+          } finally {
+            frame.dispose();
+          }
+        } finally {
+          picture.dispose();
+        }
       }
 
       setUp(() {
@@ -264,23 +300,51 @@ void main() {
       );
 
       test(
-        'retains same-id pixels while compatible replacement decodes',
+        'a second replacement before paint keeps the displayed image',
         () async {
-          placeImage();
-          callbacks.single(await testImage());
-          sync();
-          final original = placements.snapshots.single;
+          void replace() {
+            terminal.write(utf8.encode('\x1b[1;1H'));
+            placeImage();
+          }
 
-          terminal.write(utf8.encode('\x1b[1;1H'));
           placeImage();
-          expect(placements.snapshots.single, same(original));
-
-          callbacks.last(await testImage());
+          final first = await testImage();
+          callbacks.single(first);
           sync();
-          expect(
-            placements.snapshots.single.imageGeneration,
-            isNot(original.imageGeneration),
-          );
+          expect((await samples()).first, 0xffffffff);
+          replace();
+          expect((await samples()).first, 0xffffffff);
+          callbacks[1](await testImage(0x80));
+          // A third transmission arrives before the gray frame is presented.
+          replace();
+          expect((await samples()).first, 0xffffffff);
+          callbacks[2](await testImage(0));
+          sync();
+          expect((await samples()).first, _blackPixel);
+          expect(first.debugGetOpenHandleStackTraces(), isEmpty);
+        },
+      );
+
+      test(
+        'keeps both prior pixels until the compatible frame is ready',
+        () async {
+          placePair(11, 12);
+          final first = await testImage();
+          callbacks[0](first);
+          callbacks[1](await testImage());
+          sync();
+          final frame = await samples();
+          expect(frame, [0xffffffff, 0xffffffff]);
+
+          placePair(11, 12);
+          callbacks[2](await testImage(0));
+          sync();
+          expect(await samples(), frame);
+
+          callbacks[3](await testImage(0));
+          sync();
+          expect(await samples(), [_blackPixel, _blackPixel]);
+          expect(first.debugGetOpenHandleStackTraces(), isEmpty);
         },
       );
 
@@ -328,5 +392,220 @@ void main() {
         },
       );
     });
+
+    group('screen transitions', () {
+      late Terminal terminal;
+      late _Reader reader;
+
+      setUp(() {
+        terminal = Terminal(cols: 8, rows: 2)
+          ..kittyImageStorageLimit = 1 << 20
+          ..resize(cols: 8, rows: 2, cellWidthPx: 8, cellHeightPx: 16);
+        addTearDown(terminal.dispose);
+        reader = _Reader();
+        addTearDown(reader.images.dispose);
+        addTearDown(reader.frame.dispose);
+      });
+
+      Future<_CorePlacement> paintPrimary() async {
+        _writeImage(terminal, blue: false);
+        final placement = _corePlacement(terminal);
+        expect(terminal.activeScreen, TerminalScreen.primary);
+        reader.sync(terminal);
+        expect(reader.pending, hasLength(1));
+        await reader.complete();
+        reader.sync(terminal);
+        expect(await reader.pixel(), _redPixel);
+        return placement;
+      }
+
+      for (final paintAlternate in [false, true]) {
+        test(
+          paintAlternate
+              ? 'restores the image after painting an empty alternate screen'
+              : 'keeps the image when the alternate screen is never painted',
+          () async {
+            final primary = await paintPrimary();
+            terminal.write(utf8.encode(_enter));
+            expect(terminal.activeScreen, TerminalScreen.alternate);
+            final emptyAlt = KittyGraphics.of(terminal)!;
+            expect(emptyAlt.placements(), isEmpty);
+            expect(emptyAlt.image(_id), isNull);
+            if (paintAlternate) {
+              reader.sync(terminal);
+              expect(await reader.pixel(), _blackPixel);
+            }
+
+            terminal.write(utf8.encode(_leave));
+            expect(terminal.activeScreen, TerminalScreen.primary);
+            expect(_corePlacement(terminal), primary);
+            reader.sync(terminal);
+            if (paintAlternate && reader.pending.isNotEmpty) {
+              await reader.complete();
+              reader.sync(terminal);
+            }
+            expect(reader.pending, isEmpty);
+            expect(await reader.pixel(), _redPixel);
+          },
+        );
+      }
+
+      test(
+        'does not paint the other screen during a same-geometry decode',
+        () async {
+          final primary = await paintPrimary();
+          terminal.write(utf8.encode(_enter));
+          _writeImage(terminal, blue: true);
+          final alternate = _corePlacement(terminal);
+          expect(terminal.activeScreen, TerminalScreen.alternate);
+          expect(alternate.placement, primary.placement);
+          expect(alternate.imageGeneration, isNot(primary.imageGeneration));
+          expect(alternate.storageGeneration, isNot(primary.storageGeneration));
+          reader.sync(terminal);
+          expect(reader.pending, hasLength(1));
+          expect(await reader.pixel(), _blackPixel);
+          await reader.complete();
+          reader.sync(terminal);
+          expect(await reader.pixel(), _bluePixel);
+
+          terminal.write(utf8.encode(_leave));
+          expect(terminal.activeScreen, TerminalScreen.primary);
+          expect(_corePlacement(terminal), primary);
+          reader.sync(terminal);
+          expect(await reader.pixel(), anyOf(_redPixel, _blackPixel));
+          if (reader.pending.isNotEmpty) await reader.complete();
+          reader.sync(terminal);
+          expect(await reader.pixel(), _redPixel);
+        },
+      );
+
+      test(
+        'does not paint the prior terminal when the reader rebinds',
+        () async {
+          final original = await paintPrimary();
+          final replacement = Terminal(cols: 8, rows: 2)
+            ..kittyImageStorageLimit = 1 << 20
+            ..resize(cols: 8, rows: 2, cellWidthPx: 8, cellHeightPx: 16);
+          addTearDown(replacement.dispose);
+          _writeImage(replacement, blue: true);
+          final next = _corePlacement(replacement);
+          expect(replacement.activeScreen, TerminalScreen.primary);
+          expect(next.placement, original.placement);
+          expect(next.imageGeneration, isNot(original.imageGeneration));
+
+          reader.sync(replacement);
+          expect(reader.pending, hasLength(1));
+          expect(await reader.pixel(), _blackPixel);
+          await reader.complete();
+          reader.sync(replacement);
+          expect(await reader.pixel(), _bluePixel);
+        },
+      );
+
+      test(
+        'a late alternate decode cannot enter the restored primary frame',
+        () async {
+          final primary = await paintPrimary();
+          terminal.write(utf8.encode(_enter));
+          _writeImage(terminal, blue: true);
+          final alternate = _corePlacement(terminal);
+          expect(alternate.imageGeneration, isNot(primary.imageGeneration));
+          reader.sync(terminal);
+          expect(reader.pending, hasLength(1));
+
+          terminal.write(utf8.encode(_leave));
+          expect(_corePlacement(terminal), primary);
+          reader.sync(terminal);
+          await reader.complete();
+          reader.sync(terminal);
+          expect(await reader.pixel(), isNot(_bluePixel));
+          if (reader.pending.isNotEmpty) await reader.complete();
+          reader.sync(terminal);
+          expect(await reader.pixel(), _redPixel);
+          expect(reader.pending, isEmpty);
+        },
+      );
+    });
   });
+}
+
+void _writeImage(Terminal terminal, {required bool blue}) {
+  final payload = base64Encode(blue ? [0, 0, 255, 255] : [255, 0, 0]);
+  final format = blue ? 32 : 24;
+  terminal.write(
+    utf8.encode(
+      '\x1b[1;1H\x1b_Ga=T,f=$format,s=1,v=1,i=$_id,p=$_placement,'
+      'c=1,r=1,C=1,z=0;$payload\x1b\\',
+    ),
+  );
+}
+
+typedef _CorePlacement = ({
+  int storageGeneration,
+  int imageGeneration,
+  KittyPlacement placement,
+});
+
+_CorePlacement _corePlacement(Terminal terminal) {
+  final graphics = KittyGraphics.of(terminal)!;
+  final placement = graphics.placements().single;
+  expect(placement.imageId, _id);
+  expect(placement.placementId, _placement);
+  expect(placement.renderInfo.viewportVisible, isTrue);
+  final image = graphics.image(_id)!;
+  return (
+    storageGeneration: graphics.generation,
+    imageGeneration: image.generation,
+    placement: placement,
+  );
+}
+
+final class _Reader() {
+  final frame = RenderState();
+  final pending = Queue<Future<void> Function()>();
+  late final images = KittyImageCache(
+    onImageReady: () {},
+    decodeImage: (pixels, width, height, format, callback) {
+      pending.add(() async {
+        final decoded = Completer<Image>();
+        decodeImageFromPixels(pixels, width, height, format, decoded.complete);
+        callback(await decoded.future);
+      });
+    },
+  );
+  late final placements = KittyPlacementCache(
+    state:
+        PaintState(
+            TerminalTheme.dark(),
+            const CellMetrics(cellWidth: 8, cellHeight: 16, baseline: 12),
+          )
+          ..cols = 8
+          ..rows = 2,
+    images: images,
+  );
+
+  Future<void> complete() => pending.removeFirst()();
+
+  void sync(Terminal terminal) {
+    placements.sync(terminal, frame..update(terminal));
+  }
+
+  Future<int> pixel() async {
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder)
+      ..drawRect(const Rect.fromLTWH(0, 0, 64, 32), Paint());
+    placements.paintLayer(canvas, ImageLayer.aboveText);
+    final picture = recorder.endRecording();
+    try {
+      final rendered = await picture.toImage(64, 32);
+      try {
+        final bytes = (await rendered.toByteData())!;
+        return bytes.getUint32((8 * 64 + 4) * 4);
+      } finally {
+        rendered.dispose();
+      }
+    } finally {
+      picture.dispose();
+    }
+  }
 }

@@ -30,6 +30,8 @@ class KittyImageCache({
 }) {
   final _entries = <int, _ImageSlot>{};
   final _queue = <int, _KittyDecodeRequest>{};
+  // At most one retained handle for each ID in the published frame.
+  Map<int, KittyImageReady>? _retained;
   _KittyDecodeRequest? _active;
   Uint8List? _rgbSourceBuffer;
   Uint8List? _rgbDecodeBuffer;
@@ -44,6 +46,7 @@ class KittyImageCache({
   /// Releases every cached entry. Call before discarding the cache.
   void dispose() {
     evict(const {});
+    releasePresentedImages();
     _active = null;
     _activeUsesRgbStaging = false;
     _disposed = true;
@@ -65,6 +68,35 @@ class KittyImageCache({
   }
 
   KittyImageCacheEntry? lookupById(int imageId) => _entries[imageId]?.entry;
+
+  Image? imageForPaint(int id, int generation) {
+    final current = _entries[id]?.entry;
+    if (current is KittyImageReady && current.generation == generation) {
+      return current.image;
+    }
+    final retained = _retained?[id];
+    return retained?.generation == generation ? retained!.image : null;
+  }
+
+  void retainPresentedImage(int id, int generation) {
+    if (_retained?.containsKey(id) ?? false) return;
+    final current = _entries[id]?.entry;
+    if (current is KittyImageReady && current.generation == generation) {
+      (_retained ??= {})[id] = KittyImageReady(
+        current.image.clone(),
+        generation: generation,
+      );
+    }
+  }
+
+  void releasePresentedImages() {
+    final retained = _retained;
+    if (retained == null) return;
+    _retained = null;
+    for (final image in retained.values) {
+      image.image.dispose();
+    }
+  }
 
   @visibleForTesting
   void putReady(int imageId, Image image, {int generation = 0}) {
