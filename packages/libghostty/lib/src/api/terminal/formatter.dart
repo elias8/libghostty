@@ -73,6 +73,7 @@ final class Formatter._(
   void dispose() {
     final terminal = _terminal;
     if (terminal == null) return;
+    if (_selection != null) terminal._checkAccess();
     bindings.formatter.formatterFree(_handle);
     _finalizer.detach(this);
     _selection?.dispose();
@@ -107,9 +108,7 @@ final class Formatter._(
   LibGhosttyHandle _requireHandle() {
     final terminal = _terminal;
     if (terminal == null) throw StateError('Formatter has been disposed');
-    if (terminal._disposed) {
-      throw StateError('Formatter terminal is disposed');
-    }
+    terminal._requireHandle();
     return _handle;
   }
 }

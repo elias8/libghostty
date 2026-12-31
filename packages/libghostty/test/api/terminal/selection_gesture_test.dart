@@ -8,18 +8,66 @@ import '../../helpers/setup.dart';
 void main() {
   setUp(() => testEnvironment);
 
+  late Terminal terminal;
+
+  setUp(() {
+    terminal = Terminal(cols: 80, rows: 24);
+  });
+
+  tearDown(() {
+    terminal.dispose();
+  });
+
   group('SelectionGesture', () {
-    late Terminal terminal;
-
-    setUp(() {
-      terminal = Terminal(cols: 80, rows: 24);
-    });
-
-    tearDown(() {
-      terminal.dispose();
-    });
-
     group('apply', () {
+      test('autoscroll returns fresh endpoints after moving the viewport', () {
+        final small = Terminal(cols: 5, rows: 3);
+        addTearDown(small.dispose);
+        small.write(
+          Uint8List.fromList('1111\r\n2222\r\n3333\r\n4444'.codeUnits),
+        );
+        small.scrollToTop();
+        final gesture = SelectionGesture(small);
+        addTearDown(gesture.dispose);
+        const geometry = SelectionGestureGeometry(
+          columns: 5,
+          cellWidth: 10,
+          paddingLeft: 0,
+          screenHeight: 100,
+        );
+        const bottom = Position(row: 2, col: 3);
+        final old = GridRef.at(small, bottom, pointTag: .viewport);
+        final press = SelectionGestureEvent.press()
+          ..setRef(
+            GridRef.at(
+              small,
+              const Position(row: 1, col: 1),
+              pointTag: .viewport,
+            ),
+          )
+          ..setPosition(10, 50);
+        addTearDown(press.dispose);
+        final drag = SelectionGestureEvent.drag()
+          ..setRef(old)
+          ..setPosition(39, 100)
+          ..setGeometry(geometry);
+        addTearDown(drag.dispose);
+        final tick = SelectionGestureEvent.autoscrollTick()
+          ..setViewport(bottom)
+          ..setPosition(39, 100)
+          ..setGeometry(geometry);
+        addTearDown(tick.dispose);
+
+        gesture.apply(press);
+        gesture.apply(drag);
+        expect(old.content, '3');
+        final selection = gesture.apply(tick)!;
+
+        expect(selection.end.content, '4');
+        expect(() => old.content, throwsStateError);
+        expect(() => gesture.apply(drag), throwsStateError);
+      });
+
       test('drag produces a selection snapshot', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
         final gesture = SelectionGesture(terminal);
@@ -47,19 +95,6 @@ void main() {
     });
 
     group('state', () {
-      test('reports click count after press', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final press = SelectionGestureEvent.press();
-        addTearDown(press.dispose);
-        press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-
-        gesture.apply(press);
-
-        expect(gesture.state.clickCount, 1);
-      });
-
       test('reports custom press behavior', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
         final gesture = SelectionGesture(terminal);
@@ -81,20 +116,19 @@ void main() {
       });
     });
 
-    group('reset', () {
-      test('clears click count', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final press = SelectionGestureEvent.press();
-        addTearDown(press.dispose);
-        press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        gesture.apply(press);
+    test('reset clears the click count recorded by a press', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final press = SelectionGestureEvent.press();
+      addTearDown(press.dispose);
+      press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      gesture.apply(press);
+      expect(gesture.state.clickCount, 1);
 
-        gesture.reset();
+      gesture.reset();
 
-        expect(gesture.state.clickCount, 0);
-      });
+      expect(gesture.state.clickCount, 0);
     });
 
     group('dispose', () {
@@ -102,12 +136,6 @@ void main() {
         final gesture = SelectionGesture(terminal);
 
         gesture.dispose();
-
-        expect(gesture.dispose, returnsNormally);
-      });
-
-      test('succeeds while terminal is alive', () {
-        final gesture = SelectionGesture(terminal);
 
         expect(gesture.dispose, returnsNormally);
       });
@@ -142,43 +170,45 @@ void main() {
         gesture.dispose();
       });
     });
+  });
 
-    group('SelectionGestureEvent', () {
-      group('dispose', () {
-        test('is safe to call twice', () {
-          final event = SelectionGestureEvent.press();
+  group('SelectionGestureEvent', () {
+    group('dispose', () {
+      test('is safe to call twice', () {
+        final event = SelectionGestureEvent.press();
 
-          event.dispose();
+        event.dispose();
 
-          expect(event.dispose, returnsNormally);
-        });
-
-        test('throws when changed after disposal', () {
-          final event = SelectionGestureEvent.press();
-          event.dispose();
-
-          expect(() => event.setPosition(1, 1), throwsA(isA<StateError>()));
-        });
+        expect(event.dispose, returnsNormally);
       });
 
-      test('press applies with optional click metadata', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final press = SelectionGestureEvent.press();
-        addTearDown(press.dispose);
-        press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        press.setPosition(4, 8);
-        press.setRepeatDistance(12);
-        press.setRepeatIntervalNs(500);
-        press.setTimeNs(1);
-        press.setWordBoundaryCodepoints('_'.codeUnits);
+      test('throws when changed after disposal', () {
+        final event = SelectionGestureEvent.press();
+        event.dispose();
 
-        gesture.apply(press);
-
-        expect(gesture.state.clickCount, 1);
+        expect(() => event.setPosition(1, 1), throwsA(isA<StateError>()));
       });
+    });
 
+    test('press applies with optional click metadata', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final press = SelectionGestureEvent.press();
+      addTearDown(press.dispose);
+      press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      press.setPosition(4, 8);
+      press.setRepeatDistance(12);
+      press.setRepeatIntervalNs(500);
+      press.setTimeNs(1);
+      press.setWordBoundaryCodepoints('_'.codeUnits);
+
+      gesture.apply(press);
+
+      expect(gesture.state.clickCount, 1);
+    });
+
+    group('setRef', () {
       test('rejects a grid reference from another terminal', () {
         final other = Terminal(cols: 80, rows: 24);
         addTearDown(other.dispose);
@@ -205,62 +235,64 @@ void main() {
           throwsA(isA<InvalidValueException>()),
         );
       });
+    });
 
-      test('clears custom press behaviors to their defaults', () {
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final event = SelectionGestureEvent.press();
-        addTearDown(event.dispose);
-        event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        event.setBehaviors(
-          const SelectionGestureBehaviors(
-            singleClick: .line,
-            doubleClick: .line,
-            tripleClick: .line,
-          ),
-        );
+    test('clears custom press behaviors to their defaults', () {
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final event = SelectionGestureEvent.press();
+      addTearDown(event.dispose);
+      event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      event.setBehaviors(
+        const SelectionGestureBehaviors(
+          singleClick: .line,
+          doubleClick: .line,
+          tripleClick: .line,
+        ),
+      );
 
-        event.setBehaviors(null);
-        gesture.apply(event);
+      event.setBehaviors(null);
+      gesture.apply(event);
 
-        expect(gesture.state.behavior, SelectionGestureBehavior.cell);
-      });
+      expect(gesture.state.behavior, SelectionGestureBehavior.cell);
+    });
 
-      test('treats zero repeat-click metadata as explicit values', () {
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final event = SelectionGestureEvent.press();
-        addTearDown(event.dispose);
-        event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        event.setPosition(0, 0);
-        event.setRepeatDistance(0);
-        event.setRepeatIntervalNs(0);
-        event.setTimeNs(0);
+    test('treats zero repeat-click metadata as explicit values', () {
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final event = SelectionGestureEvent.press();
+      addTearDown(event.dispose);
+      event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      event.setPosition(0, 0);
+      event.setRepeatDistance(0);
+      event.setRepeatIntervalNs(0);
+      event.setTimeNs(0);
 
-        gesture.apply(event);
-        gesture.apply(event);
+      gesture.apply(event);
+      gesture.apply(event);
 
-        expect(gesture.state.clickCount, 2);
-      });
+      expect(gesture.state.clickCount, 2);
+    });
 
-      test('clears event time to disable repeat-click detection', () {
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final event = SelectionGestureEvent.press();
-        addTearDown(event.dispose);
-        event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        event.setPosition(0, 0);
-        event.setRepeatDistance(0);
-        event.setRepeatIntervalNs(0);
-        event.setTimeNs(0);
-        event.setTimeNs(null);
+    test('clears event time to disable repeat-click detection', () {
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final event = SelectionGestureEvent.press();
+      addTearDown(event.dispose);
+      event.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      event.setPosition(0, 0);
+      event.setRepeatDistance(0);
+      event.setRepeatIntervalNs(0);
+      event.setTimeNs(0);
+      event.setTimeNs(null);
 
-        gesture.apply(event);
-        gesture.apply(event);
+      gesture.apply(event);
+      gesture.apply(event);
 
-        expect(gesture.state.clickCount, 1);
-      });
+      expect(gesture.state.clickCount, 1);
+    });
 
+    group('setWordBoundaryCodepoints', () {
       test('keeps an empty word-boundary list distinct from defaults', () {
         terminal.write(Uint8List.fromList('ABC DEF'.codeUnits));
         final gesture = SelectionGesture(terminal);
@@ -303,34 +335,33 @@ void main() {
 
         expect(terminal.formatSelection(selection: selection), 'ABC');
       });
+    });
 
-      test('clears required drag geometry', () {
-        final gesture = SelectionGesture(terminal);
-        addTearDown(gesture.dispose);
-        final press = SelectionGestureEvent.press();
-        addTearDown(press.dispose);
-        final drag = SelectionGestureEvent.drag();
-        addTearDown(drag.dispose);
-        press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
-        drag.setRef(GridRef.at(terminal, const Position(row: 0, col: 1)));
-        drag.setGeometry(
-          const SelectionGestureGeometry(
-            columns: 80,
-            cellWidth: 8,
-            paddingLeft: 0,
-            screenHeight: 24,
-          ),
-        );
-        gesture.apply(press);
+    test('clears required drag geometry', () {
+      final gesture = SelectionGesture(terminal);
+      addTearDown(gesture.dispose);
+      final press = SelectionGestureEvent.press();
+      addTearDown(press.dispose);
+      final drag = SelectionGestureEvent.drag();
+      addTearDown(drag.dispose);
+      press.setRef(GridRef.at(terminal, const Position(row: 0, col: 0)));
+      drag.setRef(GridRef.at(terminal, const Position(row: 0, col: 1)));
+      drag.setGeometry(
+        const SelectionGestureGeometry(
+          columns: 80,
+          cellWidth: 8,
+          paddingLeft: 0,
+          screenHeight: 24,
+        ),
+      );
+      gesture.apply(press);
 
-        drag.setGeometry(null);
+      drag.setGeometry(null);
 
-        expect(
-          () => gesture.apply(drag),
-          throwsA(isA<InvalidValueException>()),
-        );
-      });
+      expect(() => gesture.apply(drag), throwsA(isA<InvalidValueException>()));
+    });
 
+    group('setRectangle', () {
       test('drag can produce a rectangular selection', () {
         terminal.write(Uint8List.fromList('ABC\r\nDEF'.codeUnits));
         final gesture = SelectionGesture(terminal);

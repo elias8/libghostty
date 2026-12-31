@@ -58,58 +58,46 @@ void main() {
       });
     });
 
-    group('contains', () {
-      test('reports included points', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final selection = Selection.fromRefs(
-          start: GridRef.at(terminal, const Position(row: 0, col: 0)),
-          end: GridRef.at(terminal, const Position(row: 0, col: 2)),
-        );
+    test('contains both endpoints but excludes adjacent cells', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final selection = Selection.fromRefs(
+        start: GridRef.at(terminal, const Position(row: 0, col: 1)),
+        end: GridRef.at(terminal, const Position(row: 0, col: 3)),
+      );
 
-        final contains = selection.contains(const Position(row: 0, col: 1));
-
-        expect(contains, isTrue);
-      });
-
-      test('reports excluded points', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final selection = Selection.fromRefs(
-          start: GridRef.at(terminal, const Position(row: 0, col: 0)),
-          end: GridRef.at(terminal, const Position(row: 0, col: 2)),
-        );
-
-        final contains = selection.contains(const Position(row: 0, col: 4));
-
-        expect(contains, isFalse);
-      });
+      expect(
+        [
+          for (var col = 0; col < 5; col++)
+            selection.contains(Position(row: 0, col: col)),
+        ],
+        [false, true, true, true, false],
+      );
     });
 
-    group('adjust', () {
-      test('moves the logical end endpoint', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final selection = Selection.fromRefs(
-          start: GridRef.at(terminal, const Position(row: 0, col: 0)),
-          end: GridRef.at(terminal, const Position(row: 0, col: 1)),
-        );
+    test('adjustment moves the logical end endpoint', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final selection = Selection.fromRefs(
+        start: GridRef.at(terminal, const Position(row: 0, col: 0)),
+        end: GridRef.at(terminal, const Position(row: 0, col: 1)),
+      );
 
-        final adjusted = selection.adjust(.right);
+      final adjusted = selection.adjust(.right);
 
-        expect(adjusted.format(), 'ABC');
-      });
+      expect(adjusted.format(), 'ABC');
     });
 
-    group('ordered', () {
-      test('returns requested endpoint order', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final selection = Selection.fromRefs(
-          start: GridRef.at(terminal, const Position(row: 0, col: 2)),
-          end: GridRef.at(terminal, const Position(row: 0, col: 0)),
-        );
+    test('orders endpoints as requested', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final selection = Selection.fromRefs(
+        start: GridRef.at(terminal, const Position(row: 0, col: 2)),
+        end: GridRef.at(terminal, const Position(row: 0, col: 0)),
+      );
 
-        final ordered = selection.ordered(.forward);
+      final ordered = selection.ordered(.forward);
 
-        expect(ordered.order, SelectionOrder.forward);
-      });
+      expect(ordered.order, SelectionOrder.forward);
+      expect(ordered.start.positionIn(.active), const Position(row: 0, col: 0));
+      expect(ordered.end.positionIn(.active), const Position(row: 0, col: 2));
     });
 
     group('equal', () {
@@ -124,9 +112,8 @@ void main() {
           end: GridRef.at(terminal, const Position(row: 0, col: 2)),
         );
 
-        final equal = selection.equal(other);
-
-        expect(equal, isTrue);
+        expect(selection.equal(other), isTrue);
+        expect(selection.equal(other.adjust(.right)), isFalse);
       });
 
       test('rejects selections from another terminal', () {
@@ -148,18 +135,16 @@ void main() {
       });
     });
 
-    group('format', () {
-      test('returns selected content', () {
-        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
-        final selection = Selection.fromRefs(
-          start: GridRef.at(terminal, const Position(row: 0, col: 1)),
-          end: GridRef.at(terminal, const Position(row: 0, col: 3)),
-        );
+    test('format returns selected content', () {
+      terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+      final selection = Selection.fromRefs(
+        start: GridRef.at(terminal, const Position(row: 0, col: 1)),
+        end: GridRef.at(terminal, const Position(row: 0, col: 3)),
+      );
 
-        final text = selection.format();
+      final text = selection.format();
 
-        expect(text, 'BCD');
-      });
+      expect(text, 'BCD');
     });
   });
 }

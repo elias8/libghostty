@@ -118,7 +118,8 @@ final class SnapshotDecoder(
   /// callbacks to finish before calling [next].
   ///
   /// Throws [StateError] if you start incremental loading without calling
-  /// [ready] or dispose the terminal before loading finishes.
+  /// [ready], dispose the terminal before loading finishes, or call [next]
+  /// from a callback on that terminal.
   SnapshotProgress? next() {
     final state = _state;
     if (state == _SnapshotDecoderState.complete) return null;
@@ -126,9 +127,7 @@ final class SnapshotDecoder(
       throw StateError('ready() must be called before next()');
     }
     final terminal = _terminal!;
-    if (terminal._disposed) {
-      throw StateError('The terminal returned by ready() has been disposed');
-    }
+    terminal._requireExclusiveHandle();
     final SnapshotProgress? progress;
     try {
       terminal._generation++;

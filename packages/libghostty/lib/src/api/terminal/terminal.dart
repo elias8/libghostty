@@ -58,10 +58,11 @@ part 'tracked_grid_ref.dart';
 /// ## Reading cells and images
 ///
 /// Read a [GridRef], [Selection], [KittyGraphics], or [KittyImage] before
-/// changing the terminal. Writes, resets, resizes, changes to modes or
-/// storage limits, [compress], and incremental [SnapshotDecoder.next] calls
-/// can invalidate these references. This includes references obtained in a
-/// callback while the terminal is processing output.
+/// changing the terminal. Mutating calls include writes, resets, resizes,
+/// scrolling, setting options or callbacks, assigning [selection], [compress]
+/// and incremental [SnapshotDecoder.next] calls. These also invalidate
+/// references obtained in a callback while processing output.
+/// [tickKittyAnimations] invalidates only [KittyImage] references.
 ///
 /// Look up the data again after the operation finishes. Use [TrackedGridRef]
 /// to follow a position as the screen scrolls or text wraps.
@@ -82,6 +83,9 @@ part 'tracked_grid_ref.dart';
 /// Callbacks run synchronously. If a callback tries to write to or dispose
 /// this terminal during [write] or [writeUntilGround], it gets a [StateError].
 /// When [resize] sends a size report, [onWritePty] may call [write].
+/// Operations requiring exclusive access, including [continuation],
+/// [writeContinuation], [encodeSnapshot] and [compress], throw [StateError]
+/// during terminal callbacks.
 /// If callbacks throw, processing finishes before the first error is
 /// rethrown with its original stack trace.
 ///
@@ -156,7 +160,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// This sets the embedder default. Programs running in the terminal can
   /// still override it via OSC 11.
   set background(RgbColor? color) {
-    bindings.terminal.terminalSetColorBackground(_requireHandle(), color);
+    bindings.terminal.terminalSetColorBackground(_mutatingHandle(), color);
     _scheduleAppearanceNotification();
   }
 
@@ -181,7 +185,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   set clipboardWriteMaxBytes(int? value) {
     _checkLimit(value);
     bindings.terminal.terminalSetClipboardWriteMaxBytes(
-      _requireHandle(),
+      _mutatingHandle(),
       value,
     );
   }
@@ -213,7 +217,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// [OutOfMemoryException] if the bytes cannot be allocated. Access this
   /// property serially with [write] and other terminal operations.
   Uint8List get continuation {
-    return bindings.terminal.terminalContinuationGet(_requireHandle());
+    return bindings.terminal.terminalContinuationGet(_requireExclusiveHandle());
   }
 
   /// Maximum number of unfinished VT or UTF-8 bytes retained for
@@ -233,7 +237,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// unfinished input has already been written does not recover it.
   set continuationMaxBytes(int value) {
     _checkLimit(value);
-    bindings.terminal.terminalSetContinuationMaxBytes(_requireHandle(), value);
+    bindings.terminal.terminalSetContinuationMaxBytes(_mutatingHandle(), value);
   }
 
   /// Effective cursor color (OSC override if active, otherwise default).
@@ -247,7 +251,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Programs running in the terminal can override this via OSC 12.
   set cursorColor(RgbColor? color) {
-    bindings.terminal.terminalSetColorCursor(_requireHandle(), color);
+    bindings.terminal.terminalSetColorCursor(_mutatingHandle(), color);
     _scheduleAppearanceNotification();
   }
 
@@ -284,7 +288,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Sets whether DECSCUSR reset (CSI 0 q) restores a blinking cursor.
   set defaultCursorBlink(bool? value) {
     bindings.terminal.terminalSetDefaultCursorBlink(
-      _requireHandle(),
+      _mutatingHandle(),
       blinking: value,
     );
     _scheduleAppearanceNotification();
@@ -292,7 +296,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// Sets the cursor shape restored by DECSCUSR reset (CSI 0 q).
   set defaultCursorShape(CursorStyle? value) {
-    bindings.terminal.terminalSetDefaultCursorShape(_requireHandle(), value);
+    bindings.terminal.terminalSetDefaultCursorShape(_mutatingHandle(), value);
     _scheduleAppearanceNotification();
   }
 
@@ -308,7 +312,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Programs running in the terminal can override this via OSC 10.
   set foreground(RgbColor? color) {
-    bindings.terminal.terminalSetColorForeground(_requireHandle(), color);
+    bindings.terminal.terminalSetColorForeground(_mutatingHandle(), color);
     _scheduleAppearanceNotification();
   }
 
@@ -403,13 +407,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   set kittyImageStorageLimit(int? value) {
     _checkLimit(value);
-    _generation++;
     final previous = kittyImageStorageLimit;
     final generation = previous != null && (value == null || value < previous)
         ? KittyGraphics.of(this)?.generation
         : null;
     bindings.terminal.terminalSetKittyImageStorageLimit(
-      _requireHandle(),
+      _mutatingHandle(),
       value,
     );
     if (generation != null &&
@@ -479,7 +482,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Fires synchronously during [write]. Set to null to ignore bell events.
   set onBell(VoidCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnBell(
       handle,
@@ -495,7 +498,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// a [ClipboardReadReply]. Include only the formats it may read. Set the
   /// callback to null to refuse all reads.
   set onClipboardRead(ClipboardReadCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnClipboardRead(
       handle,
@@ -519,7 +522,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// };
   /// ```
   set onClipboardWrite(ClipboardWriteCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnClipboardWrite(
       handle,
@@ -533,7 +536,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return the current [ColorScheme], or null to silently ignore the query.
   /// Fires synchronously during [write].
   set onColorScheme(ValueGetter<ColorScheme?>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnColorScheme(
       handle,
@@ -548,7 +551,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// how to display them. Fires synchronously during [write]. Set to null to
   /// ignore notifications.
   set onDesktopNotification(DesktopNotificationCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnDesktopNotification(
       handle,
@@ -562,7 +565,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return a [DeviceAttributesResponse], or null to silently ignore the query.
   /// Fires synchronously during [write].
   set onDeviceAttributes(ValueGetter<DeviceAttributesResponse?>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnDeviceAttributes(
       handle,
@@ -576,7 +579,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return the response bytes to write back to the PTY. Return an empty list
   /// to send no response. Fires synchronously during [write].
   set onEnquiry(ValueGetter<Uint8List>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnEnquiry(
       handle,
@@ -590,7 +593,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// The strings in each report are copied and remain valid after the
   /// callback returns. Set to null to ignore reports.
   set onProgramStatus(TerminalProgramStatusCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnProgramStatus(
       handle,
@@ -603,7 +606,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Fires synchronously during [write]. Set to null to ignore reports.
   set onProgressReport(TerminalProgressCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnProgressReport(
       handle,
@@ -617,7 +620,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Read [pwd] in the callback. OSC 7 reports a URI. OSC 9 and OSC 1337
   /// typically report a path.
   set onPwdChanged(VoidCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnPwdChanged(
       handle,
@@ -634,7 +637,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Calling [modeSet] directly does not invoke this callback.
   set onRenderHold(ValueSetter<bool>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnRenderHold(
       handle,
@@ -648,7 +651,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write] when the program sends RIS (`ESC c`).
   /// It does not fire for [reset]. Set to null to ignore reset events.
   set onReset(VoidCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnReset(
       handle,
@@ -663,7 +666,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Command and error strings are copied and remain valid after the callback
   /// returns. Set to null to ignore these events.
   set onSemanticPrompt(TerminalSemanticPromptCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnSemanticPrompt(
       handle,
@@ -677,7 +680,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return a [TerminalSizeInfo] with the current geometry, or null to
   /// silently ignore the query. Fires synchronously during [write].
   set onSize(ValueGetter<TerminalSizeInfo?>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnSize(
       handle,
@@ -691,7 +694,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Read the new [title] inside the callback. Fires synchronously during
   /// [write].
   set onTitleChanged(VoidCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnTitleChanged(
       handle,
@@ -719,7 +722,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// };
   /// ```
   set onUnknownSequence(TerminalUnknownSequenceCallback? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnUnknownSequence(
       handle,
@@ -738,7 +741,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// the program can request a size report or query a mode. Title queries
   /// also require [setTitleReports].
   set onWritePty(ValueSetter<Uint8List>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnWritePty(
       handle,
@@ -753,7 +756,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// string to use the default "libghostty" identifier. Fires synchronously
   /// during [write].
   set onXtversion(ValueGetter<String>? value) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     final callbacks = _callbacks;
     bindings.terminal.terminalSetOnXtversion(
       handle,
@@ -779,7 +782,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Throws [ArgumentError] when [colors] is non-null and does not contain
   /// exactly 256 entries.
   set palette(List<RgbColor>? colors) {
-    bindings.terminal.terminalSetColorPalette(_requireHandle(), colors);
+    bindings.terminal.terminalSetColorPalette(_mutatingHandle(), colors);
     _scheduleAppearanceNotification();
   }
 
@@ -798,7 +801,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// Sets the working directory, or clears it if null.
   set pwd(String? value) {
-    bindings.terminal.terminalSetPwd(_requireHandle(), value);
+    bindings.terminal.terminalSetPwd(_mutatingHandle(), value);
   }
 
   /// Controls whether a resize can pull rows from scrollback into the active
@@ -808,7 +811,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// the PTY keeps its own screen buffer without scrollback.
   set resizePullScrollback(bool? value) {
     bindings.terminal.terminalSetResizePullScrollback(
-      _requireHandle(),
+      _mutatingHandle(),
       value: value,
     );
   }
@@ -827,8 +830,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// disable scrollback by bytes.
   set scrollbackMaxBytes(int? value) {
     _checkLimit(value, scrollback: true);
-    _generation++;
-    bindings.terminal.terminalSetScrollbackMaxBytes(_requireHandle(), value);
+    bindings.terminal.terminalSetScrollbackMaxBytes(_mutatingHandle(), value);
     _notifyContentChanged();
   }
 
@@ -846,8 +848,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// disable scrollback by lines.
   set scrollbackMaxLines(int? value) {
     _checkLimit(value, scrollback: true);
-    _generation++;
-    bindings.terminal.terminalSetScrollbackMaxLines(_requireHandle(), value);
+    bindings.terminal.terminalSetScrollbackMaxLines(_mutatingHandle(), value);
     _notifyContentChanged();
   }
 
@@ -878,14 +879,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// Sets the active selection on the terminal screen.
   ///
-  /// Assigning a selection installs a terminal-owned copy of its endpoints.
+  /// Assigning a selection installs a terminal-owned copy of its endpoints
+  /// and invalidates the original references. Read [selection] again to
+  /// obtain fresh endpoints.
   /// Assign null to clear the active selection. Non-null selections must belong
   /// to this terminal.
   set selection(Selection? value) {
-    bindings.selection.terminalSetSelection(
-      _requireHandle(),
-      _checkedSelection(value),
-    );
+    final raw = _checkedSelection(value);
+    bindings.selection.terminalSetSelection(_mutatingHandle(), raw);
     notifyListeners();
   }
 
@@ -895,7 +896,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// leave `TN` queries unanswered. Names longer than 128 UTF-8 bytes throw
   /// [InvalidValueException].
   set terminfoName(String? value) {
-    bindings.terminal.terminalSetTerminfoName(_requireHandle(), value);
+    bindings.terminal.terminalSetTerminfoName(_mutatingHandle(), value);
   }
 
   /// Terminal title as set by OSC 0 or OSC 2 sequences.
@@ -906,7 +907,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
 
   /// Sets the terminal title, or clears it if null.
   set title(String? value) {
-    bindings.terminal.terminalSetTitle(_requireHandle(), value);
+    bindings.terminal.terminalSetTitle(_mutatingHandle(), value);
   }
 
   /// Total number of rows: active grid rows plus scrollback rows.
@@ -920,7 +921,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   set unknownSequenceMaxBytes(int? value) {
     _checkLimit(value);
     bindings.terminal.terminalSetUnknownSequenceMaxBytes(
-      _requireHandle(),
+      _mutatingHandle(),
       value,
     );
   }
@@ -936,7 +937,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     if (value != null && (value < 0 || value > 31)) {
       throw RangeError.range(value, 0, 31, 'value');
     }
-    bindings.terminal.terminalSetXtChecksumExtension(_requireHandle(), value);
+    bindings.terminal.terminalSetXtChecksumExtension(_mutatingHandle(), value);
   }
 
   /// Enables or disables DECRQCRA checksum replies.
@@ -945,7 +946,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// them to read screen contents.
   set xtChecksumReport(bool enabled) {
     bindings.terminal.terminalSetXtChecksumReport(
-      _requireHandle(),
+      _mutatingHandle(),
       enabled: enabled,
     );
   }
@@ -981,8 +982,9 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   TerminalCompressionResult compress({
     TerminalCompressionMode mode = .incremental,
   }) {
+    final handle = _requireExclusiveHandle();
     _generation++;
-    return bindings.terminal.terminalCompress(_requireHandle(), mode);
+    return bindings.terminal.terminalCompress(handle, mode);
   }
 
   /// Releases the native terminal handle and clears registered callbacks.
@@ -993,10 +995,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   @override
   void dispose() {
     if (_disposed) return;
-    if (_writing || _activeCalls != 0 || _writingContinuation) {
-      throw StateError('Cannot dispose a terminal during a callback');
-    }
-    bindings.terminal.terminalFree(_handle);
+    bindings.terminal.terminalFree(_requireExclusiveHandle());
     // JS keeps a dereferenced weak target alive until the current job ends.
     if (keepsDereferencedTargetsAliveForJob) _callbackOwner?.clear();
     _callbackOwner = null;
@@ -1015,7 +1014,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// [continuationMaxBytes] to have been enabled before that input was written.
   /// Do not mutate the terminal concurrently with this call.
   Uint8List encodeSnapshot() {
-    return bindings.snapshot.snapshotEncode(_requireHandle());
+    return bindings.snapshot.snapshotEncode(_requireExclusiveHandle());
   }
 
   /// Formats an explicit or active selection.
@@ -1062,9 +1061,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   void modeSet(TerminalMode mode, {required bool value}) {
     final releaseHold =
         !value && mode == const TerminalMode.syncOutput() && modeGet(mode);
-    _generation++;
     bindings.terminal.terminalModeSet(
-      _requireHandle(),
+      _mutatingHandle(),
       mode.value,
       value: value,
     );
@@ -1081,9 +1079,8 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// and throw [InvalidValueException].
   void modeSetDefault(TerminalMode mode, {required bool value}) {
     final changed = modeGet(mode) != value;
-    _generation++;
     bindings.terminal.terminalModeSetDefault(
-      _requireHandle(),
+      _mutatingHandle(),
       mode.value,
       value: value,
     );
@@ -1108,12 +1105,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// A reader failure or safety rejection writes no paste payload. Output
   /// callback failures can occur after output has already been delivered.
   bool paste(PasteRequest request) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     _activeCalls++;
     final bool written;
     try {
       written = bindings.terminal.terminalPaste(handle, request);
     } finally {
+      _generation++;
       _activeCalls--;
     }
     if (written) notifyListeners();
@@ -1296,13 +1294,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// overrides and use the built-in defaults.
   void setApcBufferLimit(int? bytes) {
     _checkLimit(bytes);
-    bindings.terminal.terminalSetApcBufferLimit(_requireHandle(), bytes);
+    bindings.terminal.terminalSetApcBufferLimit(_mutatingHandle(), bytes);
   }
 
   /// Enables or disables Glyph Protocol APC handling.
   void setGlyphProtocol({required bool enabled}) {
     bindings.terminal.terminalSetGlyphProtocol(
-      _requireHandle(),
+      _mutatingHandle(),
       enabled: enabled,
     );
   }
@@ -1315,13 +1313,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Kitty graphics default.
   void setKittyApcBufferLimit(int? bytes) {
     _checkLimit(bytes);
-    bindings.terminal.terminalSetKittyApcBufferLimit(_requireHandle(), bytes);
+    bindings.terminal.terminalSetKittyApcBufferLimit(_mutatingHandle(), bytes);
   }
 
   /// Enables or disables the file medium for Kitty image loading.
   void setKittyFileMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumFile(
-      _requireHandle(),
+      _mutatingHandle(),
       enabled: enabled,
     );
   }
@@ -1329,7 +1327,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Enables or disables the shared memory medium for Kitty image loading.
   void setKittySharedMemMedium({required bool enabled}) {
     bindings.terminal.terminalSetKittyImageMediumSharedMem(
-      _requireHandle(),
+      _mutatingHandle(),
       enabled: enabled,
     );
   }
@@ -1346,7 +1344,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```
   void setKittyTempFileDirectory(String? directory) {
     bindings.terminal.terminalSetKittyImageMediumTempFile(
-      _requireHandle(),
+      _mutatingHandle(),
       directory,
     );
   }
@@ -1362,7 +1360,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// changes made by OSC 0 or OSC 2.
   void setTitleReports({required bool enabled}) {
     bindings.terminal.terminalSetTitleReport(
-      _requireHandle(),
+      _mutatingHandle(),
       enabled: enabled,
     );
   }
@@ -1401,7 +1399,7 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// overflows. If [writer] throws, that exception is rethrown after the C
   /// operation completes.
   void writeContinuation(ContinuationWriter writer) {
-    final handle = _requireHandle();
+    final handle = _requireExclusiveHandle();
     _writingContinuation = true;
     try {
       bindings.terminal.terminalContinuationWrite(handle, writer);
@@ -1427,33 +1425,9 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```
   int? writeUntilGround(Uint8List data) => _write(data, untilGround: true);
 
-  int? _write(Uint8List data, {required bool untilGround}) {
-    final handle = _requireHandle();
-    if (_writing) {
-      throw StateError('Cannot write recursively to the same terminal');
-    }
-    _writing = true;
-    _generation++;
-    int? consumed;
-    try {
-      if (untilGround) {
-        consumed = bindings.terminal.terminalWriteUntilGround(handle, data);
-      } else {
-        bindings.terminal.terminalVtWrite(handle, data);
-      }
-    } on Object catch (error, stackTrace) {
-      _writing = false;
-      _contentChangeFailed(error, stackTrace);
-    }
-    _writing = false;
-    _finishContentChange();
-    return consumed;
-  }
-
   void _changeContent(void Function(LibGhosttyHandle) operation) {
-    final handle = _requireHandle();
+    final handle = _mutatingHandle();
     _activeCalls++;
-    _generation++;
     try {
       operation(handle);
     } on Object catch (error, stackTrace) {
@@ -1464,18 +1438,11 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     _finishContentChange();
   }
 
-  // References obtained in a callback may already be stale. Invalidate them
-  // before notifying listeners, which may themselves write.
-  void _finishContentChange() {
-    _generation++;
-    _notifyContentChanged();
-  }
-
-  Never _contentChangeFailed(Object error, StackTrace stackTrace) {
-    try {
-      _finishContentChange();
-    } finally {
-      Error.throwWithStackTrace(error, stackTrace);
+  // Detached handles can outlive their terminal. While attached they still
+  // access its storage, even when the C function takes only the child handle.
+  void _checkAccess() {
+    if (_writingContinuation) {
+      throw StateError('Cannot use the terminal from its continuation writer');
     }
   }
 
@@ -1505,18 +1472,50 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     }
   }
 
+  Never _contentChangeFailed(Object error, StackTrace stackTrace) {
+    try {
+      _finishContentChange();
+    } finally {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  // References obtained in a callback may already be stale. Invalidate them
+  // before notifying listeners, which may themselves write.
+  void _finishContentChange() {
+    _generation++;
+    _notifyContentChanged();
+  }
+
+  // Ghostty borrows expire at the next mutating call, including terminal_set
+  // options that leave the screen unchanged. Validate borrowed inputs first.
+  LibGhosttyHandle _mutatingHandle() {
+    final handle = _requireHandle();
+    _generation++;
+    return handle;
+  }
+
   void _notifyContentChanged() {
     _contentRevision++;
     if (hasListeners) notifyListeners();
   }
 
-  void _notifySearchSelectionChanged() => notifyListeners();
+  void _notifySearchSelectionChanged() {
+    // Selecting a match can scroll the viewport.
+    _generation++;
+    notifyListeners();
+  }
+
+  LibGhosttyHandle _requireExclusiveHandle() {
+    if (_writing || _activeCalls != 0) {
+      throw StateError('This operation requires an idle terminal');
+    }
+    return _requireHandle();
+  }
 
   LibGhosttyHandle _requireHandle() {
     if (_disposed) throw StateError('Terminal has been disposed');
-    if (_writingContinuation) {
-      throw StateError('Cannot use the terminal from its continuation writer');
-    }
+    _checkAccess();
     return _handle;
   }
 
@@ -1540,8 +1539,32 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     if (bindings.terminal.terminalGetScrollbar(handle).offset == previous) {
       return false;
     }
+    _generation++;
     notifyListeners();
     return true;
+  }
+
+  int? _write(Uint8List data, {required bool untilGround}) {
+    final handle = _requireHandle();
+    if (_writing) {
+      throw StateError('Cannot write recursively to the same terminal');
+    }
+    _writing = true;
+    _generation++;
+    int? consumed;
+    try {
+      if (untilGround) {
+        consumed = bindings.terminal.terminalWriteUntilGround(handle, data);
+      } else {
+        bindings.terminal.terminalVtWrite(handle, data);
+      }
+    } on Object catch (error, stackTrace) {
+      _writing = false;
+      _contentChangeFailed(error, stackTrace);
+    }
+    _writing = false;
+    _finishContentChange();
+    return consumed;
   }
 
   static void _checkLimit(int? value, {bool scrollback = false}) {

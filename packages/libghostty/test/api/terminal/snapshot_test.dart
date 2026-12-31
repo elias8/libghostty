@@ -77,7 +77,7 @@ void main() {
       return pages;
     }
 
-    group('constructor', () {
+    group('SnapshotDecoder.new', () {
       test('does not compress history by default', () {
         final source = Terminal(cols: 4, rows: 1);
         addTearDown(source.dispose);
@@ -272,6 +272,22 @@ void main() {
     });
 
     group('next', () {
+      test('rejects callback reentry without consuming a history page', () {
+        final source = terminalWithHistory();
+        addTearDown(source.dispose);
+        final decoder = SnapshotDecoder(source.encodeSnapshot());
+        addTearDown(decoder.dispose);
+        final restored = decoder.ready();
+        addTearDown(restored.dispose);
+        final offset = decoder.sourceOffset;
+        restored.onBell = decoder.next;
+
+        expect(() => restored.write(Uint8List.fromList([7])), throwsStateError);
+
+        expect(decoder.sourceOffset, offset);
+        expect(decoder.next(), isA<SnapshotPageProgress>());
+      });
+
       test('rejects calls before ready', () {
         final source = Terminal(cols: 4, rows: 1);
         addTearDown(source.dispose);

@@ -51,7 +51,7 @@ void main() {
       }
     });
 
-    group('screen output', () {
+    group('format', () {
       late Terminal terminal;
 
       setUp(() {
@@ -62,95 +62,108 @@ void main() {
         terminal.dispose();
       });
 
-      group('format', () {
-        test('returns terminal content for plain format', () {
-          terminal.write(utf8.encode('Hello World'));
-          final formatter = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.plain,
-          );
-          addTearDown(formatter.dispose);
+      test('returns terminal content for plain format', () {
+        terminal.write(utf8.encode('Hello World'));
+        final formatter = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.plain,
+        );
+        addTearDown(formatter.dispose);
 
-          final result = formatter.format();
-          expect(result, contains('Hello World'));
-        });
+        final result = formatter.format();
+        expect(result, contains('Hello World'));
+      });
 
-        test('preserves escape sequences for vt format', () {
-          terminal.write(utf8.encode('\x1b[1mBold\x1b[0m'));
-          final formatter = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.vt,
-          );
-          addTearDown(formatter.dispose);
+      test('limits plain output to the selected cells', () {
+        terminal.write(utf8.encode('ABCDE\r\nFGHIJ'));
+        final formatter = Formatter(
+          terminal: terminal,
+          format: .plain,
+          selection: Selection.fromRefs(
+            start: GridRef.at(terminal, const Position(row: 0, col: 0)),
+            end: GridRef.at(terminal, const Position(row: 0, col: 2)),
+          ),
+        );
+        addTearDown(formatter.dispose);
 
-          final result = formatter.format();
-          expect(result, contains('Bold'));
-          expect(result, contains('\x1b['));
-        });
+        expect(formatter.format(), 'ABC');
+      });
 
-        test('restricts HTML link targets and encodes non-ASCII URLs', () {
-          terminal.write(
-            utf8.encode(
-              '\x1b]8;;custom:opaque\x1b\\Hidden target\x1b]8;;\x1b\\ '
-              '\x1b]8;;https://example.com/café\x1b\\Allowed link\x1b]8;;\x1b\\',
-            ),
-          );
-          final formatter = Formatter(terminal: terminal, format: .html);
-          addTearDown(formatter.dispose);
+      test('preserves escape sequences for vt format', () {
+        terminal.write(utf8.encode('\x1b[1mBold\x1b[0m'));
+        final formatter = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.vt,
+        );
+        addTearDown(formatter.dispose);
 
-          final result = formatter.format();
-          expect(result, contains('href="#">Hidden target</a>'));
-          expect(
-            result,
-            contains('href="https://example.com/caf%C3%A9">Allowed link</a>'),
-          );
-        });
+        final result = formatter.format();
+        expect(result, contains('Bold'));
+        expect(result, contains('\x1b['));
+      });
 
-        test('strips trailing whitespace when trim is true', () {
-          terminal.write(utf8.encode('Hi'));
-          final trimmed = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.plain,
-            trim: true,
-          );
-          addTearDown(trimmed.dispose);
+      test('restricts HTML link targets and encodes non-ASCII URLs', () {
+        terminal.write(
+          utf8.encode(
+            '\x1b]8;;custom:opaque\x1b\\Hidden target\x1b]8;;\x1b\\ '
+            '\x1b]8;;https://example.com/café\x1b\\Allowed link\x1b]8;;\x1b\\',
+          ),
+        );
+        final formatter = Formatter(terminal: terminal, format: .html);
+        addTearDown(formatter.dispose);
 
-          final result = trimmed.format();
-          expect(result.trimRight(), result);
-        });
+        final result = formatter.format();
+        expect(result, contains('href="#">Hidden target</a>'));
+        expect(
+          result,
+          contains('href="https://example.com/caf%C3%A9">Allowed link</a>'),
+        );
+      });
 
-        test('includes CUP sequence for cursor extra', () {
-          terminal.write(utf8.encode('Hi'));
-          final formatter = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.vt,
-            extra: const FormatterExtra(cursor: true),
-          );
-          addTearDown(formatter.dispose);
+      test('strips trailing whitespace only when trim is true', () {
+        final screen = Terminal(cols: 5, rows: 2);
+        addTearDown(screen.dispose);
+        screen.write(utf8.encode('Hi   \r\nThere'));
 
-          final result = formatter.format();
-          expect(result, contains('\x1b['));
-          expect(result, contains('H'));
-        });
+        final plain = Formatter(terminal: screen, format: .plain);
+        addTearDown(plain.dispose);
+        final trimmed = Formatter(terminal: screen, format: .plain, trim: true);
+        addTearDown(trimmed.dispose);
 
-        test('includes additional state for all extras', () {
-          terminal.write(utf8.encode('Hi'));
-          final withoutExtras = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.vt,
-          );
-          final withExtras = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.vt,
-            extra: const FormatterExtra.all(),
-          );
-          addTearDown(withoutExtras.dispose);
-          addTearDown(withExtras.dispose);
+        expect(plain.format(), 'Hi   \nThere');
+        expect(trimmed.format(), 'Hi\nThere');
+      });
 
-          final basic = withoutExtras.format();
-          final full = withExtras.format();
-          expect(full.length, greaterThan(basic.length));
-        });
+      test('includes CUP sequence for cursor extra', () {
+        terminal.write(utf8.encode('Hi\x1b[3;7H'));
+        final formatter = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.vt,
+          extra: const FormatterExtra(cursor: true),
+        );
+        addTearDown(formatter.dispose);
+
+        final result = formatter.format();
+        expect(result, contains('\x1b[3;7H'));
+      });
+
+      test('includes additional state for all extras', () {
+        terminal.write(utf8.encode('Hi'));
+        final withoutExtras = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.vt,
+        );
+        final withExtras = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.vt,
+          extra: const FormatterExtra.all(),
+        );
+        addTearDown(withoutExtras.dispose);
+        addTearDown(withExtras.dispose);
+
+        final basic = withoutExtras.format();
+        final full = withExtras.format();
+        expect(full.length, greaterThan(basic.length));
       });
 
       test('tracks selected cells across writes, scrolling and resize', () {
@@ -278,30 +291,34 @@ void main() {
 
         expect(formatter.format, throwsStateError);
       });
+    });
 
-      group('dispose', () {
-        test('is idempotent', () {
-          final formatter = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.plain,
-          );
-          addTearDown(formatter.dispose);
+    group('dispose', () {
+      test('is idempotent', () {
+        final terminal = Terminal(cols: 80, rows: 24);
+        addTearDown(terminal.dispose);
+        final formatter = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.plain,
+        );
+        addTearDown(formatter.dispose);
 
-          formatter.dispose();
+        formatter.dispose();
 
-          expect(formatter.dispose, returnsNormally);
-        });
+        expect(formatter.dispose, returnsNormally);
+      });
 
-        test('throws StateError when formatting after disposal', () {
-          final formatter = Formatter(
-            terminal: terminal,
-            format: FormatterFormat.plain,
-          );
-          addTearDown(formatter.dispose);
-          formatter.dispose();
+      test('throws StateError when formatting after disposal', () {
+        final terminal = Terminal(cols: 80, rows: 24);
+        addTearDown(terminal.dispose);
+        final formatter = Formatter(
+          terminal: terminal,
+          format: FormatterFormat.plain,
+        );
+        addTearDown(formatter.dispose);
+        formatter.dispose();
 
-          expect(formatter.format, throwsStateError);
-        });
+        expect(formatter.format, throwsStateError);
       });
     });
   });

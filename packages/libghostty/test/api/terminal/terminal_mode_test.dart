@@ -35,14 +35,12 @@ void main() {
       });
     });
 
-    group('encodeReport', () {
-      test('returns sequences for DEC private and ANSI modes', () {
-        expect(
-          const TerminalMode.bracketedPaste().encodeReport(.set),
-          isNotEmpty,
-        );
-        expect(const TerminalMode.insert().encodeReport(.reset), isNotEmpty);
-      });
+    test('encodes reports for DEC private and ANSI modes', () {
+      expect(
+        const TerminalMode.bracketedPaste().encodeReport(.set),
+        '\x1b[?2004;1\$y',
+      );
+      expect(const TerminalMode.insert().encodeReport(.reset), '\x1b[4;2\$y');
     });
   });
 }

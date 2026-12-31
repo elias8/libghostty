@@ -5,8 +5,6 @@ import 'package:libghostty/libghostty.dart';
 import 'package:test/test.dart';
 
 import '../../helpers/setup.dart';
-import 'helpers/cell_reader.dart';
-import 'helpers/terminal_dump.dart';
 
 void main() {
   setUpAll(() => testEnvironment);
@@ -22,178 +20,286 @@ void main() {
       terminal.dispose();
     });
 
-    test('short writes isolate nested input and recover after errors', () {
-      final other = Terminal(cols: 80, rows: 2);
-      addTearDown(other.dispose);
-      final bytes = Uint8List.fromList([0, 65, 7, 66, 0]);
-      final single = Uint8List.sublistView(bytes, 1, 2);
-      final failure = StateError('bell');
-      terminal.onBell = () {
-        // A shared scratch buffer would overwrite the unread B.
-        other.write(utf8.encode('xyz'));
-        bytes[3] = 90;
-        throw failure;
-      };
-      expect(
-        () => terminal.write(Uint8List.sublistView(bytes, 1, 4)),
-        throwsA(same(failure)),
-      );
-      terminal.write(single);
-      expect(readCellAt(terminal, 0, 1).content, 'B');
-      expect(readCellAt(terminal, 0, 2).content, 'A');
-      expect(readCellAt(other, 0, 2).content, 'z');
-    });
-
-    test('rejects dimensions and limits that would wrap', () {
-      expect(() => Terminal(cols: 65537, rows: 1), throwsRangeError);
-      expect(() => terminal.resize(cols: 65537, rows: 1), throwsRangeError);
-      expect(
-        () => terminal.resize(cols: 2, rows: 1, cellWidthPx: 1 << 31),
-        throwsRangeError,
-      );
-      expect(terminal.geometry.cols, 80);
-      for (final limit in [-1, if (isBrowser) 0x100000000]) {
-        expect(() => terminal.scrollbackMaxLines = limit, throwsRangeError);
-        expect(() => terminal.scrollbackMaxBytes = limit, throwsRangeError);
-        expect(() => terminal.clipboardWriteMaxBytes = limit, throwsRangeError);
-        expect(() => terminal.continuationMaxBytes = limit, throwsRangeError);
+    group('argument bounds and viewport limits', () {
+      test('rejects dimensions and limits that would wrap', () {
+        expect(() => Terminal(cols: 65537, rows: 1), throwsRangeError);
+        expect(() => terminal.resize(cols: 65537, rows: 1), throwsRangeError);
         expect(
-          () => terminal.unknownSequenceMaxBytes = limit,
+          () => terminal.resize(cols: 2, rows: 1, cellWidthPx: 1 << 31),
           throwsRangeError,
         );
-        expect(() => terminal.setApcBufferLimit(limit), throwsRangeError);
-        expect(() => terminal.setKittyApcBufferLimit(limit), throwsRangeError);
-      }
+        expect(terminal.geometry.cols, 80);
+        for (final limit in [-1, if (isBrowser) 0x100000000]) {
+          expect(() => terminal.scrollbackMaxLines = limit, throwsRangeError);
+          expect(() => terminal.scrollbackMaxBytes = limit, throwsRangeError);
+          expect(
+            () => terminal.clipboardWriteMaxBytes = limit,
+            throwsRangeError,
+          );
+          expect(() => terminal.continuationMaxBytes = limit, throwsRangeError);
+          expect(
+            () => terminal.unknownSequenceMaxBytes = limit,
+            throwsRangeError,
+          );
+          expect(() => terminal.setApcBufferLimit(limit), throwsRangeError);
+          expect(
+            () => terminal.setKittyApcBufferLimit(limit),
+            throwsRangeError,
+          );
+        }
+      });
+
+      test('scrollback reserves the platform sentinel for null', () {
+        if (isBrowser) {
+          expect(
+            () => terminal.scrollbackMaxBytes = 0xffffffff,
+            throwsRangeError,
+          );
+        }
+        terminal.scrollbackMaxBytes = null;
+        expect(terminal.scrollbackMaxBytes, isNull);
+      });
+
+      test('large viewport moves saturate at either end of the history', () {
+        final initial = terminal.scrollbar;
+        expect((initial.total, initial.offset, initial.visible), (24, 0, 24));
+        terminal.write(utf8.encode('line\r\n' * 100));
+        const bottom = Scrollbar(total: 101, offset: 77, visible: 24);
+        const top = Scrollbar(total: 101, offset: 0, visible: 24);
+        expect(terminal.scrollbar, bottom);
+
+        terminal.scrollViewport(-0x100000000);
+        expect(terminal.scrollbar, top);
+        terminal.scrollToRow(0x100000000);
+        expect(terminal.scrollbar, bottom);
+        terminal.scrollToTop();
+        expect(terminal.scrollbar, top);
+        terminal.scrollViewport(0x100000000);
+        expect(terminal.scrollbar, bottom);
+      });
     });
 
-    test('scrollback reserves the platform sentinel for null', () {
-      if (isBrowser) {
+    group('reentrant input and callback safety', () {
+      test('short writes isolate nested input and recover after errors', () {
+        final other = Terminal(cols: 80, rows: 2);
+        addTearDown(other.dispose);
+        final bytes = Uint8List.fromList([0, 65, 7, 66, 0]);
+        final single = Uint8List.sublistView(bytes, 1, 2);
+        final failure = StateError('bell');
+        terminal.onBell = () {
+          // A shared scratch buffer would overwrite the unread B.
+          other.write(utf8.encode('xyz'));
+          bytes[3] = 90;
+          throw failure;
+        };
         expect(
-          () => terminal.scrollbackMaxBytes = 0xffffffff,
-          throwsRangeError,
+          () => terminal.write(Uint8List.sublistView(bytes, 1, 4)),
+          throwsA(same(failure)),
         );
-      }
-      terminal.scrollbackMaxBytes = null;
-      expect(terminal.scrollbackMaxBytes, isNull);
-    });
+        terminal.write(single);
+        expect(_readCellAt(terminal, 0, 1).content, 'B');
+        expect(_readCellAt(terminal, 0, 2).content, 'A');
+        expect(_readCellAt(other, 0, 2).content, 'z');
+      });
 
-    test('large viewport moves saturate at either end', () {
-      terminal.write(utf8.encode('line\r\n' * 100));
-      terminal.scrollViewport(-0x100000000);
-      expect(terminal.scrollbar.offset, 0);
-      terminal.scrollToRow(0x100000000);
-      expect(terminal.scrollbar.offset, greaterThan(0));
-      terminal.scrollToTop();
-      terminal.scrollViewport(0x100000000);
-      expect(terminal.scrollbar.offset, greaterThan(0));
-    });
+      test('a successful nested resize leaves the outer error alone', () {
+        final failure = StateError('bell failed');
+        var resized = false;
+        terminal.onBell = () => throw failure;
+        terminal.onTitleChanged = () {
+          terminal.resize(cols: 40, rows: 2);
+          resized = true;
+        };
+        expect(
+          () => terminal.write(utf8.encode('\x07\x1b]2;nested\x07')),
+          throwsA(same(failure)),
+        );
+        expect(resized, isTrue);
+        terminal.write(utf8.encode('ok'));
+      });
 
-    test('a successful nested resize leaves the outer error alone', () {
-      final failure = StateError('bell failed');
-      var resized = false;
-      terminal.onBell = () => throw failure;
-      terminal.onTitleChanged = () {
-        terminal.resize(cols: 40, rows: 2);
-        resized = true;
-      };
-      expect(
-        () => terminal.write(utf8.encode('\x07\x1b]2;nested\x07')),
-        throwsA(same(failure)),
+      test(
+        'disposal and recursive writes fail without poisoning later writes',
+        () {
+          final bell = Uint8List.fromList([7]);
+          for (final action in <void Function()>[
+            terminal.dispose,
+            () => terminal.write(utf8.encode('bad')),
+            () => terminal.writeUntilGround(utf8.encode('bad')),
+          ]) {
+            terminal.onBell = action;
+            expect(() => terminal.write(bell), throwsStateError);
+            terminal.onBell = null;
+            terminal.write(utf8.encode('a'));
+          }
+          expect(terminal.cursorPosition.col, 3);
+        },
       );
-      expect(resized, isTrue);
-      terminal.write(utf8.encode('ok'));
+
+      test('paste and continuation callbacks keep the handle live', () {
+        terminal.onWritePty = (_) => terminal.dispose();
+        expect(
+          () => terminal.paste(PasteRequest.text('hello')),
+          throwsStateError,
+        );
+        terminal.continuationMaxBytes = 100;
+        terminal.write(utf8.encode('\x1b['));
+        expect(
+          () => terminal.writeContinuation((_) {
+            terminal.dispose();
+            return true;
+          }),
+          throwsStateError,
+        );
+        expect(
+          () => terminal.writeContinuation((_) {
+            terminal.reset();
+            return true;
+          }),
+          throwsStateError,
+        );
+        expect(terminal.continuation, [27, 91]);
+      });
+
+      test('a VT callback cannot export partially processed input', () {
+        terminal.continuationMaxBytes = 100;
+        var called = false;
+        terminal.onBell = () {
+          called = true;
+          expect(() => terminal.continuation, throwsStateError);
+          expect(
+            () => terminal.writeContinuation((_) => true),
+            throwsStateError,
+          );
+          expect(terminal.encodeSnapshot, throwsStateError);
+          expect(terminal.compress, throwsStateError);
+        };
+
+        terminal.write(utf8.encode('\x07\x1b['));
+
+        expect(called, isTrue);
+        expect(terminal.continuation, [27, 91]);
+      });
+
+      test(
+        'a continuation writer cannot access the grid through other handles',
+        () {
+          terminal.continuationMaxBytes = 100;
+          terminal.write(utf8.encode('text\x1b['));
+          final formatter = Formatter(terminal: terminal, format: .plain);
+          addTearDown(formatter.dispose);
+          final tracked = TrackedGridRef.at(
+            terminal,
+            const Position(row: 0, col: 0),
+          );
+          addTearDown(tracked.dispose);
+          final search = Search(terminal)..setNeedle('text');
+          addTearDown(search.dispose);
+
+          final bytes = <int>[];
+          terminal.writeContinuation((chunk) {
+            bytes.addAll(chunk);
+            expect(formatter.format, throwsStateError);
+            expect(tracked.snapshot, throwsStateError);
+            expect(search.run, throwsStateError);
+            expect(search.dispose, throwsStateError);
+            return true;
+          });
+
+          expect(bytes, [27, 91]);
+          expect(formatter.format(), startsWith('text'));
+          expect(tracked.snapshot()?.content, 't');
+          search.run();
+          expect(search.totalMatches, 1);
+        },
+      );
     });
 
-    test(
-      'disposal and recursive writes fail without poisoning later writes',
-      () {
-        final bell = Uint8List.fromList([7]);
-        for (final action in <void Function()>[
-          terminal.dispose,
-          () => terminal.write(utf8.encode('bad')),
-          () => terminal.writeUntilGround(utf8.encode('bad')),
+    group('borrowed handle lifetime', () {
+      test('grid borrows expire between callbacks in a single write', () {
+        GridRef? cell;
+        var delivered = 0;
+        terminal.onBell = () {
+          delivered++;
+          if (cell == null) {
+            cell = GridRef.at(terminal, const Position(row: 0, col: 0));
+            expect(cell!.content, 'a');
+          } else {
+            expect(() => cell!.content, throwsStateError);
+          }
+        };
+        terminal.write(utf8.encode('a\x07more\x07'));
+        expect(delivered, 2);
+        expect(() => cell!.content, throwsStateError);
+      });
+
+      test('setting terminal options expires borrowed grid and image data', () {
+        terminal.write(utf8.encode('text'));
+        for (final change in <void Function()>[
+          () => terminal.title = 'new title',
+          () => terminal.background = const RgbColor(1, 2, 3),
+          () => terminal.onBell = () {},
+          () => terminal.onRenderHold = (_) {},
+          () => terminal.continuationMaxBytes = 128,
+          () => terminal.setKittyFileMedium(enabled: false),
         ]) {
-          terminal.onBell = action;
-          expect(() => terminal.write(bell), throwsStateError);
-          terminal.onBell = null;
-          terminal.write(utf8.encode('a'));
+          final selection = terminal.selectAll()!;
+          final graphics = KittyGraphics.of(terminal)!;
+          change();
+          expect(() => selection.start.content, throwsStateError);
+          expect(() => terminal.selection = selection, throwsStateError);
+          expect(() => graphics.generation, throwsStateError);
+          expect(terminal.selectAll()?.format(), 'text');
         }
-        expect(terminal.cursorPosition.col, 3);
-      },
-    );
+      });
 
-    test('paste and continuation callbacks keep the handle live', () {
-      terminal.onWritePty = (_) => terminal.dispose();
-      expect(
-        () => terminal.paste(PasteRequest.text('hello')),
-        throwsStateError,
-      );
-      terminal.continuationMaxBytes = 100;
-      terminal.write(utf8.encode('\x1b['));
-      expect(
-        () => terminal.writeContinuation((_) {
-          terminal.dispose();
-          return true;
-        }),
-        throwsStateError,
-      );
-      expect(
-        () => terminal.writeContinuation((_) {
-          terminal.reset();
-          return true;
-        }),
-        throwsStateError,
-      );
-      expect(terminal.continuation, [27, 91]);
-    });
+      test('scrolling expires old references before notifying listeners', () {
+        terminal.write(utf8.encode('line\r\n' * 32));
+        const origin = Position(row: 0, col: 0);
+        final old = GridRef.at(terminal, origin);
+        late GridRef current;
+        terminal.addListener(() {
+          expect(() => old.content, throwsStateError);
+          current = GridRef.at(terminal, origin, pointTag: .viewport);
+        });
 
-    test('grid borrows expire between callbacks in a single write', () {
-      GridRef? cell;
-      var delivered = 0;
-      terminal.onBell = () {
-        delivered++;
-        if (cell == null) {
-          cell = GridRef.at(terminal, const Position(row: 0, col: 0));
-          expect(cell!.content, 'a');
-        } else {
-          expect(() => cell!.content, throwsStateError);
+        terminal.scrollToTop();
+
+        expect(current.content, 'l');
+        expect(() => terminal.selectWord(old), throwsStateError);
+      });
+
+      test('stale grid, selection and gesture handles fail before reuse', () {
+        terminal.write(utf8.encode('text'));
+        final ref = GridRef.at(terminal, const Position(row: 0, col: 0));
+        final selection = Selection.fromRefs(start: ref, end: ref);
+        final gesture = SelectionGesture(terminal);
+        final press = SelectionGestureEvent.press()..setRef(ref);
+        addTearDown(gesture.dispose);
+        addTearDown(press.dispose);
+        final hash = ref.hashCode;
+        terminal.resize(cols: 40, rows: 2);
+        expect(ref.hashCode, hash);
+        expect(() => ref.content, throwsStateError);
+        expect(() => ref.positionIn(.active), throwsStateError);
+        expect(() => terminal.selectWord(ref), throwsStateError);
+        expect(selection.format, throwsStateError);
+        expect(() => terminal.selection = selection, throwsStateError);
+        expect(() => gesture.apply(press), throwsStateError);
+        for (final position in [
+          const Position(row: 0, col: 65536),
+          const Position(row: 0x100000000, col: 0),
+        ]) {
+          expect(
+            () => GridRef.at(terminal, position),
+            throwsA(isA<InvalidValueException>()),
+          );
+          expect(
+            () => TrackedGridRef.at(terminal, position),
+            throwsA(isA<InvalidValueException>()),
+          );
         }
-      };
-      terminal.write(utf8.encode('a\x07more\x07'));
-      expect(delivered, 2);
-      expect(() => cell!.content, throwsStateError);
-    });
-
-    test('stale grid, selection and gesture handles fail before reuse', () {
-      terminal.write(utf8.encode('text'));
-      final ref = GridRef.at(terminal, const Position(row: 0, col: 0));
-      final selection = Selection.fromRefs(start: ref, end: ref);
-      final gesture = SelectionGesture(terminal);
-      final press = SelectionGestureEvent.press()..setRef(ref);
-      addTearDown(gesture.dispose);
-      addTearDown(press.dispose);
-      final hash = ref.hashCode;
-      terminal.resize(cols: 40, rows: 2);
-      expect(ref.hashCode, hash);
-      expect(() => ref.content, throwsStateError);
-      expect(() => ref.positionIn(.active), throwsStateError);
-      expect(() => terminal.selectWord(ref), throwsStateError);
-      expect(selection.format, throwsStateError);
-      expect(() => terminal.selection = selection, throwsStateError);
-      expect(() => gesture.apply(press), throwsStateError);
-      for (final position in [
-        const Position(row: 0, col: 65536),
-        const Position(row: 0x100000000, col: 0),
-      ]) {
-        expect(
-          () => GridRef.at(terminal, position),
-          throwsA(isA<InvalidValueException>()),
-        );
-        expect(
-          () => TrackedGridRef.at(terminal, position),
-          throwsA(isA<InvalidValueException>()),
-        );
-      }
+      });
     });
 
     group('dispose', () {
@@ -228,7 +334,7 @@ void main() {
       });
     });
 
-    group('mouse Shift capture', () {
+    group('mouseShiftCapture', () {
       test('reports the XTSHIFTESCAPE overrides until a full reset', () {
         void write(String value) =>
             terminal.write(Uint8List.fromList(value.codeUnits));
@@ -372,7 +478,7 @@ void main() {
       });
     });
 
-    group('prompt navigation', () {
+    group('scrollToPrompt', () {
       test('scrolls by signed OSC 133 prompt groups', () {
         terminal.resize(cols: 80, rows: 2);
         terminal.write(
@@ -472,7 +578,7 @@ void main() {
       });
     });
 
-    group('unknown sequences', () {
+    group('onUnknownSequence', () {
       test('copies binary APC content and reports truncation', () {
         TerminalUnknownSequence? sequence;
         terminal.unknownSequenceMaxBytes = 2;
@@ -863,7 +969,7 @@ void main() {
       });
     });
 
-    group('XT checksum options', () {
+    group('xtChecksumReport / xtChecksumExtension', () {
       test('enables reports and restores the default calculation', () {
         final output = <int>[];
         terminal.onWritePty = output.addAll;
@@ -912,30 +1018,28 @@ void main() {
       expect(defaultTerminal.scrollbackRows, 0);
     });
 
-    group('terminal data', () {
-      test('reports the current mouse shape', () {
-        expect(terminal.mouseShape, MouseShape.text);
+    test('mouseShape reports the active pointer shape', () {
+      expect(terminal.mouseShape, MouseShape.text);
 
-        terminal.write(Uint8List.fromList('\x1b]22;pointer\x07'.codeUnits));
-        expect(terminal.mouseShape, MouseShape.pointer);
+      terminal.write(Uint8List.fromList('\x1b]22;pointer\x07'.codeUnits));
+      expect(terminal.mouseShape, MouseShape.pointer);
 
-        terminal.write(Uint8List.fromList('\x1b]22;\x07'.codeUnits));
-        expect(terminal.mouseShape, MouseShape.text);
-      });
+      terminal.write(Uint8List.fromList('\x1b]22;\x07'.codeUnits));
+      expect(terminal.mouseShape, MouseShape.text);
+    });
 
-      test('reports coherent screen memory usage', () {
-        final usage = terminal.memoryUsage;
+    test('memoryUsage reports coherent screen totals', () {
+      final usage = terminal.memoryUsage;
 
-        expect(usage.primaryPages, greaterThan(0));
-        expect(
-          usage.primaryVirtualBytes,
-          greaterThanOrEqualTo(usage.primaryResidentBytes),
-        );
-        expect(
-          usage.alternateVirtualBytes,
-          greaterThanOrEqualTo(usage.alternateResidentBytes),
-        );
-      });
+      expect(usage.primaryPages, greaterThan(0));
+      expect(
+        usage.primaryVirtualBytes,
+        greaterThanOrEqualTo(usage.primaryResidentBytes),
+      );
+      expect(
+        usage.alternateVirtualBytes,
+        greaterThanOrEqualTo(usage.alternateResidentBytes),
+      );
     });
 
     group('write', () {
@@ -975,87 +1079,47 @@ void main() {
         expect(callbackCalled, isTrue);
       });
 
-      test('rethrows PTY output callback errors', () {
-        final error = StateError('output failed');
+      void checkCallbackError(
+        String callback,
+        String sequence,
+        void Function(StateError error) install,
+      ) {
+        test('rethrows $callback callback errors', () {
+          final error = StateError('$callback failed');
+          install(error);
+
+          expect(
+            () => terminal.write(utf8.encode(sequence)),
+            throwsA(same(error)),
+          );
+        });
+      }
+
+      checkCallbackError('PTY output', '\x1b[5n', (error) {
         terminal.onWritePty = (_) => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList('\x1b[5n'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows title change callback errors', () {
-        final error = StateError('title failed');
+      checkCallbackError('title change', '\x1b]0;Title\x07', (error) {
         terminal.onTitleChanged = () => throw error;
-
-        expect(
-          () =>
-              terminal.write(Uint8List.fromList('\x1b]0;Title\x07'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows working directory callback errors', () {
-        final error = StateError('pwd failed');
+      checkCallbackError('working directory', '\x1b]7;file:///tmp\x07', (
+        error,
+      ) {
         terminal.onPwdChanged = () => throw error;
-
-        expect(
-          () => terminal.write(
-            Uint8List.fromList('\x1b]7;file:///tmp\x07'.codeUnits),
-          ),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows enquiry callback errors', () {
-        final error = StateError('enquiry failed');
+      checkCallbackError('enquiry', '\x05', (error) {
         terminal.onEnquiry = () => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList([0x05])),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows version query callback errors', () {
-        final error = StateError('version failed');
+      checkCallbackError('version query', '\x1b[>q', (error) {
         terminal.onXtversion = () => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList('\x1b[>q'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows color scheme callback errors', () {
-        final error = StateError('color scheme failed');
+      checkCallbackError('color scheme', '\x1b[?996n', (error) {
         terminal.onColorScheme = () => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList('\x1b[?996n'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows size query callback errors', () {
-        final error = StateError('size failed');
+      checkCallbackError('size query', '\x1b[18t', (error) {
         terminal.onSize = () => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList('\x1b[18t'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
-
-      test('rethrows device attributes callback errors', () {
-        final error = StateError('device attributes failed');
+      checkCallbackError('device attributes', '\x1b[c', (error) {
         terminal.onDeviceAttributes = () => throw error;
-
-        expect(
-          () => terminal.write(Uint8List.fromList('\x1b[c'.codeUnits)),
-          throwsA(same(error)),
-        );
       });
 
       test('preserves an outer callback failure across a successful reset', () {
@@ -1178,7 +1242,7 @@ void main() {
           throwsA(same(error)),
         );
 
-        expect(readRowText(terminal, 0), startsWith('AB'));
+        expect(_readRowText(terminal, 0), startsWith('AB'));
       });
 
       test('keeps the terminal usable after a callback error', () {
@@ -1192,53 +1256,53 @@ void main() {
         terminal.onBell = null;
         terminal.write(Uint8List.fromList('ready'.codeUnits));
 
-        expect(readRowText(terminal, 0), startsWith('ready'));
+        expect(_readRowText(terminal, 0), startsWith('ready'));
       });
 
       test('updates screen cells', () {
         terminal.write(Uint8List.fromList('Hello'.codeUnits));
-        final h = readCellAt(terminal, 0, 0);
+        final h = _readCellAt(terminal, 0, 0);
         expect(h.content, 'H');
-        final o = readCellAt(terminal, 0, 4);
+        final o = _readCellAt(terminal, 0, 4);
         expect(o.content, 'o');
       });
 
       test('applies SGR style to text', () {
         terminal.write(Uint8List.fromList('\x1b[1;31mBold Red'.codeUnits));
-        final cell = readCellAt(terminal, 0, 0);
+        final cell = _readCellAt(terminal, 0, 0);
         expect(cell.content, 'B');
         expect(cell.style.bold, isTrue);
-        expect(cell.foreground, isA<PaletteColor>());
+        expect(cell.style.foreground, const PaletteColor(1));
       });
 
       test('decodes multi-byte UTF-8', () {
         terminal.write(Uint8List.fromList([0xC3, 0xA9]));
-        final cell = readCellAt(terminal, 0, 0);
+        final cell = _readCellAt(terminal, 0, 0);
         expect(cell.content, '\u00E9');
       });
 
       test('decodes split UTF-8 across writes', () {
         terminal.write(Uint8List.fromList([0xC3]));
         terminal.write(Uint8List.fromList([0xA9]));
-        final cell = readCellAt(terminal, 0, 0);
+        final cell = _readCellAt(terminal, 0, 0);
         expect(cell.content, '\u00E9');
       });
 
       test('updates row text content', () {
         terminal.write(Uint8List.fromList('Hello World'.codeUnits));
-        final text = readRowText(terminal, 0);
+        final text = _readRowText(terminal, 0);
         expect(text, startsWith('Hello World'));
       });
 
       test('handles CRLF line breaks', () {
         terminal.write(Uint8List.fromList('Line1\r\nLine2'.codeUnits));
-        final cell00 = readCellAt(terminal, 0, 0);
+        final cell00 = _readCellAt(terminal, 0, 0);
         expect(cell00.content, 'L');
-        final cell10 = readCellAt(terminal, 1, 0);
+        final cell10 = _readCellAt(terminal, 1, 0);
         expect(cell10.content, 'L');
-        final row0 = readRowText(terminal, 0);
+        final row0 = _readRowText(terminal, 0);
         expect(row0, startsWith('Line1'));
-        final row1 = readRowText(terminal, 1);
+        final row1 = _readRowText(terminal, 1);
         expect(row1, startsWith('Line2'));
       });
 
@@ -1246,11 +1310,11 @@ void main() {
         terminal.write(
           Uint8List.fromList([0xE6, 0x97, 0xA5, ...('A'.codeUnits)]),
         );
-        final cell0 = readCellAt(terminal, 0, 0);
+        final cell0 = _readCellAt(terminal, 0, 0);
         expect(cell0.wide, CellWide.wide);
-        final cell1 = readCellAt(terminal, 0, 1);
+        final cell1 = _readCellAt(terminal, 0, 1);
         expect(cell1.wide, CellWide.spacerTail);
-        final cell2 = readCellAt(terminal, 0, 2);
+        final cell2 = _readCellAt(terminal, 0, 2);
         expect(cell2.wide, CellWide.narrow);
       });
 
@@ -1262,14 +1326,159 @@ void main() {
         t.write(Uint8List.fromList('ABCDEFGH'.codeUnits));
 
         rs.update(t);
-        final cellE = readCellAt(t, 0, 4);
+        final cellE = _readCellAt(t, 0, 4);
         expect(cellE.content, 'E');
-        expect(isRowWrapped(t, 0), isTrue);
-        final cellF = readCellAt(t, 1, 0);
+        expect(_isRowWrapped(t, 0), isTrue);
+        final cellF = _readCellAt(t, 1, 0);
         expect(cellF.content, 'F');
-        final cellH = readCellAt(t, 1, 2);
+        final cellH = _readCellAt(t, 1, 2);
         expect(cellH.content, 'H');
-        expect(isRowWrapped(t, 1), isFalse);
+        expect(_isRowWrapped(t, 1), isFalse);
+      });
+
+      test('renders colored ls-like output', () {
+        terminal.write(
+          Uint8List.fromList('\x1b[1;34mdir/\x1b[0m  file.txt'.codeUnits),
+        );
+
+        final dirCell = _readCellAt(terminal, 0, 0);
+        expect(dirCell.content, 'd');
+        expect(dirCell.style.bold, isTrue);
+        expect(dirCell.style.foreground, const PaletteColor(4));
+
+        final fileCell = _readCellAt(terminal, 0, 6);
+        expect(fileCell.content, 'f');
+        expect(fileCell.style.bold, isFalse);
+        expect(fileCell.style.foreground, isA<DefaultColor>());
+      });
+
+      test('CUP overwrites mid-line content', () {
+        terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+        terminal.write(Uint8List.fromList('\x1b[1;3H'.codeUnits));
+        terminal.write(Uint8List.fromList('X'.codeUnits));
+        final cellX = _readCellAt(terminal, 0, 2);
+        expect(cellX.content, 'X');
+        final cellA = _readCellAt(terminal, 0, 0);
+        expect(cellA.content, 'A');
+        final cellB = _readCellAt(terminal, 0, 1);
+        expect(cellB.content, 'B');
+      });
+
+      test('erase display clears below cursor', () {
+        terminal.write(Uint8List.fromList('Line1\r\nLine2\r\nLine3'.codeUnits));
+        terminal.write(Uint8List.fromList('\x1b[2;1H'.codeUnits));
+        terminal.write(Uint8List.fromList('\x1b[0J'.codeUnits));
+        final cell00 = _readCellAt(terminal, 0, 0);
+        expect(cell00.content, 'L');
+        final cell10 = _readCellAt(terminal, 1, 0);
+        expect(cell10.isEmpty, isTrue);
+        final cell20 = _readCellAt(terminal, 2, 0);
+        expect(cell20.isEmpty, isTrue);
+      });
+
+      test('scroll region preserves content outside region', () {
+        terminal.write(
+          Uint8List.fromList(
+            'Row0\r\nRow1\r\nRow2\r\nRow3\r\nRow4\r\n'.codeUnits,
+          ),
+        );
+        terminal.write(Uint8List.fromList('\x1b[2;4r'.codeUnits));
+        terminal.write(Uint8List.fromList('\x1b[2;1H'.codeUnits));
+        terminal.write(Uint8List.fromList('\x1b[S'.codeUnits));
+        expect(
+          [for (var row = 0; row < 5; row++) _readRowText(terminal, row)],
+          ['Row0', 'Row2', 'Row3', '', 'Row4'],
+        );
+      });
+
+      test('renders 256-color and RGB foreground colors', () {
+        terminal.write(
+          Uint8List.fromList(
+            '\x1b[38;5;196mRed\x1b[38;2;0;255;0mGreen'.codeUnits,
+          ),
+        );
+        final redCell = _readCellAt(terminal, 0, 0);
+        expect(redCell.style.foreground, const PaletteColor(196));
+
+        final greenCell = _readCellAt(terminal, 0, 3);
+        expect(greenCell.style.foreground, const RgbColor(0, 255, 0));
+      });
+
+      test('combines multiple style attributes', () {
+        terminal.write(Uint8List.fromList('\x1b[1;3;4;31;42mStyled'.codeUnits));
+        final cell = _readCellAt(terminal, 0, 0);
+        expect(cell.style.bold, isTrue);
+        expect(cell.style.italic, isTrue);
+        expect(cell.style.underline, SgrUnderline.single);
+        expect(cell.style.foreground, const PaletteColor(1));
+        expect(cell.style.background, const PaletteColor(2));
+      });
+
+      test('applies OSC 8 hyperlink to linked cells', () {
+        terminal.write(
+          Uint8List.fromList(
+            '\x1b]8;;https://example.com\x1b\\Click\x1b]8;;\x1b\\'.codeUnits,
+          ),
+        );
+
+        final linked = _readCellAt(terminal, 0, 0);
+        expect(linked.content, 'C');
+        expect(linked.hasHyperlink, isTrue);
+
+        final lastLinked = _readCellAt(terminal, 0, 4);
+        expect(lastLinked.content, 'k');
+        expect(lastLinked.hasHyperlink, isTrue);
+
+        final after = _readCellAt(terminal, 0, 5);
+        expect(after.hasHyperlink, isFalse);
+      });
+    });
+
+    group('colors', () {
+      test(
+        'OSC overrides change the current color, not the configured default',
+        () {
+          const red = RgbColor(255, 0, 0);
+          const green = RgbColor(0, 255, 0);
+          const blue = RgbColor(0, 0, 255);
+          terminal
+            ..foreground = red
+            ..background = green
+            ..cursorColor = blue;
+          expect(
+            (terminal.foreground, terminal.background, terminal.cursorColor),
+            (red, green, blue),
+          );
+
+          terminal.write(utf8.encode('\x1b]10;#123456\x07'));
+          expect(terminal.foreground, const RgbColor(0x12, 0x34, 0x56));
+          expect(terminal.foregroundDefault, red);
+          expect(terminal.backgroundDefault, green);
+          expect(terminal.cursorColorDefault, blue);
+          terminal.write(utf8.encode('\x1b]110\x07'));
+          expect(terminal.foreground, red);
+
+          terminal
+            ..foreground = null
+            ..background = null
+            ..cursorColor = null;
+          expect(
+            (terminal.foreground, terminal.background, terminal.cursorColor),
+            (null, null, null),
+          );
+        },
+      );
+
+      test('replaces all palette entries and restores the defaults', () {
+        final original = terminal.palette;
+        expect(original, hasLength(256));
+        final palette = List.generate(256, (i) => RgbColor(i, 255 - i, i ~/ 2));
+
+        terminal.palette = palette;
+        expect(terminal.palette, palette);
+
+        terminal.palette = null;
+        expect(terminal.palette, original);
       });
     });
 
@@ -1379,13 +1588,13 @@ void main() {
         terminal.write(Uint8List.fromList('\x1b[?1049h'.codeUnits));
 
         expect(terminal.activeScreen, TerminalScreen.alternate);
-        final cell = readCellAt(terminal, 0, 0);
+        final cell = _readCellAt(terminal, 0, 0);
         expect(cell.isEmpty, isTrue);
 
         terminal.write(Uint8List.fromList('\x1b[?1049l'.codeUnits));
 
         expect(terminal.activeScreen, TerminalScreen.primary);
-        final pCell = readCellAt(terminal, 0, 0);
+        final pCell = _readCellAt(terminal, 0, 0);
         expect(pCell.content, 'P');
       });
     });
@@ -1412,7 +1621,7 @@ void main() {
       });
     });
 
-    group('listeners', () {
+    group('addListener', () {
       test('notifies on write', () {
         var count = 0;
         terminal.addListener(() => count++);
@@ -1439,29 +1648,13 @@ void main() {
       });
     });
 
-    group('compressionActivity', () {
-      test('changes after terminal activity', () {
-        final initial = terminal.compressionActivity;
-
-        terminal.write(
-          Uint8List.fromList(
-            List.filled(
-              4000,
-              'compressible terminal history\r\n',
-            ).join().codeUnits,
-          ),
-        );
-        final current = terminal.compressionActivity;
-
-        expect(current, isNot(initial));
-      });
-    });
-
     group('compress', () {
       test('incremental storage maintenance preserves terminal state', () {
         terminal.scrollbackMaxBytes = null;
+        final initialActivity = terminal.compressionActivity;
         final history = List.filled(4000, 'compressible history\r\n').join();
         terminal.write(Uint8List.fromList(history.codeUnits));
+        expect(terminal.compressionActivity, isNot(initialActivity));
         terminal.scrollToRow(3);
         terminal.selection = Selection.fromRefs(
           start: GridRef.at(
@@ -2168,17 +2361,6 @@ void main() {
     });
 
     group('resize', () {
-      test('rethrows output callback errors', () {
-        final error = StateError('resize output failed');
-        terminal.onWritePty = (_) => throw error;
-        terminal.modeSet(const TerminalMode.inBandResize(), value: true);
-
-        expect(
-          () => terminal.resize(cols: 100, rows: 40),
-          throwsA(same(error)),
-        );
-      });
-
       test('updates dimensions before rethrowing output callback errors', () {
         final error = StateError('resize output failed');
         terminal.onWritePty = (_) => throw error;
@@ -2217,6 +2399,47 @@ void main() {
         expect(renderState.cursor.viewportX, lessThan(40));
       });
 
+      test('a wide pair at the margin survives splitting and rejoining', () {
+        terminal.write(utf8.encode('12345678界\r\nnext'));
+
+        terminal.resize(cols: 10, rows: 24);
+        expect(_readCellAt(terminal, 0, 8).wide, CellWide.wide);
+        expect(_readCellAt(terminal, 0, 9).wide, CellWide.spacerTail);
+        expect(_isRowWrapped(terminal, 0), isFalse);
+
+        terminal.resize(cols: 9, rows: 24);
+        expect(_isRowWrapped(terminal, 0), isTrue);
+        expect(_readCellAt(terminal, 0, 8).wide, CellWide.spacerHead);
+        expect(_readCellAt(terminal, 1, 0).content, '界');
+        expect(_readCellAt(terminal, 1, 1).wide, CellWide.spacerTail);
+
+        terminal.resize(cols: 80, rows: 24);
+        final lines = _screenContent(terminal).map((line) => line.trimRight());
+        expect(lines.where((line) => line.isNotEmpty), ['12345678界', 'next']);
+        expect(terminal.cursorPosition, const Position(row: 1, col: 4));
+      });
+
+      test('width changes preserve styled graphemes and linked text', () {
+        terminal.write(
+          utf8.encode(
+            'plain\r\n'
+            '\x1b[1me\u0301\x1b[0m\r\n'
+            '\x1b]8;;https://example.org\x1b\\link\x1b]8;;\x1b\\!\r\n'
+            'end',
+          ),
+        );
+
+        for (final cols in [16, 8, 17, 80]) {
+          terminal.resize(cols: cols, rows: 24);
+          final accent = _readCellAt(terminal, 1, 0);
+          expect(accent.content, 'e\u0301');
+          expect(accent.style.bold, isTrue);
+          expect(_readCellAt(terminal, 2, 3).hasHyperlink, isTrue);
+          expect(_readCellAt(terminal, 2, 4).hasHyperlink, isFalse);
+          expect(_readRowText(terminal, 3), startsWith('end'));
+        }
+      });
+
       test('shrinking rows adjusts cursor position', () {
         final resizedTerminal = Terminal(cols: 10, rows: 5);
         final renderState = RenderState();
@@ -2233,65 +2456,39 @@ void main() {
         expect(renderState.cursor.viewportY, 2);
       });
 
-      test('no content duplication after shrink', () {
+      test('shrinking and growing restores the same screen rows', () {
         final t = Terminal(cols: 10, rows: 6);
         addTearDown(t.dispose);
-        t.write(
-          Uint8List.fromList(
-            'Row_0\r\nRow_1\r\nRow_2\r\nRow_3\r\nRow_4\r\nRow_5\r\n'.codeUnits,
-          ),
-        );
+        final lines = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF'];
+        t.write(utf8.encode(lines.join('\r\n')));
 
         t.resize(cols: 10, rows: 3);
-
-        expect(TerminalDump.hasContentOverlap(t), isFalse);
-      });
-
-      test('shrink-grow cycle preserves screen content', () {
-        final t = Terminal(cols: 10, rows: 6);
-        addTearDown(t.dispose);
-        t.write(
-          Uint8List.fromList(
-            'AAA\r\nBBB\r\nCCC\r\nDDD\r\nEEE\r\nFFF'.codeUnits,
-          ),
-        );
-
-        t.resize(cols: 10, rows: 3);
-        final afterShrink = TerminalDump.screenContent(t)
-            .map((l) => l.trimRight())
-            .where((l) => l.isNotEmpty)
-            .toList();
+        expect(_screenContent(t), ['DDD', 'EEE', 'FFF']);
 
         t.resize(cols: 10, rows: 6);
-        final afterGrow = TerminalDump.screenContent(t)
-            .map((l) => l.trimRight())
-            .where((l) => l.isNotEmpty)
-            .toList();
-
-        expect(afterGrow, containsAllInOrder(afterShrink));
+        expect(_screenContent(t), lines);
       });
 
-      test('multiple resize cycles maintain integrity', () {
+      test('repeated resizes keep the trailing empty cursor row', () {
         final t = Terminal(cols: 10, rows: 8);
         addTearDown(t.dispose);
-        t.write(
-          Uint8List.fromList(
-            'Line0\r\nLine1\r\nLine2\r\nLine3\r\n'
-                    'Line4\r\nLine5\r\nLine6\r\nLine7\r\n'
-                .codeUnits,
-          ),
-        );
+        t.write(utf8.encode(List.generate(8, (i) => 'Line$i\r\n').join()));
 
         t.resize(cols: 10, rows: 4);
-        expect(TerminalDump.hasContentOverlap(t), isFalse);
+        expect(_screenContent(t), ['Line5', 'Line6', 'Line7', '']);
 
         t.resize(cols: 10, rows: 6);
-        expect(TerminalDump.hasContentOverlap(t), isFalse);
+        expect(_screenContent(t), [
+          'Line3',
+          'Line4',
+          'Line5',
+          'Line6',
+          'Line7',
+          '',
+        ]);
 
         t.resize(cols: 10, rows: 2);
-        expect(TerminalDump.hasContentOverlap(t), isFalse);
-
-        expect(TerminalDump.nonEmptyContent(t), ['Line7']);
+        expect(_screenContent(t), ['Line7', '']);
       });
 
       test('column shrink preserves content within new width', () {
@@ -2300,9 +2497,9 @@ void main() {
         t.write(Uint8List.fromList('ABCDEFGHIJ'.codeUnits));
 
         t.resize(cols: 5, rows: 3);
-        final cellA = readCellAt(t, 0, 0);
+        final cellA = _readCellAt(t, 0, 0);
         expect(cellA.content, 'A');
-        final cellE = readCellAt(t, 0, 4);
+        final cellE = _readCellAt(t, 0, 4);
         expect(cellE.content, 'E');
       });
 
@@ -2312,13 +2509,13 @@ void main() {
         t.write(Uint8List.fromList('ABCDE'.codeUnits));
 
         t.resize(cols: 10, rows: 3);
-        final cellA = readCellAt(t, 0, 0);
+        final cellA = _readCellAt(t, 0, 0);
         expect(cellA.content, 'A');
-        final cellE = readCellAt(t, 0, 4);
+        final cellE = _readCellAt(t, 0, 4);
         expect(cellE.content, 'E');
-        final cell5 = readCellAt(t, 0, 5);
+        final cell5 = _readCellAt(t, 0, 5);
         expect(cell5.isEmpty, isTrue);
-        final cell9 = readCellAt(t, 0, 9);
+        final cell9 = _readCellAt(t, 0, 9);
         expect(cell9.isEmpty, isTrue);
       });
     });
@@ -2369,7 +2566,7 @@ void main() {
           addTearDown(t2.dispose);
 
           t1.write(Uint8List.fromList('Terminal One'.codeUnits));
-          final cell = readCellAt(t1, 0, 9);
+          final cell = _readCellAt(t1, 0, 9);
           expect(cell.content, 'O');
           _expectAllCellsEmpty(t2);
         });
@@ -2382,10 +2579,10 @@ void main() {
           t2.write(Uint8List.fromList('Still alive'.codeUnits));
           t1.dispose();
 
-          final cellS = readCellAt(t2, 0, 0);
+          final cellS = _readCellAt(t2, 0, 0);
           expect(cellS.content, 'S');
           t2.write(Uint8List.fromList('\r\nMore data'.codeUnits));
-          final cellM = readCellAt(t2, 1, 0);
+          final cellM = _readCellAt(t2, 1, 0);
           expect(cellM.content, 'M');
         });
       });
@@ -2481,35 +2678,6 @@ void main() {
       });
     });
 
-    group('Formatter', () {
-      test('plain format returns screen content', () {
-        terminal.write(Uint8List.fromList('Hello'.codeUnits));
-        final formatter = Formatter(
-          terminal: terminal,
-          format: .plain,
-          trim: true,
-        );
-        addTearDown(formatter.dispose);
-        expect(formatter.format(), contains('Hello'));
-      });
-
-      test('selection restricts output to the given range', () {
-        terminal.write(Uint8List.fromList('ABCDE\r\nFGHIJ'.codeUnits));
-        final formatter = Formatter(
-          terminal: terminal,
-          format: .plain,
-          selection: Selection.fromRefs(
-            start: GridRef.at(terminal, const Position(row: 0, col: 0)),
-            end: GridRef.at(terminal, const Position(row: 0, col: 2)),
-          ),
-        );
-        addTearDown(formatter.dispose);
-        final text = formatter.format();
-        expect(text, contains('ABC'));
-        expect(text, isNot(contains('FGHIJ')));
-      });
-    });
-
     group('formatSelection', () {
       test('returns null without an active selection', () {
         final text = terminal.formatSelection();
@@ -2519,12 +2687,12 @@ void main() {
 
       test('an explicit selection leaves the active one intact', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
+        terminal.selection = terminal.selectAll();
         final selection = Selection.fromRefs(
           start: GridRef.at(terminal, const Position(row: 0, col: 1)),
           end: GridRef.at(terminal, const Position(row: 0, col: 3)),
         );
 
-        terminal.selection = terminal.selectAll();
         expect(terminal.formatSelection(selection: selection), 'BCD');
         expect(terminal.formatSelection(), 'ABCDE');
 
@@ -2628,7 +2796,7 @@ void main() {
         expect(terminal.formatSelection(), 'ABC');
       });
 
-      test('getter returns active selection', () {
+      test('assignment copies endpoints and expires the input selection', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
         final selection = Selection.fromRefs(
           start: GridRef.at(terminal, const Position(row: 0, col: 0)),
@@ -2636,9 +2804,14 @@ void main() {
         );
         terminal.selection = selection;
 
-        final active = terminal.selection;
+        final active = terminal.selection!;
+        expect(selection.format, throwsStateError);
+        expect(() => active.equal(selection), throwsStateError);
+        expect(() => terminal.selection = selection, throwsStateError);
+        expect(active.format(), 'ABC');
 
-        expect(active?.equal(selection), isTrue);
+        terminal.selection = null;
+        expect(active.format, throwsStateError);
       });
 
       test('setter clears active selection', () {
@@ -2668,6 +2841,57 @@ void main() {
       });
     });
   });
+
+  group('Terminal.write', () {
+    late Terminal terminal;
+
+    setUp(() {
+      terminal = Terminal(cols: 4, rows: 4);
+    });
+
+    tearDown(() {
+      terminal.dispose();
+    });
+
+    test('erasing cells uses the current background only in the range', () {
+      terminal.write(
+        Uint8List.fromList(
+          '\x1b[48;2;1;2;3mABCD\x1b[1;2H\x1b[48;2;4;5;6m\x1b[2X'.codeUnits,
+        ),
+      );
+
+      for (final col in [0, 3]) {
+        final cell = _readCellAt(terminal, 0, col);
+        expect(cell.content, col == 0 ? 'A' : 'D');
+        expect(cell.background, const RgbColor(1, 2, 3));
+      }
+      for (final col in [1, 2]) {
+        final cell = _readCellAt(terminal, 0, col);
+        expect(cell.isEmpty, isTrue);
+        expect(cell.background, const RgbColor(4, 5, 6));
+      }
+    });
+
+    test(
+      'scrolling a region fills the exposed row with the current background',
+      () {
+        terminal.write(
+          Uint8List.fromList(
+            'A\r\nB\r\nC\r\nD\x1b[2;3r\x1b[3;1H\x1b[48;2;4;5;6m\n'.codeUnits,
+          ),
+        );
+
+        expect(_readCellAt(terminal, 0, 0).content, 'A');
+        expect(_readCellAt(terminal, 1, 0).content, 'C');
+        expect(_readCellAt(terminal, 3, 0).content, 'D');
+        for (var col = 0; col < 4; col++) {
+          final cell = _readCellAt(terminal, 2, col);
+          expect(cell.isEmpty, isTrue);
+          expect(cell.background, const RgbColor(4, 5, 6));
+        }
+      },
+    );
+  });
 }
 
 void _expectAllCellsEmpty(Terminal terminal) {
@@ -2677,19 +2901,130 @@ void _expectAllCellsEmpty(Terminal terminal) {
   try {
     rs.update(terminal);
     rowIter.reset(rs);
+    var visitedRows = 0;
     while (rowIter.next()) {
+      visitedRows++;
+      var visitedCells = 0;
       cellIter.reset(rowIter);
       while (cellIter.next()) {
+        visitedCells++;
         expect(
           cellIter.hasText,
           isFalse,
           reason: 'cell at (${rowIter.index}, ${cellIter.col}) should be empty',
         );
       }
+      expect(visitedCells, terminal.geometry.cols);
     }
+    expect(visitedRows, terminal.geometry.rows);
   } finally {
     cellIter.dispose();
     rowIter.dispose();
+    rs.dispose();
+  }
+}
+
+class const _CellSnapshot({
+  required final String content,
+  required final bool hasText,
+  required final CellWide wide,
+  required final Style style,
+  required final bool hasHyperlink,
+  required final RgbColor? background,
+}) {
+  bool get isEmpty => !hasText;
+}
+
+_CellSnapshot _readCellAt(Terminal terminal, int row, int col) {
+  final rs = RenderState();
+  final rows = RowIterator();
+  final cells = CellIterator();
+  try {
+    rs.update(terminal);
+    rows.reset(rs);
+    while (rows.next()) {
+      if (rows.index != row) continue;
+      cells.reset(rows);
+      while (cells.next()) {
+        if (cells.col != col) continue;
+        return _CellSnapshot(
+          content: cells.content,
+          hasText: cells.hasText,
+          wide: cells.wide,
+          style: cells.style,
+          hasHyperlink: cells.hasHyperlink,
+          background: cells.background,
+        );
+      }
+    }
+    throw StateError('Cell ($row, $col) not found');
+  } finally {
+    cells.dispose();
+    rows.dispose();
+    rs.dispose();
+  }
+}
+
+bool _isRowWrapped(Terminal terminal, int row) {
+  final rs = RenderState();
+  final rows = RowIterator();
+  try {
+    rs.update(terminal);
+    rows.reset(rs);
+    while (rows.next()) {
+      if (rows.index == row) return rows.wrap;
+    }
+    throw StateError('Row $row not found');
+  } finally {
+    rows.dispose();
+    rs.dispose();
+  }
+}
+
+String _readRowText(Terminal terminal, int row) {
+  final rs = RenderState();
+  final rows = RowIterator();
+  final cells = CellIterator();
+  try {
+    rs.update(terminal);
+    rows.reset(rs);
+    while (rows.next()) {
+      if (rows.index != row) continue;
+      final buffer = StringBuffer();
+      cells.reset(rows);
+      while (cells.next()) {
+        buffer.write(cells.content);
+      }
+      return buffer.toString();
+    }
+    throw StateError('Row $row not found');
+  } finally {
+    cells.dispose();
+    rows.dispose();
+    rs.dispose();
+  }
+}
+
+List<String> _screenContent(Terminal terminal) {
+  final rs = RenderState();
+  final rows = RowIterator();
+  final cells = CellIterator();
+  try {
+    rs.update(terminal);
+    final lines = <String>[];
+    rows.reset(rs);
+    while (rows.next()) {
+      final buffer = StringBuffer();
+      cells.reset(rows);
+      while (cells.next()) {
+        buffer.write(cells.content);
+      }
+      lines.add(buffer.toString());
+    }
+    return lines;
+  } finally {
+    cells.dispose();
+    rows.dispose();
     rs.dispose();
   }
 }

@@ -58,6 +58,9 @@ final class SelectionGesture(Terminal terminal) {
       terminal._requireHandle(),
       eventHandle,
     );
+    // Only an autoscroll tick can move the viewport. Its result describes
+    // the new viewport, unlike the references passed to earlier events.
+    if (event._type == .autoscrollTick) terminal._generation++;
     return raw == null ? null : Selection._fromRaw(terminal, raw);
   }
 
@@ -69,6 +72,7 @@ final class SelectionGesture(Terminal terminal) {
   void dispose() {
     final terminal = _terminal;
     if (terminal == null) return;
+    terminal._checkAccess();
     bindings.selection.selectionGestureFree(
       _handle,
       terminal._handleOrNull ?? const LibGhosttyHandle.fromAddress(0),
@@ -118,13 +122,13 @@ final class const SelectionGestureBehaviors({
 /// Members other than [dispose] throw [StateError] after disposal. Invalid
 /// option values or options unsupported for this event type throw
 /// [InvalidValueException].
-final class SelectionGestureEvent._(SelectionGestureEventType type) {
+final class SelectionGestureEvent._(final SelectionGestureEventType _type) {
   static final _finalizer = Finalizer(
     bindings.selection.selectionGestureEventFree,
   );
 
   final LibGhosttyHandle _handle = bindings.selection.selectionGestureEventNew(
-    type,
+    _type,
   );
   var _disposed = false;
   GridRef? _ref;
