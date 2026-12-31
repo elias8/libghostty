@@ -46,7 +46,7 @@ final class WasmTerminalBindings(
     maxRetainedVariableLength: 1024 * 1024,
   );
   final _freeTableIndices = <int>[];
-  final _callbacks = <int, Map<TerminalOption, (int index, Function fn)>>{};
+  final _callbacks = <int, Map<TerminalOption, int>>{};
   final _stringBuffers = <int, Map<TerminalOption, _StringBuffer>>{};
   List<_StringBuffer>? _retiredStringBuffers;
   var _writeDepth = 0;
@@ -190,8 +190,8 @@ final class WasmTerminalBindings(
     _exports.ghostty_terminal_free(terminal.value);
     final callbacks = _callbacks.remove(terminal.value);
     if (callbacks != null) {
-      for (final callback in callbacks.values) {
-        _releaseTableIndex(callback.$1);
+      for (final index in callbacks.values) {
+        _releaseTableIndex(index);
       }
     }
     final buffers = _stringBuffers.remove(terminal.value);
@@ -831,24 +831,8 @@ final class WasmTerminalBindings(
   }
 
   @override
-  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) {
-    _setCallback(
-      terminal,
-      .bell,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _) {
-          try {
-            callback!();
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
-  }
+  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) =>
+      _setVoidCallback(terminal, .bell, callback);
 
   @override
   void terminalSetOnClipboardRead(
@@ -858,48 +842,51 @@ final class WasmTerminalBindings(
     _setCallback(
       terminal,
       .clipboardRead,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int readPointer) {
-          try {
-            final mimesPointer = _memory.readPtr(
-              readPointer + _layout.clipboardReadMimes,
-            );
-            final mimesLength = _memory.readU32(
-              readPointer + _layout.clipboardReadMimesLen,
-            );
-            final request = ClipboardReadRequest(
-              location: .fromValue(
-                _memory.readU32(readPointer + _layout.clipboardReadLocation),
-              ),
-              mimes: [
-                for (var i = 0; i < mimesLength; i++)
-                  _readString(mimesPointer + i * _layout.stringSize),
-              ],
-              list:
-                  _memory.readU8(readPointer + _layout.clipboardReadList) != 0,
-              name: _readString(readPointer + _layout.clipboardReadName),
-              granted:
-                  _memory.readU8(readPointer + _layout.clipboardReadGranted) !=
-                  0,
-              canRemember:
-                  _memory.readU8(
-                    readPointer + _layout.clipboardReadCanRemember,
-                  ) !=
-                  0,
-            );
-            _replyClipboardRead(readPointer, callback!(request));
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            _replyClipboardRead(
-              readPointer,
-              const ClipboardReadReply(result: .ioError),
-            );
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
+      callback == null
+          ? null
+          : ((int _, int _, int readPointer) {
+              try {
+                final mimesPointer = _memory.readPtr(
+                  readPointer + _layout.clipboardReadMimes,
+                );
+                final mimesLength = _memory.readU32(
+                  readPointer + _layout.clipboardReadMimesLen,
+                );
+                final request = ClipboardReadRequest(
+                  location: .fromValue(
+                    _memory.readU32(
+                      readPointer + _layout.clipboardReadLocation,
+                    ),
+                  ),
+                  mimes: [
+                    for (var i = 0; i < mimesLength; i++)
+                      _readString(mimesPointer + i * _layout.stringSize),
+                  ],
+                  list:
+                      _memory.readU8(readPointer + _layout.clipboardReadList) !=
+                      0,
+                  name: _readString(readPointer + _layout.clipboardReadName),
+                  granted:
+                      _memory.readU8(
+                        readPointer + _layout.clipboardReadGranted,
+                      ) !=
+                      0,
+                  canRemember:
+                      _memory.readU8(
+                        readPointer + _layout.clipboardReadCanRemember,
+                      ) !=
+                      0,
+                );
+                _replyClipboardRead(readPointer, callback(request));
+              } on Object catch (error, stackTrace) {
+                _errors.capture(error, stackTrace);
+                _replyClipboardRead(
+                  readPointer,
+                  const ClipboardReadReply(result: .ioError),
+                );
+              }
+            }).toJS,
+      const ['i32', 'i32', 'i32'],
     );
   }
 
@@ -911,52 +898,52 @@ final class WasmTerminalBindings(
     _setCallback(
       terminal,
       .clipboardWrite,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int writePointer) {
-          try {
-            final contentsPointer = _memory.readPtr(
-              writePointer + _layout.clipboardWriteContents,
-            );
-            final contentsLength = _memory.readU32(
-              writePointer + _layout.clipboardWriteContentsLen,
-            );
-            final contents = <ClipboardContent>[
-              for (var i = 0; i < contentsLength; i++)
-                _readClipboardContent(
-                  contentsPointer + i * _layout.clipboardContentSize,
-                ),
-            ];
-            final result = callback!(
-              ClipboardWrite(
-                location: .fromValue(
-                  _memory.readU32(
-                    writePointer + _layout.clipboardWriteLocation,
+      callback == null
+          ? null
+          : ((int _, int _, int writePointer) {
+              try {
+                final contentsPointer = _memory.readPtr(
+                  writePointer + _layout.clipboardWriteContents,
+                );
+                final contentsLength = _memory.readU32(
+                  writePointer + _layout.clipboardWriteContentsLen,
+                );
+                final contents = <ClipboardContent>[
+                  for (var i = 0; i < contentsLength; i++)
+                    _readClipboardContent(
+                      contentsPointer + i * _layout.clipboardContentSize,
+                    ),
+                ];
+                final result = callback(
+                  ClipboardWrite(
+                    location: .fromValue(
+                      _memory.readU32(
+                        writePointer + _layout.clipboardWriteLocation,
+                      ),
+                    ),
+                    contents: List.unmodifiable(contents),
+                    name: _readString(
+                      writePointer + _layout.clipboardWriteName,
+                    ),
+                    granted:
+                        _memory.readU8(
+                          writePointer + _layout.clipboardWriteGranted,
+                        ) !=
+                        0,
+                    canRemember:
+                        _memory.readU8(
+                          writePointer + _layout.clipboardWriteCanRemember,
+                        ) !=
+                        0,
                   ),
-                ),
-                contents: List.unmodifiable(contents),
-                name: _readString(writePointer + _layout.clipboardWriteName),
-                granted:
-                    _memory.readU8(
-                      writePointer + _layout.clipboardWriteGranted,
-                    ) !=
-                    0,
-                canRemember:
-                    _memory.readU8(
-                      writePointer + _layout.clipboardWriteCanRemember,
-                    ) !=
-                    0,
-              ),
-            );
-            _replyClipboardWrite(writePointer, result);
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            _replyClipboardWrite(writePointer, .ioError);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
+                );
+                _replyClipboardWrite(writePointer, result);
+              } on Object catch (error, stackTrace) {
+                _errors.capture(error, stackTrace);
+                _replyClipboardWrite(writePointer, .ioError);
+              }
+            }).toJS,
+      const ['i32', 'i32', 'i32'],
     );
   }
 
@@ -965,27 +952,9 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     ValueGetter<ColorScheme?>? callback,
   ) {
-    _setCallback(
-      terminal,
-      .colorScheme,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int outPointer) {
-          try {
-            final value = callback!();
-            if (value == null) return 0;
-            _memory.writeU32(outPointer, value.value);
-            return 1;
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            return 0;
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        results: ['i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setQuery(terminal, .colorScheme, callback, (outPointer, value) {
+      _memory.writeU32(outPointer, value.value);
+    });
   }
 
   @override
@@ -993,27 +962,12 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     DesktopNotificationCallback? callback,
   ) {
-    _setCallback(
-      terminal,
-      .desktopNotification,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer) {
-          try {
-            callback!(
-              DesktopNotification(
-                title: _readString(pointer + _layout.desktopNotificationTitle),
-                body: _readString(pointer + _layout.desktopNotificationBody),
-              ),
-            );
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setEffect(terminal, .desktopNotification, callback, (pointer) {
+      return DesktopNotification(
+        title: _readString(pointer + _layout.desktopNotificationTitle),
+        body: _readString(pointer + _layout.desktopNotificationBody),
+      );
+    });
   }
 
   @override
@@ -1021,54 +975,36 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     ValueGetter<DeviceAttributesResponse?>? callback,
   ) {
-    _setCallback(
-      terminal,
-      .deviceAttributes,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int outPointer) {
-          try {
-            final value = callback!();
-            if (value == null) return 0;
-            _memory.writeU16(outPointer, value.primary.conformanceLevel);
-            final featureCount = value.primary.features.length.clamp(0, 64);
-            for (var i = 0; i < featureCount; i++) {
-              _memory.writeU16(
-                outPointer + _layout.deviceAttrsFeatures + i * 2,
-                value.primary.features[i],
-              );
-            }
-            _memory.writeU32(
-              outPointer + _layout.deviceAttrsNumFeatures,
-              featureCount,
-            );
-            _memory.writeU16(
-              outPointer + _layout.deviceAttrsDeviceType,
-              value.secondary.deviceType,
-            );
-            _memory.writeU16(
-              outPointer + _layout.deviceAttrsFirmwareVersion,
-              value.secondary.firmwareVersion,
-            );
-            _memory.writeU16(
-              outPointer + _layout.deviceAttrsRomCartridge,
-              value.secondary.romCartridge,
-            );
-            _memory.writeU32(
-              outPointer + _layout.deviceAttrsUnitId,
-              value.tertiary.unitId,
-            );
-            return 1;
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            return 0;
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        results: ['i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setQuery(terminal, .deviceAttributes, callback, (outPointer, value) {
+      _memory.writeU16(outPointer, value.primary.conformanceLevel);
+      final featureCount = value.primary.features.length.clamp(0, 64);
+      for (var i = 0; i < featureCount; i++) {
+        _memory.writeU16(
+          outPointer + _layout.deviceAttrsFeatures + i * 2,
+          value.primary.features[i],
+        );
+      }
+      _memory.writeU32(
+        outPointer + _layout.deviceAttrsNumFeatures,
+        featureCount,
+      );
+      _memory.writeU16(
+        outPointer + _layout.deviceAttrsDeviceType,
+        value.secondary.deviceType,
+      );
+      _memory.writeU16(
+        outPointer + _layout.deviceAttrsFirmwareVersion,
+        value.secondary.firmwareVersion,
+      );
+      _memory.writeU16(
+        outPointer + _layout.deviceAttrsRomCartridge,
+        value.secondary.romCartridge,
+      );
+      _memory.writeU32(
+        outPointer + _layout.deviceAttrsUnitId,
+        value.tertiary.unitId,
+      );
+    });
   }
 
   @override
@@ -1077,7 +1013,6 @@ final class WasmTerminalBindings(
     ValueGetter<Uint8List>? callback,
   ) {
     if (callback == null) {
-      _setNull(terminal, TerminalOption.enquiry);
       _clearCallback(terminal, TerminalOption.enquiry);
       _freeStringBuffer(terminal.value, TerminalOption.enquiry);
       return;
@@ -1088,23 +1023,19 @@ final class WasmTerminalBindings(
     _setCallback(
       terminal,
       .enquiry,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int returnPointer, int terminalPointer, int _) {
-          try {
-            final value = callback();
-            _replaceStringData(buffer, value);
-            _memory.writeU32(returnPointer, buffer.pointer);
-            _memory.writeU32(returnPointer + _layout.stringLen, buffer.length);
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            _memory.writeU32(returnPointer, 0);
-            _memory.writeU32(returnPointer + _layout.stringLen, 0);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
+      ((int returnPointer, int terminalPointer, int _) {
+        try {
+          final value = callback();
+          _replaceStringData(buffer, value);
+          _memory.writeU32(returnPointer, buffer.pointer);
+          _memory.writeU32(returnPointer + _layout.stringLen, buffer.length);
+        } on Object catch (error, stackTrace) {
+          _errors.capture(error, stackTrace);
+          _memory.writeU32(returnPointer, 0);
+          _memory.writeU32(returnPointer + _layout.stringLen, 0);
+        }
+      }).toJS,
+      const ['i32', 'i32', 'i32'],
     );
   }
 
@@ -1113,34 +1044,17 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     TerminalProgressCallback? callback,
   ) {
-    _setCallback(
-      terminal,
-      .progressReport,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer) {
-          try {
-            final rawProgress = _memory.readU8(
-              pointer + _layout.terminalProgressReportProgress,
-            );
-            callback!(
-              TerminalProgress(
-                state: .fromValue(
-                  _memory.readU32(
-                    pointer + _layout.terminalProgressReportState,
-                  ),
-                ),
-                progress: rawProgress == 0xff ? null : rawProgress,
-              ),
-            );
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setEffect(terminal, .progressReport, callback, (pointer) {
+      final rawProgress = _memory.readU8(
+        pointer + _layout.terminalProgressReportProgress,
+      );
+      return TerminalProgress(
+        state: .fromValue(
+          _memory.readU32(pointer + _layout.terminalProgressReportState),
+        ),
+        progress: rawProgress == 0xff ? null : rawProgress,
+      );
+    });
   }
 
   @override
@@ -1148,43 +1062,24 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     TerminalProgramStatusCallback? callback,
   ) {
-    _setCallback(
-      terminal,
-      .programStatus,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer) {
-          try {
-            final progress = _memory.readU8(
-              pointer + _layout.terminalProgramStatusProgress,
-            );
-            callback!(
-              TerminalProgramStatus(
-                state: .fromValue(
-                  _memory.readU32(pointer + _layout.terminalProgramStatusState),
-                ),
-                kind: .fromValue(
-                  _memory.readU32(pointer + _layout.terminalProgramStatusKind),
-                ),
-                progress: progress == 0xff ? null : progress,
-                id: _readString(pointer + _layout.terminalProgramStatusId),
-                app: _readString(pointer + _layout.terminalProgramStatusApp),
-                title: _readString(
-                  pointer + _layout.terminalProgramStatusTitle,
-                ),
-                message: _readString(
-                  pointer + _layout.terminalProgramStatusMessage,
-                ),
-              ),
-            );
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setEffect(terminal, .programStatus, callback, (pointer) {
+      final progress = _memory.readU8(
+        pointer + _layout.terminalProgramStatusProgress,
+      );
+      return TerminalProgramStatus(
+        state: .fromValue(
+          _memory.readU32(pointer + _layout.terminalProgramStatusState),
+        ),
+        kind: .fromValue(
+          _memory.readU32(pointer + _layout.terminalProgramStatusKind),
+        ),
+        progress: progress == 0xff ? null : progress,
+        id: _readString(pointer + _layout.terminalProgramStatusId),
+        app: _readString(pointer + _layout.terminalProgramStatusApp),
+        title: _readString(pointer + _layout.terminalProgramStatusTitle),
+        message: _readString(pointer + _layout.terminalProgramStatusMessage),
+      );
+    });
   }
 
   @override
@@ -1192,49 +1087,24 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     TerminalSemanticPromptCallback? callback,
   ) {
-    _setCallback(
-      terminal,
-      .semanticPrompt,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer) {
-          try {
-            final hasExitCode =
-                _memory.readU8(
-                  pointer + _layout.terminalSemanticPromptHasExitCode,
-                ) !=
-                0;
-            callback!(
-              TerminalSemanticPrompt(
-                kind: .fromValue(
-                  _memory.readU32(pointer + _layout.terminalSemanticPromptKind),
-                ),
-                promptKind: .fromValue(
-                  _memory.readU32(
-                    pointer + _layout.terminalSemanticPromptPromptKind,
-                  ),
-                ),
-                exitCode: hasExitCode
-                    ? _memory.readI32(
-                        pointer + _layout.terminalSemanticPromptExitCode,
-                      )
-                    : null,
-                command: _readString(
-                  pointer + _layout.terminalSemanticPromptCommand,
-                ),
-                error: _readString(
-                  pointer + _layout.terminalSemanticPromptError,
-                ),
-              ),
-            );
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setEffect(terminal, .semanticPrompt, callback, (pointer) {
+      final hasExitCode =
+          _memory.readU8(pointer + _layout.terminalSemanticPromptHasExitCode) !=
+          0;
+      return TerminalSemanticPrompt(
+        kind: .fromValue(
+          _memory.readU32(pointer + _layout.terminalSemanticPromptKind),
+        ),
+        promptKind: .fromValue(
+          _memory.readU32(pointer + _layout.terminalSemanticPromptPromptKind),
+        ),
+        exitCode: hasExitCode
+            ? _memory.readI32(pointer + _layout.terminalSemanticPromptExitCode)
+            : null,
+        command: _readString(pointer + _layout.terminalSemanticPromptCommand),
+        error: _readString(pointer + _layout.terminalSemanticPromptError),
+      );
+    });
   }
 
   @override
@@ -1242,183 +1112,99 @@ final class WasmTerminalBindings(
     LibGhosttyHandle terminal,
     ValueSetter<bool>? callback,
   ) {
-    _setCallback(
-      terminal,
-      .renderHold,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int held) {
-          try {
-            callback!(held != 0);
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setEffect(terminal, .renderHold, callback, (held) {
+      return held != 0;
+    });
   }
 
   @override
-  void terminalSetOnReset(LibGhosttyHandle terminal, VoidCallback? callback) {
-    _setCallback(
-      terminal,
-      .reset,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _) {
-          try {
-            callback!();
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+  void terminalSetOnReset(LibGhosttyHandle terminal, VoidCallback? callback) =>
+      _setVoidCallback(terminal, .reset, callback);
+
+  @override
+  void terminalSetOnResizeWindow(
+    LibGhosttyHandle terminal,
+    ValueSetter<TerminalResizeWindowGrid>? callback,
+  ) {
+    _setEffect(terminal, .resizeWindow, callback, (pointer) {
+      final tag = _memory.readU32(pointer + _layout.resizeWindowTag);
+      if (tag != TerminalResizeWindowTag.grid.value) return null;
+      return (
+        rows: _memory.readU16(pointer + _layout.resizeWindowRows),
+        cols: _memory.readU16(pointer + _layout.resizeWindowColumns),
+      );
+    });
   }
 
   @override
   void terminalSetOnPwdChanged(
     LibGhosttyHandle terminal,
     VoidCallback? callback,
-  ) {
-    _setCallback(
-      terminal,
-      .pwdChanged,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _) {
-          try {
-            callback!();
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
-  }
+  ) => _setVoidCallback(terminal, .pwdChanged, callback);
 
   @override
   void terminalSetOnSize(
     LibGhosttyHandle terminal,
     ValueGetter<TerminalSizeInfo?>? callback,
   ) {
-    _setCallback(
-      terminal,
-      .size,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int outPointer) {
-          try {
-            final value = callback!();
-            if (value == null) return 0;
-            _memory.writeU16(outPointer, value.rows);
-            _memory.writeU16(
-              outPointer + _layout.sizeReportColumns,
-              value.columns,
-            );
-            _memory.writeU32(
-              outPointer + _layout.sizeReportCellWidth,
-              value.cellWidth,
-            );
-            _memory.writeU32(
-              outPointer + _layout.sizeReportCellHeight,
-              value.cellHeight,
-            );
-            return 1;
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            return 0;
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        results: ['i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+    _setQuery(terminal, .size, callback, (outPointer, value) {
+      _memory.writeU16(outPointer, value.rows);
+      _memory.writeU16(outPointer + _layout.sizeReportColumns, value.columns);
+      _memory.writeU32(
+        outPointer + _layout.sizeReportCellWidth,
+        value.cellWidth,
+      );
+      _memory.writeU32(
+        outPointer + _layout.sizeReportCellHeight,
+        value.cellHeight,
+      );
+    });
   }
 
   @override
   void terminalSetOnTitleChanged(
     LibGhosttyHandle terminal,
     VoidCallback? callback,
-  ) {
-    _setCallback(
-      terminal,
-      .titleChanged,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _) {
-          try {
-            callback!();
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
-  }
+  ) => _setVoidCallback(terminal, .titleChanged, callback);
 
   @override
   void terminalSetOnUnknownSequence(
     LibGhosttyHandle terminal,
     TerminalUnknownSequenceCallback? callback,
   ) {
-    _setCallback(
-      terminal,
-      .unknownSequence,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer) {
-          try {
-            final tag = TerminalUnknownSequenceTag.fromValue(
-              _memory.readU32(pointer + _layout.unknownSequenceTag),
-            );
-            final value = pointer + _layout.unknownSequenceValue;
-            final (contentOffset, truncatedOffset, terminator) = switch (tag) {
-              .apc => (
-                _layout.unknownStringSequenceContent,
-                _layout.unknownStringSequenceTruncated,
-                null,
+    _setEffect(terminal, .unknownSequence, callback, (pointer) {
+      final tag = TerminalUnknownSequenceTag.fromValue(
+        _memory.readU32(pointer + _layout.unknownSequenceTag),
+      );
+      final value = pointer + _layout.unknownSequenceValue;
+      final (contentOffset, truncatedOffset, terminator) = switch (tag) {
+        .apc => (
+          _layout.unknownStringSequenceContent,
+          _layout.unknownStringSequenceTruncated,
+          null,
+        ),
+        .osc => (
+          _layout.unknownOscSequenceContent,
+          _layout.unknownOscSequenceTruncated,
+          OscTerminator.fromValue(
+            _memory.readU32(value + _layout.unknownOscSequenceTerminator),
+          ),
+        ),
+      };
+      final content = value + contentOffset;
+      final contentPointer = _memory.readPtr(content);
+      final contentLength = _memory.readU32(content + _layout.stringLen);
+      return TerminalUnknownSequence(
+        tag: tag,
+        content: contentPointer == 0 || contentLength == 0
+            ? Uint8List(0)
+            : Uint8List.fromList(
+                _memory.readBytes(contentPointer, contentLength),
               ),
-              .osc => (
-                _layout.unknownOscSequenceContent,
-                _layout.unknownOscSequenceTruncated,
-                OscTerminator.fromValue(
-                  _memory.readU32(value + _layout.unknownOscSequenceTerminator),
-                ),
-              ),
-            };
-            final content = value + contentOffset;
-            final contentPointer = _memory.readPtr(content);
-            final contentLength = _memory.readU32(content + _layout.stringLen);
-            callback!(
-              TerminalUnknownSequence(
-                tag: tag,
-                content: contentPointer == 0 || contentLength == 0
-                    ? Uint8List(0)
-                    : Uint8List.fromList(
-                        _memory.readBytes(contentPointer, contentLength),
-                      ),
-                truncated: _memory.readU8(value + truncatedOffset) != 0,
-                terminator: terminator,
-              ),
-            );
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
-    );
+        truncated: _memory.readU8(value + truncatedOffset) != 0,
+        terminator: terminator,
+      );
+    });
   }
 
   @override
@@ -1429,18 +1215,18 @@ final class WasmTerminalBindings(
     _setCallback(
       terminal,
       .writePty,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int _, int _, int pointer, int length) {
-          try {
-            callback!(Uint8List.fromList(_memory.readBytes(pointer, length)));
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
+      callback == null
+          ? null
+          : ((int _, int _, int pointer, int length) {
+              try {
+                callback(
+                  Uint8List.fromList(_memory.readBytes(pointer, length)),
+                );
+              } on Object catch (error, stackTrace) {
+                _errors.capture(error, stackTrace);
+              }
+            }).toJS,
+      const ['i32', 'i32', 'i32', 'i32'],
     );
   }
 
@@ -1450,7 +1236,6 @@ final class WasmTerminalBindings(
     ValueGetter<String>? callback,
   ) {
     if (callback == null) {
-      _setNull(terminal, TerminalOption.xtversion);
       _clearCallback(terminal, TerminalOption.xtversion);
       _freeStringBuffer(terminal.value, TerminalOption.xtversion);
       return;
@@ -1461,22 +1246,18 @@ final class WasmTerminalBindings(
     _setCallback(
       terminal,
       .xtversion,
-      callback,
-      (reuseIndex) => _registerCallback(
-        ((int returnPointer, int terminalPointer, int _) {
-          try {
-            _replaceStringData(buffer, utf8.encode(callback()));
-            _memory.writeU32(returnPointer, buffer.pointer);
-            _memory.writeU32(returnPointer + _layout.stringLen, buffer.length);
-          } on Object catch (error, stackTrace) {
-            _errors.capture(error, stackTrace);
-            _memory.writeU32(returnPointer, 0);
-            _memory.writeU32(returnPointer + _layout.stringLen, 0);
-          }
-        }).toJS,
-        ['i32', 'i32', 'i32'],
-        reuseIndex: reuseIndex,
-      ),
+      ((int returnPointer, int terminalPointer, int _) {
+        try {
+          _replaceStringData(buffer, utf8.encode(callback()));
+          _memory.writeU32(returnPointer, buffer.pointer);
+          _memory.writeU32(returnPointer + _layout.stringLen, buffer.length);
+        } on Object catch (error, stackTrace) {
+          _errors.capture(error, stackTrace);
+          _memory.writeU32(returnPointer, 0);
+          _memory.writeU32(returnPointer + _layout.stringLen, 0);
+        }
+      }).toJS,
+      const ['i32', 'i32', 'i32'],
     );
   }
 
@@ -1649,9 +1430,10 @@ final class WasmTerminalBindings(
   }
 
   void _clearCallback(LibGhosttyHandle terminal, TerminalOption option) {
+    _setNull(terminal, option);
     final map = _callbacks[terminal.value];
     final previous = map?.remove(option);
-    if (previous != null) _releaseTableIndex(previous.$1);
+    if (previous != null) _releaseTableIndex(previous);
     if (map != null && map.isEmpty) _callbacks.remove(terminal.value);
   }
 
@@ -1873,19 +1655,16 @@ final class WasmTerminalBindings(
     JSFunction function,
     List<String> params, {
     List<String> results = const [],
-    int? reuseIndex,
   }) {
     final wasmFunction = wrapJsAsWasmFunction(function, params, results);
-    final index =
-        reuseIndex ??
-        (_freeTableIndices.isEmpty
-            ? _table.grow(1)
-            : _freeTableIndices.removeLast());
+    final index = _freeTableIndices.isEmpty
+        ? _table.grow(1)
+        : _freeTableIndices.removeLast();
     try {
       _table.set(index, wasmFunction);
       return index;
     } on Object {
-      if (reuseIndex == null) _freeTableIndices.add(index);
+      _freeTableIndices.add(index);
       rethrow;
     }
   }
@@ -2108,14 +1887,85 @@ final class WasmTerminalBindings(
     }
   }
 
+  void _setVoidCallback(
+    LibGhosttyHandle terminal,
+    TerminalOption option,
+    VoidCallback? callback,
+  ) {
+    _setCallback(
+      terminal,
+      option,
+      callback == null
+          ? null
+          : ((int _, int _) {
+              try {
+                callback();
+              } on Object catch (error, stackTrace) {
+                _errors.capture(error, stackTrace);
+              }
+            }).toJS,
+      const ['i32', 'i32'],
+    );
+  }
+
+  void _setQuery<T extends Object>(
+    LibGhosttyHandle terminal,
+    TerminalOption option,
+    ValueGetter<T?>? callback,
+    void Function(int pointer, T value) write,
+  ) {
+    int query(int _, int _, int pointer) {
+      try {
+        final value = callback!();
+        if (value == null) return 0;
+        write(pointer, value);
+        return 1;
+      } on Object catch (error, stackTrace) {
+        _errors.capture(error, stackTrace);
+        return 0;
+      }
+    }
+
+    _setCallback(
+      terminal,
+      option,
+      callback == null ? null : query.toJS,
+      const ['i32', 'i32', 'i32'],
+      results: const ['i32'],
+    );
+  }
+
+  void _setEffect<T extends Object>(
+    LibGhosttyHandle terminal,
+    TerminalOption option,
+    ValueSetter<T>? callback,
+    T? Function(int argument) read,
+  ) {
+    void effect(int _, int _, int argument) {
+      try {
+        final value = read(argument);
+        if (value != null) callback!(value);
+      } on Object catch (error, stackTrace) {
+        _errors.capture(error, stackTrace);
+      }
+    }
+
+    _setCallback(
+      terminal,
+      option,
+      callback == null ? null : effect.toJS,
+      const ['i32', 'i32', 'i32'],
+    );
+  }
+
   void _setCallback(
     LibGhosttyHandle terminal,
     TerminalOption option,
-    Function? callback,
-    int Function(int? reuseIndex) register,
-  ) {
+    JSFunction? callback,
+    List<String> params, {
+    List<String> results = const [],
+  }) {
     if (callback == null) {
-      _setNull(terminal, option);
       _clearCallback(terminal, option);
       return;
     }
@@ -2123,7 +1973,7 @@ final class WasmTerminalBindings(
     // Register a fresh table slot while replacing a callback. Reusing the old
     // slot before terminal_set succeeds would overwrite the live callback and
     // leave no way to restore it if the C call rejects the new value.
-    final index = register(null);
+    final index = _registerCallback(callback, params, results: results);
     try {
       final result = _exports.ghostty_terminal_set(
         terminal.value,
@@ -2135,8 +1985,8 @@ final class WasmTerminalBindings(
       _releaseTableIndex(index);
       rethrow;
     }
-    if (previous != null) _releaseTableIndex(previous.$1);
-    (_callbacks[terminal.value] ??= {})[option] = (index, callback);
+    if (previous != null) _releaseTableIndex(previous);
+    (_callbacks[terminal.value] ??= {})[option] = index;
   }
 
   void _setColor(

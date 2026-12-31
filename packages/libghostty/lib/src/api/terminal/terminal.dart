@@ -482,13 +482,11 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Fires synchronously during [write]. Set to null to ignore bell events.
   set onBell(VoidCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnBell(
-      handle,
-      value == null ? null : callbacks._bellTrampoline,
-    );
-    callbacks._bell = value;
+    final handle = _callbackHandle(_callbackOwner?._bell, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnBell(handle, _dispatchFor(value)?.bell);
+    }
+    _callbackOwner?._bell = value;
   }
 
   /// Registers a callback for clipboard reads requested by terminal content.
@@ -498,13 +496,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// a [ClipboardReadReply]. Include only the formats it may read. Set the
   /// callback to null to refuse all reads.
   set onClipboardRead(ClipboardReadCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnClipboardRead(
-      handle,
-      value == null ? null : callbacks._clipboardReadTrampoline,
-    );
-    callbacks._clipboardRead = value;
+    final handle = _callbackHandle(_callbackOwner?._clipboardRead, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnClipboardRead(
+        handle,
+        _dispatchFor(value)?.clipboardRead,
+      );
+    }
+    _callbackOwner?._clipboardRead = value;
   }
 
   /// Registers a callback for clipboard writes requested by terminal content.
@@ -522,13 +521,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// };
   /// ```
   set onClipboardWrite(ClipboardWriteCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnClipboardWrite(
-      handle,
-      value == null ? null : callbacks._clipboardWriteTrampoline,
-    );
-    callbacks._clipboardWrite = value;
+    final handle = _callbackHandle(_callbackOwner?._clipboardWrite, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnClipboardWrite(
+        handle,
+        _dispatchFor(value)?.clipboardWrite,
+      );
+    }
+    _callbackOwner?._clipboardWrite = value;
   }
 
   /// Registers a callback for color scheme queries (CSI ? 996 n).
@@ -536,13 +536,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return the current [ColorScheme], or null to silently ignore the query.
   /// Fires synchronously during [write].
   set onColorScheme(ValueGetter<ColorScheme?>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnColorScheme(
-      handle,
-      value == null ? null : callbacks._colorSchemeTrampoline,
-    );
-    callbacks._colorScheme = value;
+    final handle = _callbackHandle(_callbackOwner?._colorScheme, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnColorScheme(
+        handle,
+        _dispatchFor(value)?.colorScheme,
+      );
+    }
+    _callbackOwner?._colorScheme = value;
   }
 
   /// Registers a callback for OSC 9 and OSC 777 desktop notifications.
@@ -551,13 +552,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// how to display them. Fires synchronously during [write]. Set to null to
   /// ignore notifications.
   set onDesktopNotification(DesktopNotificationCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnDesktopNotification(
-      handle,
-      value == null ? null : callbacks._desktopNotificationTrampoline,
-    );
-    callbacks._desktopNotification = value;
+    final handle = _callbackHandle(_callbackOwner?._desktopNotification, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnDesktopNotification(
+        handle,
+        _dispatchFor(value)?.desktopNotification,
+      );
+    }
+    _callbackOwner?._desktopNotification = value;
   }
 
   /// Registers a callback for device attributes queries (CSI c / > c / = c).
@@ -565,13 +567,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return a [DeviceAttributesResponse], or null to silently ignore the query.
   /// Fires synchronously during [write].
   set onDeviceAttributes(ValueGetter<DeviceAttributesResponse?>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnDeviceAttributes(
-      handle,
-      value == null ? null : callbacks._deviceAttributesTrampoline,
-    );
-    callbacks._deviceAttributes = value;
+    final handle = _callbackHandle(_callbackOwner?._deviceAttributes, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnDeviceAttributes(
+        handle,
+        _dispatchFor(value)?.deviceAttributes,
+      );
+    }
+    _callbackOwner?._deviceAttributes = value;
   }
 
   /// Registers a callback for ENQ character (0x05).
@@ -579,13 +582,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return the response bytes to write back to the PTY. Return an empty list
   /// to send no response. Fires synchronously during [write].
   set onEnquiry(ValueGetter<Uint8List>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnEnquiry(
-      handle,
-      value == null ? null : callbacks._enquiryTrampoline,
-    );
-    callbacks._enquiry = value;
+    final handle = _callbackHandle(_callbackOwner?._enquiry, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnEnquiry(
+        handle,
+        _dispatchFor(value)?.enquiry,
+      );
+    }
+    _callbackOwner?._enquiry = value;
   }
 
   /// Registers a callback for validated OSC 7501 program status reports.
@@ -593,26 +597,28 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// The strings in each report are copied and remain valid after the
   /// callback returns. Set to null to ignore reports.
   set onProgramStatus(TerminalProgramStatusCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnProgramStatus(
-      handle,
-      value == null ? null : callbacks._programStatusTrampoline,
-    );
-    callbacks._programStatus = value;
+    final handle = _callbackHandle(_callbackOwner?._programStatus, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnProgramStatus(
+        handle,
+        _dispatchFor(value)?.programStatus,
+      );
+    }
+    _callbackOwner?._programStatus = value;
   }
 
   /// Registers a callback for OSC 9;4 progress reports.
   ///
   /// Fires synchronously during [write]. Set to null to ignore reports.
   set onProgressReport(TerminalProgressCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnProgressReport(
-      handle,
-      value == null ? null : callbacks._progressReportTrampoline,
-    );
-    callbacks._progressReport = value;
+    final handle = _callbackHandle(_callbackOwner?._progressReport, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnProgressReport(
+        handle,
+        _dispatchFor(value)?.progressReport,
+      );
+    }
+    _callbackOwner?._progressReport = value;
   }
 
   /// Called synchronously during [write] when the working directory changes.
@@ -620,13 +626,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Read [pwd] in the callback. OSC 7 reports a URI. OSC 9 and OSC 1337
   /// typically report a path.
   set onPwdChanged(VoidCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnPwdChanged(
-      handle,
-      value == null ? null : callbacks._pwdChangedTrampoline,
-    );
-    callbacks._pwdChanged = value;
+    final handle = _callbackHandle(_callbackOwner?._pwdChanged, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnPwdChanged(
+        handle,
+        _dispatchFor(value)?.pwdChanged,
+      );
+    }
+    _callbackOwner?._pwdChanged = value;
   }
 
   /// Called when the program starts or ends synchronized output (mode 2026).
@@ -637,13 +644,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   ///
   /// Calling [modeSet] directly does not invoke this callback.
   set onRenderHold(ValueSetter<bool>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnRenderHold(
-      handle,
-      value == null ? null : callbacks._renderHoldTrampoline,
-    );
-    callbacks._renderHold = value;
+    final handle = _callbackHandle(_callbackOwner?._renderHold, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnRenderHold(
+        handle,
+        _dispatchFor(value)?.renderHold,
+      );
+    }
+    _callbackOwner?._renderHold = value;
   }
 
   /// Registers a callback after the program performs a full terminal reset.
@@ -651,13 +659,28 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Fires synchronously during [write] when the program sends RIS (`ESC c`).
   /// It does not fire for [reset]. Set to null to ignore reset events.
   set onReset(VoidCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnReset(
-      handle,
-      value == null ? null : callbacks._resetTrampoline,
-    );
-    callbacks._reset = value;
+    final handle = _callbackHandle(_callbackOwner?._reset, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnReset(handle, _dispatchFor(value)?.reset);
+    }
+    _callbackOwner?._reset = value;
+  }
+
+  /// Called synchronously when the program requests a new text area size
+  /// in cells (`CSI 8 ; rows ; columns t`).
+  ///
+  /// Zero means to keep that dimension. The request leaves the window and
+  /// terminal unchanged. Decide whether to honor it before calling [resize].
+  /// Set to null to ignore requests.
+  set onResizeWindow(ValueSetter<TerminalResizeWindowGrid>? value) {
+    final handle = _callbackHandle(_callbackOwner?._resizeWindow, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnResizeWindow(
+        handle,
+        _dispatchFor(value)?.resizeWindow,
+      );
+    }
+    _callbackOwner?._resizeWindow = value;
   }
 
   /// Registers a callback for shell integration events reported through
@@ -666,13 +689,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Command and error strings are copied and remain valid after the callback
   /// returns. Set to null to ignore these events.
   set onSemanticPrompt(TerminalSemanticPromptCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnSemanticPrompt(
-      handle,
-      value == null ? null : callbacks._semanticPromptTrampoline,
-    );
-    callbacks._semanticPrompt = value;
+    final handle = _callbackHandle(_callbackOwner?._semanticPrompt, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnSemanticPrompt(
+        handle,
+        _dispatchFor(value)?.semanticPrompt,
+      );
+    }
+    _callbackOwner?._semanticPrompt = value;
   }
 
   /// Registers a callback for XTWINOPS size queries (CSI 14/16/18 t).
@@ -680,13 +704,11 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Return a [TerminalSizeInfo] with the current geometry, or null to
   /// silently ignore the query. Fires synchronously during [write].
   set onSize(ValueGetter<TerminalSizeInfo?>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnSize(
-      handle,
-      value == null ? null : callbacks._sizeTrampoline,
-    );
-    callbacks._size = value;
+    final handle = _callbackHandle(_callbackOwner?._size, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnSize(handle, _dispatchFor(value)?.size);
+    }
+    _callbackOwner?._size = value;
   }
 
   /// Registers a callback for title changes via OSC 0 or OSC 2.
@@ -694,13 +716,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// Read the new [title] inside the callback. Fires synchronously during
   /// [write].
   set onTitleChanged(VoidCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnTitleChanged(
-      handle,
-      value == null ? null : callbacks._titleChangedTrampoline,
-    );
-    callbacks._titleChanged = value;
+    final handle = _callbackHandle(_callbackOwner?._titleChanged, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnTitleChanged(
+        handle,
+        _dispatchFor(value)?.titleChanged,
+      );
+    }
+    _callbackOwner?._titleChanged = value;
   }
 
   /// Registers a callback for unsupported string sequences.
@@ -722,13 +745,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// };
   /// ```
   set onUnknownSequence(TerminalUnknownSequenceCallback? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnUnknownSequence(
-      handle,
-      value == null ? null : callbacks._unknownSequenceTrampoline,
-    );
-    callbacks._unknownSequence = value;
+    final handle = _callbackHandle(_callbackOwner?._unknownSequence, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnUnknownSequence(
+        handle,
+        _dispatchFor(value)?.unknownSequence,
+      );
+    }
+    _callbackOwner?._unknownSequence = value;
   }
 
   /// Receives bytes to send back to the running program.
@@ -741,13 +765,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// the program can request a size report or query a mode. Title queries
   /// also require [setTitleReports].
   set onWritePty(ValueSetter<Uint8List>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnWritePty(
-      handle,
-      value == null ? null : callbacks._writePtyTrampoline,
-    );
-    callbacks._writePty = value;
+    final handle = _callbackHandle(_callbackOwner?._writePty, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnWritePty(
+        handle,
+        _dispatchFor(value)?.writePty,
+      );
+    }
+    _callbackOwner?._writePty = value;
   }
 
   /// Registers a callback for XTVERSION queries (CSI > q).
@@ -756,13 +781,14 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// string to use the default "libghostty" identifier. Fires synchronously
   /// during [write].
   set onXtversion(ValueGetter<String>? value) {
-    final handle = _mutatingHandle();
-    final callbacks = _callbacks;
-    bindings.terminal.terminalSetOnXtversion(
-      handle,
-      value == null ? null : callbacks._xtversionTrampoline,
-    );
-    callbacks._xtversion = value;
+    final handle = _callbackHandle(_callbackOwner?._xtversion, value);
+    if (handle != null) {
+      bindings.terminal.terminalSetOnXtversion(
+        handle,
+        _dispatchFor(value)?.xtversion,
+      );
+    }
+    _callbackOwner?._xtversion = value;
   }
 
   /// Current 256-color palette with any active OSC 4 overrides applied.
@@ -951,9 +977,6 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     );
   }
 
-  _TerminalCallbacks get _callbacks =>
-      _callbackOwner ??= _TerminalCallbacks(this);
-
   LibGhosttyHandle? get _handleOrNull => _disposed ? null : _handle;
 
   /// Compresses eligible scrollback storage without changing terminal data.
@@ -996,8 +1019,6 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   void dispose() {
     if (_disposed) return;
     bindings.terminal.terminalFree(_requireExclusiveHandle());
-    // JS keeps a dereferenced weak target alive until the current job ends.
-    if (keepsDereferencedTargetsAliveForJob) _callbackOwner?.clear();
     _callbackOwner = null;
     _finalizer.detach(this);
     _disposed = true;
@@ -1425,6 +1446,12 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
   /// ```
   int? writeUntilGround(Uint8List data) => _write(data, untilGround: true);
 
+  // Validate every assignment, even when the dispatcher stays installed.
+  LibGhosttyHandle? _callbackHandle(Function? previous, Function? next) {
+    final handle = _mutatingHandle();
+    return (previous == null) == (next == null) ? null : handle;
+  }
+
   void _changeContent(void Function(LibGhosttyHandle) operation) {
     final handle = _mutatingHandle();
     _activeCalls++;
@@ -1478,6 +1505,13 @@ final class Terminal._fromHandle(final LibGhosttyHandle _handle)
     } finally {
       Error.throwWithStackTrace(error, stackTrace);
     }
+  }
+
+  // A first registration creates the owner before the setter stores its
+  // handler. Clearing an unset callback leaves the owner unallocated.
+  WeakReference<Terminal>? _dispatchFor(Function? value) {
+    if (value == null) return null;
+    return (_callbackOwner ??= _TerminalCallbacks(this))._dispatch;
   }
 
   // References obtained in a callback may already be stale. Invalidate them

@@ -240,6 +240,11 @@ final class Layouts._(
   late final int terminalProgressReportState;
   late final int terminalProgressReportProgress;
 
+  // GhosttyTerminalResizeWindow
+  late final int resizeWindowTag;
+  late final int resizeWindowRows;
+  late final int resizeWindowColumns;
+
   // GhosttyTerminalModeConfig
   late final int terminalModeConfigSize;
   late final int terminalModeConfigMode;
@@ -625,6 +630,12 @@ final class Layouts._(
     terminalProgressReportSize = struct.size;
     terminalProgressReportState = struct['state'];
     terminalProgressReportProgress = struct['progress'];
+
+    struct = _Struct(types, 'GhosttyTerminalResizeWindow');
+    resizeWindowTag = struct['tag'];
+    final grid = _Struct(types, 'GhosttyTerminalResizeWindowGrid');
+    resizeWindowRows = struct['value'] + grid['rows'];
+    resizeWindowColumns = struct['value'] + grid['columns'];
 
     struct = _Struct(types, 'GhosttyTerminalModeConfig');
     terminalModeConfigSize = struct.size;

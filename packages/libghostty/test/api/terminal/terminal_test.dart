@@ -948,13 +948,18 @@ void main() {
         expect(events, [true, false, true, false]);
       });
 
-      test('reports synchronized output start and end', () {
-        final events = <bool>[];
-        terminal.onRenderHold = events.add;
+      test('uses the current callback at each boundary in one write', () {
+        final events = <String>[];
+        terminal.onRenderHold = (held) {
+          events.add('first $held');
+          terminal.onRenderHold = (held) {
+            events.add('second $held');
+            terminal.onRenderHold = null;
+          };
+        };
+        terminal.write(utf8.encode('\x1b[?2026h\x1b[?2026l' * 2));
 
-        terminal.write(Uint8List.fromList('\x1b[?2026h\x1b[?2026l'.codeUnits));
-
-        expect(events, [true, false]);
+        expect(events, ['first true', 'second false']);
       });
     });
 
@@ -967,6 +972,42 @@ void main() {
 
         expect(count, 1);
       });
+    });
+
+    group('onResizeWindow', () {
+      test('reports unsigned grid requests without resizing the terminal', () {
+        final original = terminal.geometry;
+        final requests = <TerminalResizeWindowGrid>[];
+        terminal.onResizeWindow = requests.add;
+
+        terminal.write(
+          utf8.encode('\x1b[8;30;100t\x1b[8;0;65535t\x1b[8;40000t'),
+        );
+
+        expect(requests, [
+          (rows: 30, cols: 100),
+          (rows: 0, cols: 65535),
+          (rows: 40000, cols: 0),
+        ]);
+        expect(terminal.geometry, original);
+      });
+
+      test(
+        'propagates errors and allows replacing and clearing the handler',
+        () {
+          final failure = StateError('resize');
+          final request = utf8.encode('\x1b[8;30;100t');
+          terminal.onResizeWindow = (_) => throw failure;
+          expect(() => terminal.write(request), throwsA(same(failure)));
+
+          var calls = 0;
+          terminal.onResizeWindow = (_) => calls++;
+          terminal.write(request);
+          terminal.onResizeWindow = null;
+          terminal.write(request);
+          expect(calls, 1);
+        },
+      );
     });
 
     group('xtChecksumReport / xtChecksumExtension', () {
@@ -1216,21 +1257,22 @@ void main() {
         );
       });
 
-      test('rethrows the first of multiple callback errors', () {
+      test('runs the replacement handler and rethrows the first error', () {
         final first = StateError('first failure');
-        final second = StateError('second failure');
-        final errors = [first, second].iterator;
+        var replacementCalls = 0;
         terminal.onBell = () {
-          errors.moveNext();
-          throw errors.current;
+          terminal.onBell = () {
+            replacementCalls++;
+            throw StateError('second failure');
+          };
+          throw first;
         };
 
         expect(
           () => terminal.write(Uint8List.fromList([0x07, 0x07])),
           throwsA(same(first)),
         );
-
-        expect(errors.moveNext(), isFalse);
+        expect(replacementCalls, 1);
       });
 
       test('finishes terminal mutation before rethrowing', () {

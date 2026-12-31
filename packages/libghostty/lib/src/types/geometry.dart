@@ -144,6 +144,9 @@ final class const TerminalGeometry({
       other.heightPx == heightPx;
 }
 
+/// Requested text area in cells. Zero keeps the current size on that axis.
+typedef TerminalResizeWindowGrid = ({int rows, int cols});
+
 /// Terminal size in cells and pixels for XTWINOPS size query responses.
 ///
 /// Return this from a terminal size callback to respond to CSI 14/16/18 t

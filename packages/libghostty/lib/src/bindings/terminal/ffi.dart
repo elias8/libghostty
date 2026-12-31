@@ -736,21 +736,8 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
       terminalKittySet(() => _setU64(terminal, .kittyImageStorageLimit, limit));
 
   @override
-  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) {
-    final callable = callback == null
-        ? null
-        : NativeCallable<native.TerminalBellFnFunction>.isolateLocal((
-            native.Terminal terminal,
-            Pointer<Void> userdata,
-          ) {
-            try {
-              callback();
-            } on Object catch (error, stackTrace) {
-              _errors.capture(error, stackTrace);
-            }
-          });
-    _replaceCallback(terminal, .bell, callable);
-  }
+  void terminalSetOnBell(LibGhosttyHandle terminal, VoidCallback? callback) =>
+      _setVoidCallback(terminal, .bell, callback);
 
   @override
   void terminalSetOnClipboardRead(
@@ -1097,6 +1084,32 @@ final class FfiTerminalBindings({final Allocator _callbackAllocator = calloc})
   @override
   void terminalSetOnReset(LibGhosttyHandle terminal, VoidCallback? callback) =>
       _setVoidCallback(terminal, .reset, callback);
+
+  @override
+  void terminalSetOnResizeWindow(
+    LibGhosttyHandle terminal,
+    ValueSetter<TerminalResizeWindowGrid>? callback,
+  ) {
+    final callable = callback == null
+        ? null
+        : NativeCallable<native.TerminalResizeWindowFnFunction>.isolateLocal((
+            native.Terminal _,
+            Pointer<Void> _,
+            Pointer<native.TerminalResizeWindow> pointer,
+          ) {
+            try {
+              final request = pointer.ref;
+              if (request.tagAsInt != TerminalResizeWindowTag.grid.value) {
+                return;
+              }
+              final grid = request.value.grid;
+              callback((rows: grid.rows, cols: grid.columns));
+            } on Object catch (error, stackTrace) {
+              _errors.capture(error, stackTrace);
+            }
+          });
+    _replaceCallback(terminal, .resizeWindow, callable);
+  }
 
   @override
   void terminalSetOnPwdChanged(
