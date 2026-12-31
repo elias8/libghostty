@@ -12,14 +12,13 @@ import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/rendering/kitty_image_cache.dart';
 import 'package:flterm/src/rendering/kitty_placement_cache.dart';
 import 'package:flterm/src/rendering/paint_state.dart';
-import 'package:flterm/src/rendering/painters/kitty_graphics_painter.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart'
     show KittyGraphics, LibGhostty, Terminal;
 
 void main() {
-  group('KittyGraphicsPainter golden', () {
+  group('KittyPlacementCache', () {
     Future<ui.Image> imageFromRgba(Uint8List rgba, int width, int height) {
       final completer = Completer<ui.Image>();
       ui.decodeImageFromPixels(
@@ -88,13 +87,16 @@ void main() {
             z: 0,
           ),
         ];
-        final painter = KittyGraphicsPainter(
+        final painter = KittyPlacementCache(
           state: stateFor(cols: 80, rows: 80),
-          cache: cache,
-          snapshots: snapshots,
+          images: cache,
         );
 
-        captured = await paint(width: 80, height: 80, draw: painter.paint);
+        captured = await paint(
+          width: 80,
+          height: 80,
+          draw: (canvas) => painter.paint(canvas, snapshots),
+        );
       });
       await expectLater(
         captured,
@@ -135,23 +137,15 @@ void main() {
         ];
 
         final state = stateFor(cols: 80, rows: 80);
-        final below = KittyGraphicsPainter(
-          state: state,
-          cache: cache,
-          snapshots: belowSnapshots,
-        );
-        final above = KittyGraphicsPainter(
-          state: state,
-          cache: cache,
-          snapshots: aboveSnapshots,
-        );
+        final painter = KittyPlacementCache(state: state, images: cache);
+        final snapshots = [...belowSnapshots, ...aboveSnapshots];
 
         captured = await paint(
           width: 80,
           height: 80,
           draw: (canvas) {
-            below.paint(canvas);
-            above.paint(canvas);
+            painter.paint(canvas, snapshots, end: 1);
+            painter.paint(canvas, snapshots, start: 1);
           },
         );
       });
@@ -203,13 +197,16 @@ void main() {
             z: 1,
           ),
         ];
-        final painter = KittyGraphicsPainter(
+        final painter = KittyPlacementCache(
           state: stateFor(cols: 80, rows: 80),
-          cache: cache,
-          snapshots: snapshots,
+          images: cache,
         );
 
-        captured = await paint(width: 80, height: 80, draw: painter.paint);
+        captured = await paint(
+          width: 80,
+          height: 80,
+          draw: (canvas) => painter.paint(canvas, snapshots),
+        );
       });
       await expectLater(
         captured,
@@ -255,13 +252,16 @@ void main() {
             z: 0,
           ),
         ];
-        final painter = KittyGraphicsPainter(
+        final painter = KittyPlacementCache(
           state: stateFor(cols: 64, rows: 64),
-          cache: cache,
-          snapshots: snapshots,
+          images: cache,
         );
 
-        captured = await paint(width: 64, height: 64, draw: painter.paint);
+        captured = await paint(
+          width: 64,
+          height: 64,
+          draw: (canvas) => painter.paint(canvas, snapshots),
+        );
       });
       await expectLater(
         captured,
