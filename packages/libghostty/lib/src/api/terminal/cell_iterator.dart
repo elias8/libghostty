@@ -4,7 +4,8 @@ part of 'terminal.dart';
 ///
 /// Reuse the iterator across rows and frames. Call [reset] for each row,
 /// then use [next] to walk the row or [select] to jump to a column. The
-/// getters describe the current cell.
+/// getters describe the current cell. You can read [contentEnd] as soon
+/// as you call [reset], before moving to the first cell.
 ///
 /// Moving the row iterator or updating the render state invalidates the
 /// current cell. Reading it throws [StateError] until you call [reset]
@@ -26,7 +27,9 @@ part of 'terminal.dart';
 /// ```
 final class CellIterator() {
   static const _styleSlots = 32;
-  // Native packed rows only bind the cursor when a getter needs it.
+  // A slot owns mutable style words only after its first styled read.
+  static final _unusedStyle = CellStyleWords();
+  // Packed rows only bind the cursor when a getter needs it.
   static const _unbound = -2;
   // The unbound counter stays at zero and can never match -1.
   static final _unboundVersion = _CellVersion();
@@ -49,11 +52,7 @@ final class CellIterator() {
   var _graphemeLen = 0;
   var _styleCacheValid = false;
   final _styleIds = Uint16List(_styleSlots);
-  final _styles = List.generate(
-    _styleSlots,
-    (_) => CellStyleWords(),
-    growable: false,
-  );
+  final _styles = List.filled(_styleSlots, _unusedStyle);
 
   var _col = -1;
   var _bindingCol = -1;
@@ -116,6 +115,29 @@ final class CellIterator() {
     );
   }
 
+  /// The column where you can stop scanning for content.
+  ///
+  /// Columns from this index to the end of the row are default blanks.
+  /// Spaces, wide character spacers and explicit backgrounds are preserved.
+  /// Selection and other overlays can extend beyond this bound.
+  ///
+  /// Read once per row after [reset]. Each call scans trailing blanks
+  /// without moving the iterator. If the iterator cannot rule out content
+  /// in the last column, it returns the full row width.
+  int get contentEnd {
+    _ensureCurrent();
+    var end = _rowIterator!._renderState!._cols;
+    if (_packedAddress == 0) return end;
+    while (end > 0) {
+      final col = end - 1;
+      final address = _packedAddress + col * PackedCell.size;
+      final cell = readCurrentCell(address, _rawCells.webCells, col);
+      if (!cell.isDefaultBlank) break;
+      end = col;
+    }
+    return end;
+  }
+
   /// The cell's foreground color after looking up any palette index.
   ///
   /// A null value means the cell uses the terminal's default foreground.
@@ -136,6 +158,7 @@ final class CellIterator() {
       final cell = _packedCell;
       if (!cell.hasGrapheme) return cell.codepoint == 0 ? 0 : 1;
     }
+
     if (!_metadataValid) _refreshMetadata();
     // Packed clusters need a separate query only when their length is read.
     if (_graphemeLen < 0) {
@@ -222,10 +245,9 @@ final class CellIterator() {
 
   bool get _metadataValid => _metadataCol == _col;
   bool get _rawCellsAvailable => _rawLength >= 0;
-  bool get _useNativeAddress => usesNativeCellAddress && _packedAddress != 0;
 
-  // Only next and select set an address, after checking the column.
-  // JavaScript indexes the row by column. Check its lifetime first.
+  // Native and Wasm set an address only after positioning. JavaScript
+  // indexes a copied row by column, so it must check the column directly.
   @pragma('vm:prefer-inline')
   @pragma('wasm:prefer-inline')
   bool get _hasPackedCell {
@@ -240,6 +262,24 @@ final class CellIterator() {
   PackedCellReader get _packedCell =>
       readCurrentCell(_cellAddress, _rawCells.webCells, _col);
 
+  /// Copies the foreground and background of plain truecolor text.
+  ///
+  /// On success, writes opaque `0xAARRGGBB` colors to `colors[0]` and
+  /// `colors[1]`. A zero background means the terminal default.
+  ///
+  /// Returns false and leaves [colors] unchanged if the foreground is not
+  /// RGB, the background uses the palette, or the style has other attributes.
+  /// Read [style] in those cases.
+  ///
+  /// Throws [RangeError] if the colors fit this form but [colors] has
+  /// fewer than two elements.
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  bool copyPlainRgb(Uint32List colors) {
+    final id = styleId;
+    return id != 0 && _styleWords(id).copyPlainRgb(colors);
+  }
+
   /// Releases the iterator. Calling this more than once is safe.
   ///
   /// All other operations throw [StateError] after disposal.
@@ -247,10 +287,7 @@ final class CellIterator() {
     if (_disposed) return;
     _disposed = true;
     _unbind();
-    _bindingCol = -1;
     _rawCells.webCells = null;
-    _clearRawCells();
-    _invalidate();
     bindings.render.rowCellsFree(_handle);
     _finalizer.detach(this);
   }
@@ -278,20 +315,18 @@ final class CellIterator() {
     if (_disposed) throw StateError('CellIterator has been disposed');
     rowIterator._ensurePositioned();
     _unbind();
-    _clearRawCells();
     _styleCacheValid = false;
     _invalidate();
     final available = bindings.render.rowIteratorGetRawCells(
       rowIterator._handle,
       _rawCells,
     );
-    if (available) {
-      _rawLength = _rawCells.length;
-      _packedAddress = _rawCells.packedAddressFor(
-        rowIterator._renderState!._cols,
-      );
-    }
-    if (_useNativeAddress) {
+    // A partial view cannot account for every column. Use the scalar
+    // iterator for the whole row in that case.
+    final cols = rowIterator._renderState!._cols;
+    _rawLength = available && _rawCells.length == cols ? cols : -1;
+    _packedAddress = _rawCells.packedAddressFor(cols);
+    if (_packedAddress != 0) {
       _bindingCol = _unbound;
     } else {
       bindings.render.rowCellsInit(_handle, rowIterator._handle);
@@ -305,6 +340,7 @@ final class CellIterator() {
       _checkedVersion = version.value;
     }
     _col = -1;
+    _cellAddress = 0;
   }
 
   /// Moves to the zero-based column [col] in the current row.
@@ -312,17 +348,18 @@ final class CellIterator() {
   /// The next call to [next] advances from that column.
   ///
   /// Throws [InvalidValueException] if [col] is out of range.
+  @pragma('vm:prefer-inline')
   void select(int col) {
     _ensureCurrent();
-    if (col < 0 || col > 0xffff || (_useNativeAddress && col >= _rawLength)) {
+    if (col < 0 || col > 0xffff || (_packedAddress != 0 && col >= _rawLength)) {
       throw const InvalidValueException();
     }
-    if (!_useNativeAddress) {
+    if (_packedAddress == 0) {
       bindings.render.rowCellsSelect(_handle, col);
       _bindingCol = col;
+      _invalidate();
     }
     _moveTo(col);
-    _invalidate();
   }
 
   @pragma('vm:prefer-inline')
@@ -336,6 +373,7 @@ final class CellIterator() {
   // version. Only the original row and render generations decide validity.
   @pragma('vm:never-inline')
   @pragma('wasm:prefer-inline')
+  @pragma('dart2js:tryInline')
   void _validateCurrent() {
     final rowIterator = _rowIterator;
     if (rowIterator == null ||
@@ -347,7 +385,7 @@ final class CellIterator() {
     if (usesCellAddress) _checkedVersion = _cellVersion.value;
   }
 
-  @pragma('vm:prefer-inline')
+  @pragma('vm:never-inline')
   @pragma('wasm:prefer-inline')
   RawCellData get _metadata {
     if (!_metadataValid) _refreshMetadata();
@@ -356,14 +394,14 @@ final class CellIterator() {
 
   // Keep the metadata and binding fallbacks out of the packed getters so
   // dart2js can inline the packed flag reads in a cell scan.
-  @pragma('vm:prefer-inline')
+  @pragma('vm:never-inline')
   bool get _unpackedHasHyperlink {
     final data = _metadata;
     if (_rawCellsAvailable) return data.hasHyperlink;
     return bindings.render.cellGetHasHyperlink(_fallbackCell!);
   }
 
-  @pragma('vm:prefer-inline')
+  @pragma('vm:never-inline')
   bool get _unpackedIsProtected {
     final data = _metadata;
     if (_rawCellsAvailable) return data.isProtected;
@@ -410,12 +448,6 @@ final class CellIterator() {
     }
   }
 
-  void _clearRawCells() {
-    _rawLength = -1;
-    _packedAddress = 0;
-    _cellAddress = 0;
-  }
-
   void _invalidate() {
     _fallbackCell = null;
     _metadataCol = -1;
@@ -423,22 +455,19 @@ final class CellIterator() {
   }
 
   bool _nextFromBindings() {
-    // A short packed view can still have scalar cells after its last entry.
-    if (_rawLength == _rowIterator!._renderState!._cols) {
-      return false;
-    }
-    _ensureBindingPosition();
+    if (_rawCellsAvailable) return false;
     if (!bindings.render.rowCellsNext(_handle)) return false;
-    _bindingCol++;
-    _clearRawCells();
     _col++;
+    _bindingCol = _col;
     _invalidate();
     return true;
   }
 
   void _refreshFallback() {
-    _clearRawCells();
     _ensureBindingPosition();
+    _rawLength = -1;
+    _packedAddress = 0;
+    _cellAddress = 0;
     final rowCell = bindings.render.rowCellsGetSummary(_handle);
     final rawCell = rowCell.rawCell;
     _graphemeLen = rowCell.graphemeLen;
@@ -477,7 +506,12 @@ final class CellIterator() {
     if (_styleIds[slot] != id) {
       _ensureBindingPosition();
       // Set the ID last so a failed lookup leaves the previous entry intact.
-      bindings.render.rowCellsGetStyle(_handle, _styles[slot]);
+      var words = _styles[slot];
+      if (identical(words, _unusedStyle)) {
+        words = CellStyleWords();
+        _styles[slot] = words;
+      }
+      bindings.render.rowCellsGetStyle(_handle, words);
       _styleIds[slot] = id;
     }
     return _styles[slot];

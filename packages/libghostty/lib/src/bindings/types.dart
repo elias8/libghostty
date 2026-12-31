@@ -20,9 +20,6 @@ typedef RawOscUnknownCommandData = ({
 void checkCode(Result code, {String? operation}) =>
     checkResultCode(code.value, operation: operation);
 
-/// A C function result: the result code paired with a value.
-typedef CResult<T> = (Result code, T value);
-
 /// Scalar cell metadata captured by one boundary query.
 typedef RawCellSummary = ({int codepoint, int styleId, CellWide wide});
 
