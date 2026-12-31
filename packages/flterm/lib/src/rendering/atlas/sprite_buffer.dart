@@ -1,50 +1,20 @@
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 import 'dart:ui';
 
 import 'atlas_entry.dart';
 import 'shaped_paragraph_cache.dart';
 
-/// A shaped text run that must be painted through Flutter's paragraph shaper.
-///
-/// Used for terminal text where ligatures matter. These runs are not atlas
-/// entries because Flutter does not expose glyph IDs, and caching arbitrary
-/// source strings as atlas images causes unbounded native image growth.
-final class const ShapedRun._(
-  final Paragraph paragraph,
-  final Offset offset,
-  final Rect clip,
-  final ShapedParagraphLease? _lease,
-) {
-  const new({
-    required Paragraph paragraph,
-    required Offset offset,
-    required Rect clip,
-  }) : this._(paragraph, offset, clip, null);
-
-  new leased({
-    required ShapedParagraphLease lease,
-    required Offset offset,
-    required Rect clip,
-  }) : this._(lease.paragraph, offset, clip, lease);
-
-  void dispose() {
-    final lease = _lease;
-    if (lease == null) {
-      paragraph.dispose();
-    } else {
-      lease.release();
-    }
-  }
-}
-
-/// Row-retained shaped text runs.
-///
-/// Dirty rows replace only their own paragraph runs. Clean rows keep their
-/// already laid-out paragraphs so repaint does not require reshaping.
-final class ShapedRunBuffer() {
+/// Text laid out once per row and reused until the row changes.
+final class ShapedRunBuffer() with _PictureBands {
+  static const _minimumRuns = 64;
+  static const _empty = <ShapedRun>[];
   List<List<ShapedRun>> _rows = const [];
   var _activeRuns = 0;
   var _currentRow = -1;
+
+  @override
+  int get _rowCount => _rows.length;
 
   int get count => _activeRuns;
 
@@ -52,33 +22,32 @@ final class ShapedRunBuffer() {
 
   void add(ShapedRun run) {
     assert(_currentRow >= 0, 'add() called outside beginRow/endRow');
-    _rows[_currentRow].add(run);
+    final row = _rows[_currentRow];
+    if (identical(row, _empty)) {
+      _rows[_currentRow] = [run];
+    } else {
+      row.add(run);
+    }
     _activeRuns++;
   }
 
   void beginRow(int row) {
     _currentRow = row;
-    final runs = _rows[row];
-    _activeRuns -= runs.length;
-    for (final run in runs) {
-      run.dispose();
-    }
-    runs.clear();
+    _activeRuns -= _clearRow(_rows[row]);
+    _invalidateBand(row);
   }
 
   void configure(int rowCount) {
-    _disposeRows();
+    for (final row in _rows) {
+      _clearRow(row);
+    }
+    _configureBands(rowCount);
+    _rows = rowCount == 0 ? const [] : List.filled(rowCount, _empty);
     _activeRuns = 0;
     _currentRow = -1;
-    _rows = List.generate(rowCount, (_) => <ShapedRun>[]);
   }
 
-  void dispose() {
-    _disposeRows();
-    _rows = const [];
-    _activeRuns = 0;
-    _currentRow = -1;
-  }
+  void dispose() => configure(0);
 
   void endRow() {
     assert(_currentRow >= 0, 'endRow() without beginRow()');
@@ -89,14 +58,106 @@ final class ShapedRunBuffer() {
     assert(_currentRow < 0, 'seal() called before endRow()');
   }
 
-  void _disposeRows() {
-    for (final row in _rows) {
-      for (final run in row) {
-        run.dispose();
-      }
-      row.clear();
+  void paint(Canvas canvas) {
+    if (_useBands(count >= _minimumRuns)) {
+      _paintBands(canvas, _paintRows);
+    } else if (count != 0) {
+      _paintRows(canvas, 0, _rows.length);
     }
-    _activeRuns = 0;
+  }
+
+  void _paintRows(Canvas canvas, int start, int end) {
+    for (var i = start; i < end; i++) {
+      for (final run in _rows[i]) {
+        canvas.save();
+        canvas.clipRect(run.clip, doAntiAlias: false);
+        if (run.scale == 1) {
+          canvas.drawParagraph(run.paragraph, run.offset);
+        } else {
+          canvas.translate(run.offset.dx, run.offset.dy);
+          canvas.scale(run.scale);
+          canvas.drawParagraph(run.paragraph, Offset.zero);
+        }
+        canvas.restore();
+      }
+    }
+  }
+
+  static int _clearRow(List<ShapedRun> row) {
+    final count = row.length;
+    if (count == 0) return 0;
+    for (final run in row) {
+      run.dispose();
+    }
+    row.clear();
+    return count;
+  }
+}
+
+/// Reuse recorded commands during sparse edits. Pictures retain the draw
+/// data even when changing a row moves later rows in the packed buffer.
+/// Each bit in the dirty mask covers one band of rows. Draw changed
+/// bands directly and cache only the ones that stayed unchanged.
+mixin _PictureBands {
+  static const _maxBands = 4;
+  var _bandHeight = 8;
+  var _dirtyBands = 0;
+  List<Picture?> _bands = const [];
+
+  int get _rowCount;
+
+  void _configureBands(int rows) {
+    _clearBands();
+    _dirtyBands = 0;
+    _bandHeight = max(8, (rows + _maxBands - 1) ~/ _maxBands);
+  }
+
+  void _invalidateBand(int row) {
+    final i = row ~/ _bandHeight;
+    _dirtyBands |= 1 << i;
+    if (_bands.isEmpty) return;
+    _bands[i]?.dispose();
+    _bands[i] = null;
+  }
+
+  void _clearBands() {
+    for (final picture in _bands) {
+      picture?.dispose();
+    }
+    _bands = const [];
+  }
+
+  bool _useBands(bool eligible) {
+    if (eligible && _dirtyBands != (1 << _bandCount) - 1) return true;
+    if (_bands.isNotEmpty) _clearBands();
+    _dirtyBands = 0;
+    return false;
+  }
+
+  int get _bandCount => (_rowCount + _bandHeight - 1) ~/ _bandHeight;
+
+  void _paintBands(Canvas canvas, void Function(Canvas, int, int) draw) {
+    if (_bands.isEmpty) _bands = List.filled(_bandCount, null);
+    for (var i = 0; i < _bands.length; i++) {
+      var picture = _bands[i];
+      if (picture == null) {
+        final start = i * _bandHeight;
+        final end = min(start + _bandHeight, _rowCount);
+        if (_dirtyBands & (1 << i) != 0) {
+          draw(canvas, start, end);
+          continue;
+        }
+        final recorder = PictureRecorder();
+        try {
+          draw(Canvas(recorder), start, end);
+          picture = _bands[i] = recorder.endRecording();
+        } finally {
+          if (recorder.isRecording) recorder.endRecording().dispose();
+        }
+      }
+      canvas.drawPicture(picture);
+    }
+    _dirtyBands = 0;
   }
 }
 

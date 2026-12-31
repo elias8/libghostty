@@ -116,24 +116,28 @@ class AtlasTexture({
       if (batchRecorder.isRecording) batchRecorder.endRecording().dispose();
     }
 
-    final publicationRecorder = PictureRecorder();
+    PictureRecorder? publicationRecorder;
     Picture? publication;
     var committed = false;
     try {
-      final canvas = Canvas(publicationRecorder);
-      for (final source in _sourceBatches) {
-        canvas.drawPicture(source);
+      // The first batch already contains the entire texture.
+      if (_sourceBatches.isNotEmpty) {
+        publicationRecorder = PictureRecorder();
+        final canvas = Canvas(publicationRecorder);
+        for (final source in _sourceBatches) {
+          canvas.drawPicture(source);
+        }
+        canvas.drawPicture(batch);
+        publication = publicationRecorder.endRecording();
       }
-      canvas.drawPicture(batch);
-      publication = publicationRecorder.endRecording();
-      final nextImage = publication.toImageSync(_width, _height);
+      final nextImage = (publication ?? batch).toImageSync(_width, _height);
       final previousImage = _image;
       _sourceBatches.add(batch);
       _image = nextImage;
       committed = true;
       previousImage?.dispose();
     } finally {
-      if (publicationRecorder.isRecording) {
+      if (publicationRecorder != null && publicationRecorder.isRecording) {
         publicationRecorder.endRecording().dispose();
       }
       publication?.dispose();

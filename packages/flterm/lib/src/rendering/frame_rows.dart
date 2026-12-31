@@ -62,13 +62,6 @@ final class _RowBuilder({
   late CellMetrics _metrics;
   var _inverseDpr = 1.0;
   int? _backgroundAlpha;
-  late ParagraphStyle _paragraphStyle;
-  TerminalTheme? _paragraphStyleTheme;
-  TerminalTheme? _lastTextStyleTheme;
-  TextStyle? _lastTextStyle;
-  var _lastTextStyleForeground = 0;
-  var _lastTextStyleBold = false;
-  var _lastTextStyleItalic = false;
   var _preedit = const _PreeditText.empty();
   _PreeditRange? _preeditRange;
   LinkSnapshot _links = .empty;
@@ -105,15 +98,6 @@ final class _RowBuilder({
         theme.backgroundOpacityCells && theme.backgroundOpacity < 1.0
         ? theme.backgroundOpacityAlpha
         : null;
-    if (!identical(theme, _paragraphStyleTheme)) {
-      _paragraphStyle = ParagraphStyle(
-        fontSize: theme.fontSize,
-        fontFamily: theme.fontFamily,
-        textAlign: .start,
-        textDirection: TextDirection.ltr,
-      );
-      _paragraphStyleTheme = theme;
-    }
   }
 
   bool rebuildRow(
@@ -392,35 +376,16 @@ final class _RowBuilder({
             (theme.fontSize * _italicOverhangFontSizeFactor).ceilToDouble(),
           )
         : 0.0;
-    final lease = _atlas.paragraphs.acquire(
+    final run = _atlas.paragraphs.acquire(
       text,
       foreground: _foregroundArgb,
       bold: _style.bold,
       italic: _style.italic,
-      create: () =>
-          (ParagraphBuilder(_paragraphStyle)
-                ..pushStyle(_textStyle())
-                ..addText(text)
-                ..pop())
-              .build()
-            ..layout(const ParagraphConstraints(width: .infinity)),
+      x: textX,
+      baselineY: _y + _metrics.baseline,
+      clip: Rect.fromLTWH(coreX, _y, coreWidth + overhang, _metrics.cellHeight),
     );
-    final paragraph = lease.paragraph;
-    _sprites.shaped.add(
-      ShapedRun.leased(
-        lease: lease,
-        offset: Offset(
-          textX,
-          _y + _metrics.baseline - paragraph.alphabeticBaseline,
-        ),
-        clip: Rect.fromLTWH(
-          coreX,
-          _y,
-          coreWidth + overhang,
-          _metrics.cellHeight,
-        ),
-      ),
-    );
+    _sprites.shaped.add(run);
   }
 
   void _flushBackgroundRun(int endCol) {
@@ -437,8 +402,17 @@ final class _RowBuilder({
   void _flushForeground() {
     if (_operatorCodepoints.isEmpty) return;
 
-    if (_operatorCodepoints.length == 1) {
-      _emitCodepoint(_operatorCodepoints.first, x: _operatorX);
+    if (_operatorCodepoints.length == 1 ||
+        _atlas.paragraphs
+            .operatorSpacing(bold: _style.bold, italic: _style.italic)
+            .isNaN) {
+      // Proportional punctuation needs a separate origin for each cell.
+      for (var i = 0; i < _operatorCodepoints.length; i++) {
+        _emitCodepoint(
+          _operatorCodepoints[i],
+          x: _operatorX + i * _metrics.cellWidth,
+        );
+      }
     } else {
       for (
         var start = 0;
@@ -580,38 +554,6 @@ final class _RowBuilder({
 
     _backgroundRunArgb = _backgroundArgb;
     _backgroundStart = _column;
-  }
-
-  TextStyle _textStyle() {
-    final foreground = _foregroundArgb;
-    final style = _style;
-    final theme = _state.theme;
-    final bold = style.bold;
-    final italic = style.italic;
-    final cached = _lastTextStyle;
-    if (cached != null &&
-        identical(theme, _lastTextStyleTheme) &&
-        foreground == _lastTextStyleForeground &&
-        bold == _lastTextStyleBold &&
-        italic == _lastTextStyleItalic) {
-      return cached;
-    }
-
-    final textStyle = TextStyle(
-      color: Color(foreground),
-      fontSize: theme.fontSize,
-      fontFamily: theme.fontFamily,
-      decoration: TextDecoration.none,
-      fontWeight: bold ? .bold : theme.fontWeight,
-      fontStyle: italic ? .italic : .normal,
-      fontFamilyFallback: theme.fontFamilyFallback,
-      fontFeatures: const [FontFeature.enable('liga')],
-    );
-    _lastTextStyleTheme = theme;
-    _lastTextStyleForeground = foreground;
-    _lastTextStyleBold = bold;
-    _lastTextStyleItalic = italic;
-    return _lastTextStyle = textStyle;
   }
 
   void _writeCell({required RowSelectionRange? selection}) {

@@ -22,6 +22,12 @@ final class DirectGlyph(
   @override final double bearingX,
   @override final double bearingY,
 ) extends Glyph {
+  static final _whiteMask = Paint()
+    ..colorFilter = const ColorFilter.mode(
+      Color(0xFFFFFFFF),
+      BlendMode.modulate,
+    );
+
   final Rect _source = Offset.zero & extent;
   final _tintPaint = Paint();
   var _tintArgb = 0xFFFFFFFF;
@@ -53,7 +59,16 @@ final class DirectGlyph(
     canvas.translate(x + bearingX * inverseDpr, y + bearingY * inverseDpr);
     canvas.scale(inverseDpr);
     canvas.clipRect(_source, doAntiAlias: false);
-    final paint = tint ?? _tintPaint;
+    final glyphPaint = tint ?? _tintPaint;
+    // Rasterize the white decoration into a mask, as the atlas does. Skia can
+    // blend analytic path coverage differently if it draws straight to the
+    // destination, even with an opaque white tint.
+    final paint =
+        lane == .decoration &&
+            _tintArgb == 0xFFFFFFFF &&
+            glyphPaint.colorFilter == null
+        ? _whiteMask
+        : glyphPaint;
     if (paint.colorFilter == null) {
       canvas.drawPicture(_picture);
     } else {

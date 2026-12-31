@@ -16,6 +16,8 @@ import '../rendering/helpers/font_loader.dart' show loadBundledFonts;
 
 void main() {
   group('TerminalSelectionHandles golden', () {
+    setUpAll(loadBundledFonts);
+
     const start = SelectionHandleLayout(
       anchor: Offset(16, 80),
       leading: true,
@@ -36,7 +38,6 @@ void main() {
       WidgetTester tester,
       TargetPlatform platform,
     ) async {
-      await loadBundledFonts();
       final controls = platform == TargetPlatform.android
           ? materialTextSelectionHandleControls
           : selectionCupertinoHandleControls;
