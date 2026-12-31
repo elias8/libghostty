@@ -428,7 +428,7 @@ final class ViewAttachment._(
     if (focused) {
       _textInput.ensureAttached();
     } else {
-      _textInput.hide();
+      _textInput.detach();
     }
   }
 
