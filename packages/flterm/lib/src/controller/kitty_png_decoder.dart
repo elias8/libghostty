@@ -1,7 +1,6 @@
-import 'dart:typed_data';
-
-import 'package:image/image.dart' show decodePng;
 import 'package:libghostty/libghostty.dart';
+
+import '../kitty_png_decoder.dart';
 
 var _installed = false;
 
@@ -11,16 +10,5 @@ var _installed = false;
 void installDefaultKittyPngDecoder() {
   if (_installed) return;
   _installed = true;
-  LibGhostty.setPngDecoder(_decodePng);
-}
-
-DecodedImage? _decodePng(Uint8List bytes) {
-  final decoded = decodePng(bytes);
-  if (decoded == null) return null;
-  final rgba = decoded.convert(format: .uint8, numChannels: 4);
-  return DecodedImage(
-    width: rgba.width,
-    height: rgba.height,
-    rgba: rgba.toUint8List(),
-  );
+  LibGhostty.setPngDecoder(decodeKittyPng);
 }

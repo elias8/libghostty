@@ -65,19 +65,6 @@ void main() {
         );
       }
 
-      void applyImagePressure(
-        KittyImageCache cache,
-        Terminal terminal, {
-        required int firstId,
-        required int lastId,
-      }) {
-        for (var imageId = firstId; imageId <= lastId; imageId++) {
-          terminal.write(transmitPixel(id: imageId, rgb: [imageId, 0, 0]));
-          cache.lookup(KittyGraphics.of(terminal)!.image(imageId)!);
-          cache.evict({1, imageId});
-        }
-      }
-
       late Terminal terminal;
 
       setUp(() {
@@ -306,6 +293,105 @@ void main() {
         expect(decodedPixels.last, [0x40, 0x50, 0x60, 0xff]);
       });
 
+      testWidgets(
+        'RGB staging tracks use and expires during unrelated decodes',
+        (tester) async {
+          final buffers = <Uint8List>[];
+          final callbacks = <ui.ImageDecoderCallback>[];
+          final cache = KittyImageCache(
+            onImageReady: () {},
+            decodeImage: (pixels, _, _, _, callback) {
+              buffers.add(pixels);
+              callbacks.add(callback);
+            },
+          );
+          addTearDown(cache.dispose);
+
+          void upload(int id, {bool rgba = false}) {
+            final format = rgba ? 32 : 24;
+            final payload = base64Encode([id, 0, 0, if (rgba) 255]);
+            terminal.write(
+              Uint8List.fromList(
+                '\x1b_Ga=t,f=$format,s=1,v=1,i=$id;$payload\x1b\\'.codeUnits,
+              ),
+            );
+            cache.lookup(KittyGraphics.of(terminal)!.image(id)!);
+          }
+
+          ui.Image complete() {
+            final recorder = ui.PictureRecorder();
+            ui.Canvas(recorder)
+                .drawColor(const ui.Color(0xffffffff), ui.BlendMode.src);
+            final picture = recorder.endRecording();
+            final image = picture.toImageSync(1, 1);
+            picture.dispose();
+            callbacks.removeAt(0)(image);
+            return image;
+          }
+
+          upload(1);
+          final initial = buffers.single;
+          complete();
+          await tester.pump(const Duration(milliseconds: 700));
+          upload(2);
+          upload(3); // Queued pixels cannot overwrite the active decoder input.
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(buffers.last, same(initial));
+          expect(initial, [2, 0, 0, 255]);
+          complete();
+          expect(buffers.last, same(initial));
+          expect(initial, [3, 0, 0, 255]);
+          complete();
+
+          await tester.pump(const Duration(milliseconds: 2100));
+          upload(4);
+          final recent = buffers.last;
+          expect(recent, isNot(same(initial)));
+          complete();
+
+          // RGBA does not borrow RGB staging, even with a queued RGB upload.
+          await tester.pump(const Duration(milliseconds: 700));
+          upload(5, rgba: true);
+          complete();
+          await tester.pump(const Duration(milliseconds: 700));
+          upload(6, rgba: true);
+          upload(7);
+          await tester.pump(const Duration(milliseconds: 1400));
+          expect(buffers.last, [6, 0, 0, 255]);
+          complete();
+          expect(buffers.last, isNot(same(recent)));
+          expect(buffers.last, [7, 0, 0, 255]);
+
+          cache.dispose();
+          expect(complete().debugDisposed, isTrue);
+          await tester.pump(const Duration(seconds: 3));
+        },
+      );
+
+      test('evicting the last image releases RGB staging storage', () async {
+        final buffers = <Uint8List>[];
+        late ui.ImageDecoderCallback complete;
+        final cache = KittyImageCache(
+          onImageReady: () {},
+          decodeImage: (pixels, _, _, _, callback) {
+            buffers.add(pixels);
+            complete = callback;
+          },
+        );
+        addTearDown(cache.dispose);
+        terminal.write(transmitPixel(id: 1, rgb: [1, 2, 3]));
+        final image = KittyGraphics.of(terminal)!.image(1)!;
+        cache.lookup(image);
+        final first = await testImage();
+        complete(first);
+        cache.evict(const {});
+        expect(first.debugDisposed, isTrue);
+
+        cache.lookup(image);
+        expect(buffers.last, isNot(same(buffers.first)));
+        complete(await testImage());
+      });
+
       test('bounds concurrent decodes while newer images arrive', () {
         final callbacks = <ui.ImageDecoderCallback>[];
         final cache = KittyImageCache(
@@ -383,7 +469,11 @@ void main() {
           addTearDown(cache.dispose);
           terminal.write(transmitPixel(id: 1, rgb: [1, 0, 0]));
           cache.lookup(KittyGraphics.of(terminal)!.image(1)!);
-          applyImagePressure(cache, terminal, firstId: 2, lastId: 120);
+          for (var imageId = 2; imageId <= 120; imageId++) {
+            terminal.write(transmitPixel(id: imageId, rgb: [imageId, 0, 0]));
+            cache.lookup(KittyGraphics.of(terminal)!.image(imageId)!);
+            cache.evict({1, imageId});
+          }
 
           callbacks.single(await testImage());
 
@@ -499,6 +589,26 @@ void main() {
 
         expect(cache.lookupById(8), isA<KittyImagePending>());
       });
+
+      test(
+        'a failed synchronous notification keeps the decoded image owned',
+        () async {
+          terminal.write(transmitPixel(id: 7, rgb: [255, 0, 0]));
+          final decoded = await testImage();
+          final old = await testImage();
+          final cache = KittyImageCache(
+            onImageReady: () => throw StateError('notification failed'),
+            decodeImage: (_, _, _, _, callback) => callback(decoded),
+          )..putReady(7, old, generation: -1);
+          addTearDown(cache.dispose);
+          final image = KittyGraphics.of(terminal)!.image(7)!;
+          expect(() => cache.lookup(image), throwsStateError);
+          expect(old.debugDisposed, isTrue);
+          expect((cache.lookup(image) as KittyImageReady).image, same(decoded));
+          cache.dispose();
+          expect(decoded.debugDisposed, isTrue);
+        },
+      );
 
       test('retries an image after the decoder throws synchronously', () {
         var decodeCalls = 0;

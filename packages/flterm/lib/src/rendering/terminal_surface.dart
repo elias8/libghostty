@@ -18,7 +18,6 @@ import 'painters/background_painter.dart';
 import 'painters/cursor_painter.dart';
 import 'painters/decoration_painter.dart';
 import 'painters/emoji_painter.dart';
-import 'painters/kitty_graphics_painter.dart';
 import 'painters/shaped_run_painter.dart';
 import 'painters/sprite_painter.dart';
 import 'painters/terminal_text_painter.dart';
@@ -70,15 +69,9 @@ final class TerminalSurface({
   final _state = PaintState(theme, metrics);
   final SpriteBuffer _sprites;
   final _kittyImageCache = KittyImageCache(onImageReady: onImageReady);
-  final List<KittyPlacementSnapshot> _kittyBelowBackground = [];
-  final List<KittyPlacementSnapshot> _kittyBelowText = [];
-  final List<KittyPlacementSnapshot> _kittyAboveText = [];
   late final ShapedRunPainter _shapedRunPainter;
   late final BackgroundPainter _backgroundPainter;
   late final DecorationPainter _decorationPainter;
-  late final KittyGraphicsPainter _kittyBelowBackgroundPainter;
-  late final KittyGraphicsPainter _kittyBelowTextPainter;
-  late final KittyGraphicsPainter _kittyAboveTextPainter;
   late final KittyPlacementCache _kittyPlacementCache;
   late EmojiPainter _emojiPainter;
   late SpritePainter _spritePainter;
@@ -116,21 +109,6 @@ final class TerminalSurface({
     _kittyPlacementCache = KittyPlacementCache(
       state: _state,
       images: _kittyImageCache,
-    );
-    _kittyBelowBackgroundPainter = KittyGraphicsPainter(
-      state: _state,
-      cache: _kittyImageCache,
-      snapshots: _kittyBelowBackground,
-    );
-    _kittyBelowTextPainter = KittyGraphicsPainter(
-      state: _state,
-      cache: _kittyImageCache,
-      snapshots: _kittyBelowText,
-    );
-    _kittyAboveTextPainter = KittyGraphicsPainter(
-      state: _state,
-      cache: _kittyImageCache,
-      snapshots: _kittyAboveText,
     );
     _bindAtlas(atlas);
   }
@@ -195,6 +173,7 @@ final class TerminalSurface({
     if (presentation == _PresentationPhase.disposed) return;
     _presentation = _PresentationPhase.disposed;
     if (presentation case _HeldPicture(:final picture)) picture.dispose();
+    _kittyPlacementCache.clear();
     _kittyImageCache.dispose();
     _frameBuilder.dispose();
     _sprites.dispose();
@@ -510,9 +489,9 @@ final class TerminalSurface({
   }
 
   void _paint(Canvas canvas) {
-    _kittyBelowBackgroundPainter.paint(canvas);
+    _kittyPlacementCache.paintLayer(canvas, .belowBackground);
     _backgroundPainter.paint(canvas);
-    _kittyBelowTextPainter.paint(canvas);
+    _kittyPlacementCache.paintLayer(canvas, .belowText);
     _underlinePainter.paint(canvas);
     _textPainter.paint(canvas);
     _shapedRunPainter.paint(canvas);
@@ -520,7 +499,7 @@ final class TerminalSurface({
     _cursorPainter.paint(canvas);
     _emojiPainter.paint(canvas);
     _decorationPainter.paint(canvas);
-    _kittyAboveTextPainter.paint(canvas);
+    _kittyPlacementCache.paintLayer(canvas, .aboveText);
   }
 
   void _prepare(Terminal terminal, {LinkSnapshot linkSnapshot = .empty}) {
@@ -538,21 +517,7 @@ final class TerminalSurface({
     );
     final graphics = KittyGraphics.of(terminal);
     _graphicsParticipated |= graphics != null && graphics.generation != 0;
-    if (!_kittyPlacementCache.sync(graphics, geometryDirty: terminalDirty)) {
-      return;
-    }
-    _kittyBelowBackground.clear();
-    _kittyBelowText.clear();
-    _kittyAboveText.clear();
-    for (final snapshot in _kittyPlacementCache.snapshots) {
-      if (snapshot.z >= 0) {
-        _kittyAboveText.add(snapshot);
-      } else if (snapshot.z < -1 << 30) {
-        _kittyBelowBackground.add(snapshot);
-      } else {
-        _kittyBelowText.add(snapshot);
-      }
-    }
+    _kittyPlacementCache.sync(terminal, _frameBuilder.renderState);
   }
 
   void _rebindAtlas(AtlasLease nextLease) {

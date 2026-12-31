@@ -80,6 +80,7 @@ class FrameBuilder(
   final RowIterator _rows;
   final CellIterator _cells;
   final RenderState _renderState;
+  RenderState get renderState => _renderState;
   final RowDirtyTracker _dirtyRows;
   final Map<RenderRowId, _DecodedRow> _decodedRows = {};
   var _slotIds = <RenderRowId?>[];

@@ -1,148 +1,197 @@
 import 'dart:ui';
 
 import 'package:libghostty/libghostty.dart';
-import 'package:meta/meta.dart';
 
 import 'kitty_image_cache.dart';
 import 'paint_state.dart';
 
-/// Caches paint-safe snapshots of Kitty graphics placements.
-///
-/// Libghostty generations invalidate protocol content, while terminal geometry
-/// invalidates resolved placement rectangles. Unchanged inputs avoid placement
-/// iteration, image lookup, sorting, and image eviction.
+/// Paints the image rectangles resolved by the same snapshot as the text.
 final class KittyPlacementCache({
   required final PaintState _state,
   required final KittyImageCache _images,
 }) {
-  final Set<int> _liveImageIds = {};
-  final List<KittyPlacementSnapshot> _snapshots = [];
+  Set<int> _liveImageIds = const {};
+  List<KittyPlacementSnapshot> _snapshots = const [];
   _SnapshotKey? _key;
+  Terminal? _terminal;
+  TerminalScreen? _screen;
+  var _belowBackgroundEnd = 0;
+  var _belowTextEnd = 0;
+
+  late final _paint = Paint()..filterQuality = .low;
+
+  void paintLayer(Canvas canvas, ImageLayer layer) {
+    final (start, end) = range(layer);
+    paint(canvas, _snapshots, start: start, end: end);
+  }
+
+  /// Clips and draws a slice of a placement snapshot in z order.
+  void paint(
+    Canvas canvas,
+    List<KittyPlacementSnapshot> snapshots, {
+    int start = 0,
+    int? end,
+  }) {
+    final limit = end ?? snapshots.length;
+    if (start == limit) return;
+    final width = _state.cols * _state.metrics.cellWidth;
+    final height = _state.rows * _state.metrics.cellHeight;
+    if (width <= 0 || height <= 0) return;
+
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(0, 0, width, height));
+    for (var i = start; i < limit; i++) {
+      final snap = snapshots[i];
+      final image = _images.imageForPaint(snap.imageId, snap.imageGeneration);
+      if (image != null) {
+        canvas.drawImageRect(image, snap.src, snap.dst, _paint);
+      }
+    }
+    canvas.restore();
+  }
 
   /// Placement snapshots ordered by signed z-index, then image ID.
-  Iterable<KittyPlacementSnapshot> get snapshots => _snapshots;
+  List<KittyPlacementSnapshot> get snapshots => _snapshots;
 
-  /// Refreshes snapshots from [graphics] when protocol or geometry inputs have
-  /// changed.
-  ///
-  /// [geometryDirty] must be true after terminal mutations that can change
-  /// placement render information without changing Kitty storage generation.
-  ///
-  /// Returns whether callers must rebuild their paint-order buckets.
-  bool sync(KittyGraphics? graphics, {required bool geometryDirty}) {
-    if (graphics == null) {
-      final changed = _key != null || _snapshots.isNotEmpty;
-      _clear();
-      _images.evict(_liveImageIds);
-      _key = null;
-      return changed;
-    }
+  /// Ranges of the z-sorted snapshot, without materializing three more lists.
+  (int start, int end) range(ImageLayer layer) => switch (layer) {
+    .belowBackground => (0, _belowBackgroundEnd),
+    .belowText => (_belowBackgroundEnd, _belowTextEnd),
+    .aboveText => (_belowTextEnd, _snapshots.length),
+  };
 
-    final key = _SnapshotKey(
-      generation: graphics.generation,
-      cellWidth: _state.metrics.cellWidth,
-      cellHeight: _state.metrics.cellHeight,
-      devicePixelRatio: _state.devicePixelRatio,
-      viewportOffset: _state.viewportOffset,
-      rows: _state.rows,
-      cols: _state.cols,
+  void sync(Terminal terminal, RenderState frame) {
+    final generation = frame.imagePlacementsGeneration;
+    final previous = _key;
+    if (previous == null && generation == 0) return;
+    // Ghostty resolves dimensions and offsets in the owner's pixel grid.
+    // A mirror can have different cell metrics or device pixel density.
+    // Native-size images can keep their placement generation on resize.
+    final owner = terminal.geometry;
+    final widthPx = owner.widthPx ~/ owner.cols;
+    final heightPx = owner.heightPx ~/ owner.rows;
+    final metrics = _state.metrics;
+    final key = (
+      frame: frame,
+      generation: generation,
+      cellWidth: metrics.cellWidth,
+      cellHeight: metrics.cellHeight,
+      scaleX: widthPx > 0
+          ? metrics.cellWidth / widthPx
+          : 1 / _state.devicePixelRatio,
+      scaleY: heightPx > 0
+          ? metrics.cellHeight / heightPx
+          : 1 / _state.devicePixelRatio,
     );
-    if (!geometryDirty && _key == key) return false;
-
-    final (:nextSnapshots, :nextLiveImageIds, :replacementPending) =
-        _collectSnapshots(graphics, key);
-
-    if (nextSnapshots.length > 1) nextSnapshots.sort(_compareZ);
-    // Animated clients often replace every image before its decode completes.
-    // Keep the last complete frame only while its placement geometry remains
-    // compatible; changed geometry must wait for matching pixels instead.
-    if (replacementPending && _hasCompatibleGeometry(nextSnapshots)) {
-      _images.evict({..._liveImageIds, ...nextLiveImageIds});
-      return false;
+    if (key == previous && identical(_terminal, terminal)) return;
+    final screen = terminal.activeScreen;
+    if (!identical(_terminal, terminal) || _screen != screen) {
+      clear();
+      _terminal = terminal;
+      _screen = screen;
+    }
+    final graphics = KittyGraphics.of(terminal);
+    if (graphics == null) {
+      clear();
+      return;
     }
 
-    _snapshots
-      ..clear()
-      ..addAll(nextSnapshots);
-    _liveImageIds
-      ..clear()
-      ..addAll(nextLiveImageIds);
-    _images.evict(_liveImageIds);
-    _key = key;
-    return true;
-  }
-
-  void _clear() {
-    _snapshots.clear();
-    _liveImageIds.clear();
-  }
-
-  ({
-    List<KittyPlacementSnapshot> nextSnapshots,
-    Set<int> nextLiveImageIds,
-    bool replacementPending,
-  })
-  _collectSnapshots(KittyGraphics graphics, _SnapshotKey key) {
     final nextSnapshots = <KittyPlacementSnapshot>[];
     final nextLiveImageIds = <int>{};
     var replacementPending = false;
-    for (final placement in graphics.placements()) {
-      nextLiveImageIds.add(placement.imageId);
-
-      final info = placement.renderInfo;
-      if (!info.viewportVisible) continue;
-      if (info.pixelWidth == 0 || info.pixelHeight == 0) continue;
-
-      final image = graphics.image(placement.imageId);
-      if (image == null) continue;
-
-      final imageGeneration = image.generation;
-      final entry = _images.lookup(image, generation: imageGeneration);
-      replacementPending |=
-          entry is KittyImagePending ||
-          (entry is KittyImageReady && entry.generation != imageGeneration);
+    var belowBackground = 0;
+    var belowText = 0;
+    for (final placement in frame.kittyPlacements()) {
+      final id = placement.imageId;
+      final imageGeneration = placement.imageGeneration;
+      if (!nextLiveImageIds.contains(id)) {
+        final image = graphics.image(id);
+        if (image == null || image.generation != imageGeneration) continue;
+        nextLiveImageIds.add(id);
+        final entry = _images.lookup(image, generation: imageGeneration);
+        replacementPending |=
+            entry is KittyImagePending ||
+            (entry is KittyImageReady && entry.generation != imageGeneration);
+      }
+      switch (placement.layer) {
+        case .belowBackground:
+          belowBackground++;
+        case .belowText:
+          belowText++;
+        case .aboveText:
+          break;
+      }
       nextSnapshots.add(
         KittyPlacementSnapshot(
-          imageId: placement.imageId,
+          imageId: id,
           imageGeneration: imageGeneration,
           dst: Rect.fromLTWH(
-            info.viewportCol * key.cellWidth +
-                placement.xOffset / key.devicePixelRatio,
-            info.viewportRow * key.cellHeight +
-                placement.yOffset / key.devicePixelRatio,
-            info.pixelWidth / key.devicePixelRatio,
-            info.pixelHeight / key.devicePixelRatio,
+            placement.viewportCol * key.cellWidth +
+                placement.xOffset * key.scaleX,
+            placement.viewportRow * key.cellHeight +
+                placement.yOffset * key.scaleY,
+            placement.pixelWidth * key.scaleX,
+            placement.pixelHeight * key.scaleY,
           ),
           src: Rect.fromLTWH(
-            info.sourceX.toDouble(),
-            info.sourceY.toDouble(),
-            info.sourceWidth.toDouble(),
-            info.sourceHeight.toDouble(),
+            placement.sourceX.toDouble(),
+            placement.sourceY.toDouble(),
+            placement.sourceWidth.toDouble(),
+            placement.sourceHeight.toDouble(),
           ),
           z: placement.z,
         ),
       );
     }
-    return (
-      nextSnapshots: nextSnapshots,
-      nextLiveImageIds: nextLiveImageIds,
-      replacementPending: replacementPending,
-    );
+    if (nextSnapshots.length > 1) nextSnapshots.sort(_compareZ);
+    // Animated clients often replace every image before its decode completes.
+    // Keep the last complete frame only while its placement geometry remains
+    // compatible; changed geometry must wait for matching pixels instead.
+    if (replacementPending && _hasCompatibleGeometry(nextSnapshots)) {
+      // Even a single image can finish decoding and be replaced again
+      // before the next paint, displacing the last displayed pixels.
+      for (final snapshot in _snapshots) {
+        _images.retainPresentedImage(
+          snapshot.imageId,
+          snapshot.imageGeneration,
+        );
+      }
+      _images.evict(nextLiveImageIds..addAll(_liveImageIds));
+      return;
+    }
+
+    _images.releasePresentedImages();
+    _snapshots = nextSnapshots;
+    _belowBackgroundEnd = belowBackground;
+    _belowTextEnd = belowBackground + belowText;
+    _liveImageIds = nextLiveImageIds;
+    _images.evict(_liveImageIds);
+    _key = key;
+  }
+
+  void clear() {
+    _snapshots = const [];
+    _images.releasePresentedImages();
+    _liveImageIds = const {};
+    _belowBackgroundEnd = _belowTextEnd = 0;
+    _images.evict(_liveImageIds);
+    _key = null;
+    _terminal = null;
+    _screen = null;
   }
 
   bool _hasCompatibleGeometry(List<KittyPlacementSnapshot> next) {
     if (_snapshots.isEmpty || _snapshots.length != next.length) return false;
+    if (next.length == 1) {
+      return next.single._geometry == _snapshots.single._geometry;
+    }
     final remaining = <({Rect dst, Rect src, int z}), int>{};
     for (final replacement in next) {
-      final geometry = (
-        dst: replacement.dst,
-        src: replacement.src,
-        z: replacement.z,
-      );
+      final geometry = replacement._geometry;
       remaining.update(geometry, (count) => count + 1, ifAbsent: () => 1);
     }
     for (final previous in _snapshots) {
-      final geometry = (dst: previous.dst, src: previous.src, z: previous.z);
+      final geometry = previous._geometry;
       final count = remaining[geometry];
       if (count == null) return false;
       if (count == 1) {
@@ -181,38 +230,15 @@ final class const KittyPlacementSnapshot({
 
   /// Signed z-index from the Kitty graphics protocol.
   required final int z,
-});
-
-@immutable
-final class const _SnapshotKey({
-  required final int generation,
-  required final double cellWidth,
-  required final double cellHeight,
-  required final double devicePixelRatio,
-  required final int viewportOffset,
-  required final int rows,
-  required final int cols,
 }) {
-  @override
-  int get hashCode => Object.hash(
-    generation,
-    cellWidth,
-    cellHeight,
-    devicePixelRatio,
-    viewportOffset,
-    rows,
-    cols,
-  );
-
-  @override
-  bool operator ==(Object other) {
-    return other is _SnapshotKey &&
-        generation == other.generation &&
-        cellWidth == other.cellWidth &&
-        cellHeight == other.cellHeight &&
-        devicePixelRatio == other.devicePixelRatio &&
-        viewportOffset == other.viewportOffset &&
-        rows == other.rows &&
-        cols == other.cols;
-  }
+  ({Rect dst, Rect src, int z}) get _geometry => (dst: dst, src: src, z: z);
 }
+
+typedef _SnapshotKey = ({
+  RenderState frame,
+  int generation,
+  double cellWidth,
+  double cellHeight,
+  double scaleX,
+  double scaleY,
+});

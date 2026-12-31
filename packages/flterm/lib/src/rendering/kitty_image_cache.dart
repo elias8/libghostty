@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -6,8 +7,8 @@ import 'package:meta/meta.dart';
 
 /// Converts raw RGBA image bytes into a Flutter [Image].
 ///
-/// The decoder may retain [pixels] until it invokes [callback], but not after.
-/// The cache serializes calls and can reuse the buffer after that boundary.
+/// The decoder can use [pixels] until it invokes [callback]. The cache may
+/// reuse the buffer as soon as the callback runs.
 typedef KittyImageDecoder = void Function(
   Uint8List pixels,
   int width,
@@ -16,197 +17,186 @@ typedef KittyImageDecoder = void Function(
   ImageDecoderCallback callback,
 );
 
-/// Async decoder cache that maps Kitty image ids to drawable [Image]s.
+/// Caches decoded images by Kitty image ID and [KittyImage.generation].
 ///
-/// PNG payloads are already decoded to RGBA by libghostty via the
-/// decoder installed with [LibGhostty.setPngDecoder], so only RGB and
-/// RGBA formats reach this cache; anything else is stored as
-/// [KittyImageUnsupported] so subsequent paints do not retry.
+/// The PNG decoder has already converted PNGs to RGBA. Cache unsupported
+/// formats as [KittyImageUnsupported] to avoid retrying on every paint.
 ///
-/// Re-transmissions under the same id are detected by
-/// [KittyImage.generation], so same-sized replacements cannot reuse stale
-/// decoded images.
-///
-/// Decodes are serialized. Requests retain Dart-owned source bytes while
-/// queued, allowing eviction to discard obsolete animation frames before RGB
-/// expansion and Flutter image decoding begin.
+/// Decode one image at a time. Keeping the original bytes in the queue
+/// lets us discard obsolete frames before expanding RGB or decoding them.
 class KittyImageCache({
   required final VoidCallback _onImageReady,
   final KittyImageDecoder _decodeImage = decodeImageFromPixels,
 }) {
-  final Map<int, int> _requestTokens = {};
-  final Map<int, int> _requestedGenerations = {};
-  final Map<int, KittyImageCacheEntry> _entries = {};
-  final Map<int, _KittyDecodeRequest> _queuedRequests = {};
-  _KittyDecodeRequest? _activeRequest;
+  final _entries = <int, _ImageSlot>{};
+  final _queue = <int, _KittyDecodeRequest>{};
+  // At most one retained handle for each ID in the published frame.
+  Map<int, KittyImageReady>? _retained;
+  _KittyDecodeRequest? _active;
   Uint8List? _rgbSourceBuffer;
   Uint8List? _rgbDecodeBuffer;
-  var _nextRequestToken = 0;
+  var _activeUsesRgbStaging = false;
+  Timer? _releaseRgbTimer;
+  var _rgbActivity = false;
   var _disposed = false;
 
-  /// [onImageReady] fires when a pending decode completes; typically
-  /// wired to a render box's `markNeedsPaint`.
+  /// Calls [onImageReady] when a decode finishes so the view can repaint.
   this;
 
   /// Releases every cached entry. Call before discarding the cache.
   void dispose() {
-    for (final entry in _entries.values) {
-      if (entry is KittyImageReady) entry.image.dispose();
-    }
-    _entries.clear();
-    _requestedGenerations.clear();
-    _requestTokens.clear();
-    _queuedRequests.clear();
-    _activeRequest = null;
-    _rgbSourceBuffer = null;
-    _rgbDecodeBuffer = null;
+    evict(const {});
+    releasePresentedImages();
+    _active = null;
+    _activeUsesRgbStaging = false;
     _disposed = true;
   }
 
-  /// Releases any cached entries whose id is not in [live].
   void evict(Set<int> live) {
-    _entries.removeWhere((id, entry) {
+    _entries.removeWhere((id, slot) {
       if (live.contains(id)) return false;
-      if (entry is KittyImageReady) entry.image.dispose();
-      _requestedGenerations.remove(id);
-      _requestTokens.remove(id);
-      _queuedRequests.remove(id);
+      _queue.remove(id);
+      slot.dispose();
       return true;
     });
+    // Don't keep both full-size pixel buffers after the last placement goes.
+    if (_entries.isEmpty) {
+      _releaseRgbTimer?.cancel();
+      _releaseRgbTimer = null;
+      _rgbSourceBuffer = _rgbDecodeBuffer = null;
+    }
   }
 
-  /// Returns the entry for [image], starting a decode on first lookup
-  /// or when the image's generation has changed. Never blocks.
-  /// Callers that already read [KittyImage.generation] may pass it through to
-  /// avoid repeating the native accessor.
-  ///
-  /// A ready entry remains drawable while its replacement decodes. Only the
-  /// latest requested generation may replace it, so rapid updates skip stale
-  /// intermediate results without producing a blank frame.
+  KittyImageCacheEntry? lookupById(int imageId) => _entries[imageId]?.entry;
+
+  Image? imageForPaint(int id, int generation) {
+    final current = _entries[id]?.entry;
+    if (current is KittyImageReady && current.generation == generation) {
+      return current.image;
+    }
+    final retained = _retained?[id];
+    return retained?.generation == generation ? retained!.image : null;
+  }
+
+  void retainPresentedImage(int id, int generation) {
+    if (_retained?.containsKey(id) ?? false) return;
+    final current = _entries[id]?.entry;
+    if (current is KittyImageReady && current.generation == generation) {
+      (_retained ??= {})[id] = KittyImageReady(
+        current.image.clone(),
+        generation: generation,
+      );
+    }
+  }
+
+  void releasePresentedImages() {
+    final retained = _retained;
+    if (retained == null) return;
+    _retained = null;
+    for (final image in retained.values) {
+      image.image.dispose();
+    }
+  }
+
+  @visibleForTesting
+  void putReady(int imageId, Image image, {int generation = 0}) {
+    _replace(
+      imageId,
+      generation,
+      KittyImageReady(image, generation: generation),
+    );
+  }
+
+  void _replace(int id, int? generation, KittyImageCacheEntry entry) {
+    _queue.remove(id);
+    _entries[id]?.dispose();
+    _entries[id] = _ImageSlot(generation, entry);
+  }
+
+  /// A fresh slot is the request identity, even if an evicted image returns
+  /// with the same ID and generation. Keep painting the last ready image
+  /// until the replacement is decoded.
   KittyImageCacheEntry lookup(KittyImage image, {int? generation}) {
     if (_disposed) throw StateError('KittyImageCache is disposed.');
-    generation ??= image.generation;
-    final existing = _entries[image.id];
-    if (existing != null && _requestedGenerations[image.id] == generation) {
-      return existing;
-    }
-    final previousGeneration = _requestedGenerations[image.id];
-    _requestedGenerations[image.id] = generation;
+    final id = image.id;
+    final version = generation ?? image.generation;
+    final old = _entries[id];
+    if (old != null && old.generation == version) return old.entry;
+    final entry = old?.entry;
+    final fallback = entry is KittyImageReady
+        ? entry
+        : const KittyImagePending();
+    final request = _KittyDecodeRequest(image, id, version, fallback);
     try {
-      _beginDecode(image, existing);
-    } on NoValueException {
-      _requestedGenerations.remove(image.id);
-      _requestTokens.remove(image.id);
-      _queuedRequests.remove(image.id);
-      return _entries[image.id] = existing is KittyImageReady
-          ? existing
-          : const KittyImagePending();
-    } catch (_) {
-      if (previousGeneration == null) {
-        _requestedGenerations.remove(image.id);
-      } else {
-        _requestedGenerations[image.id] = previousGeneration;
+      if (!_capture(image, request)) {
+        _replace(id, version, const KittyImageUnsupported());
+        return _entries[id]!.entry;
       }
-      _requestTokens.remove(image.id);
-      if (existing == null) {
-        _entries.remove(image.id);
-      } else {
-        _entries[image.id] = existing;
+    } on NoValueException {
+      // Progressive restoration may supply these pixels on a later frame.
+      _queue.remove(id);
+      _entries[id] = _ImageSlot(null, fallback);
+      return fallback;
+    }
+    _entries[id] = request;
+    if (_active != null) {
+      // Reinsert at the tail so a continuously refreshed animation cannot
+      // starve other placements.
+      _queue.remove(id);
+      _queue[id] = request;
+      return fallback;
+    }
+    try {
+      _startDecode(request);
+    } catch (_) {
+      // A synchronous decoder may already have published its image and
+      // disposed the fallback before a readiness listener threw.
+      if (identical(_entries[id], request)) {
+        if (old == null) {
+          _entries.remove(id);
+        } else {
+          _entries[id] = old;
+        }
       }
       rethrow;
     }
-    return _entries[image.id]!;
+    return _entries[id]!.entry;
   }
 
-  /// Returns the cached entry for [imageId], or null if none. Unlike
-  /// [lookup], does not start a decode so it is safe to call from paint.
-  KittyImageCacheEntry? lookupById(int imageId) => _entries[imageId];
-
-  /// Inserts a pre-decoded [image] under [imageId].
-  @visibleForTesting
-  void putReady(int imageId, Image image, {int generation = 0}) {
-    final existing = _entries[imageId];
-    if (existing is KittyImageReady) existing.image.dispose();
-    _entries[imageId] = KittyImageReady(image, generation: generation);
-    _requestedGenerations[imageId] = generation;
-    _requestTokens.remove(imageId);
-    _queuedRequests.remove(imageId);
-  }
-
-  void _beginDecode(KittyImage image, KittyImageCacheEntry? existing) {
-    final imageId = image.id;
-    final generation = _requestedGenerations[imageId];
-    final request = _captureRequest(image, generation!);
-    if (request == null) {
-      if (existing is KittyImageReady) existing.image.dispose();
-      _requestTokens.remove(imageId);
-      _queuedRequests.remove(imageId);
-      _entries[imageId] = const KittyImageUnsupported();
-      return;
-    }
-    if (existing is! KittyImageReady) {
-      _entries[imageId] = const KittyImagePending();
-    }
-    final requestToken = ++_nextRequestToken;
-    _requestTokens[imageId] = requestToken;
-    final queued = request.withToken(requestToken);
-    if (_activeRequest == null) {
-      _startDecode(queued);
-    } else {
-      // Keep native-to-Dart copies valid, but defer RGB expansion and Flutter
-      // decoding. Eviction can then discard superseded animation frames before
-      // they consume UI-isolate and raster-thread work.
-      // Refreshing an ID moves it behind other live work so one animated image
-      // cannot starve independent queued placements.
-      _queuedRequests
-        ..remove(imageId)
-        ..[imageId] = queued;
-    }
-  }
-
-  _KittyDecodeRequest? _captureRequest(KittyImage image, int generation) {
-    if (image.compression != .none) return null;
-    final format = image.format;
-    switch (format) {
-      case KittyImageFormat.rgba:
-      case KittyImageFormat.rgb:
-        final pixelCount = image.width * image.height;
-        final bytesPerPixel = format == .rgb ? 3 : 4;
-        final byteLength = pixelCount * bytesPerPixel;
-        // A request that starts immediately consumes RGB synchronously during
-        // expansion. Queued requests still allocate independent snapshots so
-        // later terminal mutations cannot alter their pixels.
-        final src = format == .rgb && _activeRequest == null
-            ? _copyRgbPixels(image, byteLength)
-            : _copyPixels(image, byteLength);
-        if (src.length < byteLength) return null;
-        return _KittyDecodeRequest(
-          imageId: image.id,
-          generation: generation,
-          width: image.width,
-          height: image.height,
-          format: format,
-          pixels: src,
-        );
-      case KittyImageFormat.png:
-      case KittyImageFormat.grayAlpha:
-      case KittyImageFormat.gray:
-        return null;
-    }
+  bool _capture(KittyImage image, _KittyDecodeRequest request) {
+    if (image.compression != .none) return false;
+    final format = request.format;
+    final channels = switch (format) {
+      .rgba => 4,
+      .rgb => 3,
+      .grayAlpha => 2,
+      .gray => 1,
+      .png => 0,
+    };
+    if (channels == 0) return false;
+    final length = request.width * request.height * channels;
+    // Queued images need independent snapshots. Only synchronous RGB
+    // expansion can reuse a source buffer before the callback.
+    final reuse = format == .rgb && _active == null;
+    final bytes = reuse && _rgbSourceBuffer?.length == length
+        ? _rgbSourceBuffer!
+        : Uint8List(length);
+    request.pixels = bytes;
+    if (image.copyPixelDataInto(bytes) != length) return false;
+    if (reuse) _rgbSourceBuffer = bytes;
+    return true;
   }
 
   void _completeDecode(_KittyDecodeRequest request, Image decoded) {
-    if (identical(_activeRequest, request)) _activeRequest = null;
+    _finishDecode(request);
     try {
-      if (_requestedGenerations[request.imageId] == request.generation &&
-          _requestTokens[request.imageId] == request.token) {
-        final previous = _entries[request.imageId];
-        _requestTokens.remove(request.imageId);
-        _entries[request.imageId] = KittyImageReady(
-          decoded,
-          generation: request.generation,
+      if (identical(_entries[request.imageId], request)) {
+        final version = request.generation!;
+        _replace(
+          request.imageId,
+          version,
+          KittyImageReady(decoded, generation: version),
         );
-        if (previous is KittyImageReady) previous.image.dispose();
         _onImageReady();
       } else {
         decoded.dispose();
@@ -216,33 +206,49 @@ class KittyImageCache({
     }
   }
 
-  Uint8List _copyRgbPixels(KittyImage image, int byteLength) {
-    final destination = _rgbSourceBuffer?.length == byteLength
-        ? _rgbSourceBuffer!
-        : Uint8List(byteLength);
-    final written = image.copyPixelDataInto(destination);
-    _rgbSourceBuffer = destination;
-    return written == destination.length
-        ? destination
-        : Uint8List.sublistView(destination, 0, written);
+  // A still image or a stopped animation shouldn't pin its former pixels.
+  // Keep one idle check per cache, not one timer per frame.
+  void _scheduleRgbRelease() {
+    if (_rgbSourceBuffer == null && _rgbDecodeBuffer == null) {
+      return;
+    }
+    if (_releaseRgbTimer != null) {
+      _rgbActivity = true;
+      return;
+    }
+    _rgbActivity = false;
+    _releaseRgbTimer = Timer(const Duration(seconds: 1), () {
+      _releaseRgbTimer = null;
+      // Other formats own their input and queued requests own snapshots.
+      // Only a decoder borrowing RGB staging can postpone its release.
+      if (_activeUsesRgbStaging) return;
+      if (_rgbActivity) {
+        _scheduleRgbRelease();
+      } else {
+        _rgbSourceBuffer = _rgbDecodeBuffer = null;
+      }
+    });
   }
 
-  Uint8List _copyPixels(KittyImage image, int byteLength) {
-    final destination = Uint8List(byteLength);
-    final written = image.copyPixelDataInto(destination);
-    return written == destination.length
-        ? destination
-        : Uint8List.sublistView(destination, 0, written);
+  void _finishDecode(_KittyDecodeRequest request) {
+    if (!identical(_active, request)) return;
+    _active = null;
+    if (_activeUsesRgbStaging) {
+      _activeUsesRgbStaging = false;
+      _scheduleRgbRelease();
+    }
   }
 
   void _startDecode(_KittyDecodeRequest request) {
-    _activeRequest = request;
+    _active = request;
+    _activeUsesRgbStaging = request.format == .rgb;
     try {
       // Only one decode is active, and its callback marks input consumption.
       // Reusing this staging buffer removes one full-frame allocation without
       // sharing mutable pixels between overlapping decoders.
       final pixels = request.takeRgba(_rgbDecodeBuffer);
       if (request.format == .rgb) _rgbDecodeBuffer = pixels;
+      _activeUsesRgbStaging = identical(pixels, _rgbDecodeBuffer);
       _decodeImage(
         pixels,
         request.width,
@@ -251,26 +257,27 @@ class KittyImageCache({
         (decoded) => _completeDecode(request, decoded),
       );
     } catch (_) {
-      if (identical(_activeRequest, request)) _activeRequest = null;
+      _finishDecode(request);
       rethrow;
     }
   }
 
   void _startNextDecode() {
     var decodeFailed = false;
-    while (_activeRequest == null && _queuedRequests.isNotEmpty) {
-      final imageId = _queuedRequests.keys.first;
-      final request = _queuedRequests.remove(imageId)!;
-      if (_requestedGenerations[imageId] != request.generation ||
-          _requestTokens[imageId] != request.token) {
-        continue;
-      }
+    while (_active == null && _queue.isNotEmpty) {
+      final imageId = _queue.keys.first;
+      final request = _queue.remove(imageId)!;
       try {
         _startDecode(request);
       } on Object {
-        _requestedGenerations.remove(imageId);
-        _requestTokens.remove(imageId);
-        if (_entries[imageId] is KittyImagePending) _entries.remove(imageId);
+        if (identical(_entries[imageId], request)) {
+          final entry = request.entry;
+          if (entry is KittyImageReady) {
+            _entries[imageId] = _ImageSlot(null, entry);
+          } else {
+            _entries.remove(imageId);
+          }
+        }
         decodeFailed = true;
       }
     }
@@ -293,24 +300,53 @@ final class const KittyImageReady(
 /// The image was rejected due to an unsupported format or compression.
 final class const KittyImageUnsupported() extends KittyImageCacheEntry;
 
-final class _KittyDecodeRequest({
-  required final int imageId,
-  required final int generation,
-  required final int width,
-  required final int height,
-  required final KittyImageFormat format,
-  required var Uint8List? pixels,
-  final int token = 0,
-}) {
+class _ImageSlot(final int? generation, final KittyImageCacheEntry entry) {
+  void dispose() {
+    if (entry case KittyImageReady(:final image)) image.dispose();
+  }
+}
+
+final class _KittyDecodeRequest(
+  KittyImage image,
+  final int imageId,
+  super.generation,
+  super.entry,
+) extends _ImageSlot {
+  final int width = image.width;
+  final int height = image.height;
+  final KittyImageFormat format = image.format;
+  Uint8List? pixels;
+
   Uint8List takeRgba(Uint8List? reusable) {
     final source = pixels!;
     pixels = null;
-    if (format == .rgba) return source;
+    if (format == .rgba) {
+      // Kitty and PNG supply straight alpha. Flutter's rgba8888 format
+      // requires each color channel to be multiplied by its alpha.
+      for (var i = 0; i < source.length; i += 4) {
+        final a = source[i + 3];
+        if (a == 255) continue;
+        source[i] = (source[i] * a + 127) ~/ 255;
+        source[i + 1] = (source[i + 1] * a + 127) ~/ 255;
+        source[i + 2] = (source[i + 2] * a + 127) ~/ 255;
+      }
+      return source;
+    }
     final pixelCount = width * height;
     final byteLength = pixelCount * 4;
     final result = reusable?.length == byteLength
         ? reusable!
         : Uint8List(byteLength);
+    if (format == .gray || format == .grayAlpha) {
+      var index = 0;
+      for (var i = 0; i < result.length; i += 4) {
+        final gray = source[index++];
+        final alpha = format == .gray ? 255 : source[index++];
+        result[i] = result[i + 1] = result[i + 2] = (gray * alpha + 127) ~/ 255;
+        result[i + 3] = alpha;
+      }
+      return result;
+    }
     final rgba = Uint32List.view(result.buffer);
     // Advance the RGB offset once per pixel. Recomputing `pixel * 3` for each
     // channel measurably increases this per-frame conversion cost in profile.
@@ -337,14 +373,4 @@ final class _KittyDecodeRequest({
     }
     return result;
   }
-
-  _KittyDecodeRequest withToken(int token) => _KittyDecodeRequest(
-    imageId: imageId,
-    generation: generation,
-    width: width,
-    height: height,
-    format: format,
-    pixels: pixels,
-    token: token,
-  );
 }
