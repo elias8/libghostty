@@ -1,4 +1,4 @@
-import 'package:flterm/src/foundation/dynamic_color.dart';
+import 'package:flterm/flterm.dart' show DynamicColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +25,7 @@ void main() {
 
       test('compares by value', () {
         const a = DynamicColor.fixed(Color(0xFF123456));
-        const b = DynamicColor.fixed(Color(0xFF123456));
+        final b = DynamicColor.fixed(a.fixedColor!);
         const c = DynamicColor.fixed(Color(0xFF654321));
         expect(a, equals(b));
         expect(a.hashCode, b.hashCode);
@@ -47,10 +47,11 @@ void main() {
       });
 
       test('compares all instances equally', () {
-        expect(
-          const DynamicColor.cellForeground(),
-          equals(const DynamicColor.cellForeground()),
-        );
+        const foreground = DynamicColor.cellForeground;
+        final a = foreground();
+        final b = foreground();
+        expect(a, b);
+        expect(a.hashCode, b.hashCode);
       });
     });
 

@@ -2,17 +2,15 @@ import 'dart:ui';
 
 import 'package:meta/meta.dart';
 
-/// A color that resolves at paint time against a specific cell.
+/// A fixed color or a color taken from the cell being painted.
 ///
-/// Some theme fields (cursor, selection) may want to use the underlying
-/// cell's own foreground or background instead of a fixed RGB value, so a
-/// cursor on a red cell looks different from a cursor on a green cell.
-/// `DynamicColor` encodes that choice.
+/// For example, swap the cell's foreground and background to keep the
+/// character readable under a block cursor.
 ///
 /// ```dart
 /// const cursor = CursorTheme(
 ///   color: DynamicColor.cellForeground(),
-///   text: DynamicColor.cellBackground(),
+///   textColor: DynamicColor.cellBackground(),
 /// );
 /// ```
 @immutable
@@ -26,65 +24,41 @@ sealed class const DynamicColor() {
   /// A fixed RGB color.
   const factory fixed(Color color) = _FixedColor;
 
-  /// The underlying [Color] if this is `DynamicColor.fixed(...)`, otherwise
-  /// null. Use for APIs that only accept a fixed RGB value.
+  /// The [Color] passed to [DynamicColor.fixed], or null for a cell color.
   Color? get fixedColor => null;
 
   /// Resolves this color against the given cell's foreground and background.
-  Color resolve({required Color cellForeground, required Color cellBackground});
-}
-
-final class const _CellBackground() extends DynamicColor {
-  @override
-  int get hashCode => (_CellBackground).hashCode;
-
-  @override
-  bool operator ==(Object other) => other is _CellBackground;
-
-  @override
   Color resolve({
     required Color cellForeground,
     required Color cellBackground,
-  }) => cellBackground;
+  }) => switch (this) {
+    _CellForeground() => cellForeground,
+    _CellBackground() => cellBackground,
+    _FixedColor(:final color) => color,
+  };
 
   @override
-  String toString() => 'DynamicColor.cellBackground()';
-}
-
-final class const _CellForeground() extends DynamicColor {
-  @override
-  int get hashCode => (_CellForeground).hashCode;
-
-  @override
-  bool operator ==(Object other) => other is _CellForeground;
-
-  @override
-  Color resolve({
-    required Color cellForeground,
-    required Color cellBackground,
-  }) => cellForeground;
-
-  @override
-  String toString() => 'DynamicColor.cellForeground()';
-}
-
-final class const _FixedColor(final Color color) extends DynamicColor {
-  @override
-  Color? get fixedColor => color;
-
-  @override
-  int get hashCode => Object.hash(_FixedColor, color);
+  int get hashCode => Object.hash(runtimeType, fixedColor);
 
   @override
   bool operator ==(Object other) =>
-      other is _FixedColor && other.color == color;
+      other is DynamicColor &&
+      runtimeType == other.runtimeType &&
+      fixedColor == other.fixedColor;
 
   @override
-  Color resolve({
-    required Color cellForeground,
-    required Color cellBackground,
-  }) => color;
+  String toString() => switch (this) {
+    _CellForeground() => 'DynamicColor.cellForeground()',
+    _CellBackground() => 'DynamicColor.cellBackground()',
+    _FixedColor(:final color) => 'DynamicColor.fixed($color)',
+  };
+}
 
+final class const _CellBackground() extends DynamicColor;
+
+final class const _CellForeground() extends DynamicColor;
+
+final class const _FixedColor(final Color color) extends DynamicColor {
   @override
-  String toString() => 'DynamicColor.fixed($color)';
+  Color get fixedColor => color;
 }
