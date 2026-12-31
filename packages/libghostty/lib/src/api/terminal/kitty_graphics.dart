@@ -9,18 +9,23 @@ part of 'terminal.dart';
 /// To receive images, set [Terminal.kittyImageStorageLimit] to a positive
 /// byte count. Register a `LibGhostty.setPngDecoder` callback for PNG images.
 ///
+/// Use [RenderState.kittyPlacements] to draw the rectangles from a frame.
+/// Use [placements] to inspect the placement requests in storage.
+///
 /// ```dart
-/// final kitty = KittyGraphics.of(terminal);
-/// if (kitty == null) return;
-/// for (final placement in kitty.placements()) {
-///   if (!placement.renderInfo.viewportVisible) continue;
+/// Uint8List? readRgba(KittyGraphics kitty, RenderedKittyPlacement placement) {
 ///   final image = kitty.image(placement.imageId);
-///   if (image == null) continue;
-///   if (image.format != KittyImageFormat.rgba) continue;
-///   final pixels = Uint8List(image.width * image.height * 4);
-///   image.copyPixelDataInto(pixels);
-///   // Draw `pixels` cropped to `placement.renderInfo.source*`
-///   // at grid cell (renderInfo.viewportCol, renderInfo.viewportRow).
+///   if (image == null || image.generation != placement.imageGeneration) {
+///     return null;
+///   }
+///   if (image.format != KittyImageFormat.rgba) return null;
+///   final pixels = Uint8List(image.expectedByteLength);
+///   try {
+///     image.copyPixelDataInto(pixels);
+///   } on NoValueException {
+///     return null; // Snapshot pixels are still pending.
+///   }
+///   return pixels;
 /// }
 /// ```
 @immutable
@@ -53,6 +58,9 @@ final class const KittyGraphics._(
   }
 
   /// Returns stored placements in [layer], or in all layers if omitted.
+  ///
+  /// Virtual placements have no position in storage. For their resolved
+  /// rectangles, use [RenderState.kittyPlacements].
   ///
   /// Each [KittyPlacement] keeps its position and size at the time of the
   /// call. To read pixels after a terminal change, use [KittyGraphics.of]

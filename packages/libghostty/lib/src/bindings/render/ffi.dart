@@ -96,6 +96,7 @@ final class _RenderScratch(Allocator alloc) {
   static const inlineUriBytes = inlineCodepoints * 4;
   final Pointer<Uint32> textBuffer = alloc<Uint32>(inlineCodepoints);
   final Pointer<CodepointBuffer> graphemeBuffer = alloc<CodepointBuffer>();
+  final imageKeys = _writeKeys(alloc, imagePlacementKeys.map((k) => k.value));
   final rowKeys = _writeKeys(alloc, rowSummaryKeys.map((k) => k.value));
   final renderStateKeys = _writeKeys(
     alloc,
@@ -371,6 +372,61 @@ final class FfiRenderBindings() implements RenderBindings {
       passwordInput: ref.password_input,
       visualStyle: ref.visual_style,
     );
+  }
+
+  @override
+  int renderStateGetImagePlacementsGeneration(LibGhosttyHandle state) {
+    final scratch = _scratch.value;
+    final result = ghostty_render_state_get(
+      Pointer.fromAddress(state.value),
+      .imagePlacementsGeneration,
+      scratch.outU64.cast(),
+    );
+    checkResultCode(result.value, operation: 'ghostty_render_state_get');
+    return scratch.outU64.value;
+  }
+
+  @override
+  List<RenderedKittyPlacement> renderStateGetKittyPlacements(
+    LibGhosttyHandle state,
+  ) {
+    final scratch = _scratch.value;
+    final out = scratch.outU64.cast<RenderStateImageIterator>();
+    checkResultCode(
+      ghostty_render_state_image_iterator_new(nullptr, out).value,
+      operation: 'ghostty_render_state_image_iterator_new',
+    );
+    final iterator = out.value;
+    try {
+      checkResultCode(
+        ghostty_render_state_get(
+          Pointer.fromAddress(state.value),
+          .imageIterator,
+          out.cast(),
+        ).value,
+        operation: 'ghostty_render_state_get',
+      );
+      final placements = <RenderedKittyPlacement>[];
+      int word(int index) => (scratch.multiOut + index).cast<Uint32>().value;
+      while (ghostty_render_state_image_iterator_next(iterator)) {
+        final result = ghostty_render_state_image_get_multi(
+          iterator,
+          imagePlacementKeys.length,
+          scratch.imageKeys,
+          scratch.multiValues,
+          nullptr,
+        );
+        if (result == .noValue) continue;
+        checkResultCode(
+          result.value,
+          operation: 'ghostty_render_state_image_get_multi',
+        );
+        placements.add(readKittyPlacement(scratch.multiOut.value, word));
+      }
+      return placements;
+    } finally {
+      ghostty_render_state_image_iterator_free(iterator);
+    }
   }
 
   @override

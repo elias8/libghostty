@@ -1,5 +1,38 @@
 import 'package:meta/meta.dart';
 
+import '../generated/libghostty_enums.g.dart';
+
+/// One drawable Kitty image rectangle in a render snapshot.
+///
+/// Position the rectangle at (`viewportCol`, `viewportRow`) in cells,
+/// then add (`xOffset`, `yOffset`) in pixels. Scale the source rectangle
+/// in image pixels to `pixelWidth` by `pixelHeight`. Coordinates can be
+/// negative, and the rectangle can lie entirely in the overscan rows.
+///
+/// A virtual placement can produce multiple rectangles, one per captured
+/// run of neighboring Unicode placeholders. Rectangles with the same
+/// `imageId` and `imageGeneration` share their source pixels.
+typedef RenderedKittyPlacement = ({
+  int imageId,
+  int imageGeneration,
+  int placementId,
+  RenderStateKittyPlacementKind kind,
+  ImageLayer layer,
+  int z,
+  int xOffset,
+  int yOffset,
+  int viewportCol,
+  int viewportRow,
+  int gridCols,
+  int gridRows,
+  int pixelWidth,
+  int pixelHeight,
+  int sourceX,
+  int sourceY,
+  int sourceWidth,
+  int sourceHeight,
+});
+
 /// Resolved rendering geometry for a Kitty graphics placement.
 ///
 /// This combines rendered pixel size, grid extent, viewport-relative

@@ -2,7 +2,7 @@ part of 'terminal.dart';
 
 /// How much of the viewport needs redrawing after [RenderState.update].
 enum DirtyState {
-  /// Nothing changed. Skip this frame.
+  /// No rows changed. The cursor and image placements can still change.
   clean,
 
   /// Redraw the rows marked by [RowIterator.dirty].
@@ -35,7 +35,7 @@ enum DirtyState {
 /// final cells = CellIterator();
 ///
 /// void renderFrame(Terminal terminal) {
-///   if (renderState.update(terminal) == .clean) return;
+///   renderState.update(terminal);
 ///
 ///   rows.reset(renderState);
 ///   while (rows.nextDirty()) {
@@ -109,6 +109,13 @@ final class RenderState() {
     _dirty = value;
   }
 
+  /// Changes when the set of drawable images, their pixels or their
+  /// positions change. Compare only within this render state.
+  ///
+  /// Image changes can occur even if no text rows are dirty.
+  int get imagePlacementsGeneration =>
+      bindings.render.renderStateGetImagePlacementsGeneration(_requireHandle());
+
   /// Number of rows captured above and below the viewport by the last update.
   ///
   /// The captured amount can be smaller than [overscanRequest] near the
@@ -160,6 +167,16 @@ final class RenderState() {
     bindings.render.renderStateFree(_handle);
     _finalizer.detach(this);
   }
+
+  /// Returns the Kitty rectangles in the viewport and [overscan] rows from
+  /// the last [update], including virtual placements and their children.
+  ///
+  /// The rectangles are independent of subsequent updates. Draw by layer
+  /// and then ascending z-index, clipping to the viewport. Before changing
+  /// the terminal, use [KittyGraphics.image] with each image ID to read
+  /// any pixels missing from your cache.
+  List<RenderedKittyPlacement> kittyPlacements() =>
+      bindings.render.renderStateGetKittyPlacements(_requireHandle());
 
   /// Refreshes the snapshot from [terminal] and returns what needs redrawing.
   ///

@@ -90,6 +90,15 @@ final class WasmRenderBindings(GhosttyExports exports, Layouts layout)
       _required(_raw.renderStateGetCursor(s.value), 'ghostty_render_state_get');
 
   @override
+  int renderStateGetImagePlacementsGeneration(LibGhosttyHandle s) =>
+      _raw.renderStateGetImagePlacementsGeneration(s.value);
+
+  @override
+  List<RenderedKittyPlacement> renderStateGetKittyPlacements(
+    LibGhosttyHandle s,
+  ) => _raw.renderStateGetKittyPlacements(s.value);
+
+  @override
   RenderOverscan renderStateGetOverscan(LibGhosttyHandle s) => _required(
     _raw.renderStateGetOverscan(s.value),
     'ghostty_render_state_get',
@@ -350,17 +359,16 @@ final class _WasmRenderRaw._(
     maxVariableLength: WasmScratchPool.defaultMaxVariableLength,
   );
   final _styleOut = owner.allocate(_layout.styleSize);
+  late final int _imageKeys;
   late final int _rowKeys;
   late final int _renderStateKeys;
   late final int _rowCellsKeys;
   late final int _cellKeys;
-  final _multiValues = owner.allocate(
-    rowSummaryKeys.length * wasm32PointerSize,
-  );
+  final _multiValues = owner.allocate(renderQuerySlots * wasm32PointerSize);
   // Summaries and iterator reads are synchronous and never call back into
   // Dart. Reuse the same space for the row view and iterator pointers.
   final _multiOut = owner.allocate(
-    max(_layout.cellsViewSize, rowSummaryKeys.length * _wasmOutputSlotSize),
+    max(_layout.cellsViewSize, renderQuerySlots * _wasmOutputSlotSize),
   );
   final _multiWritten = owner.allocate(wasm32PointerSize);
 
@@ -370,12 +378,13 @@ final class _WasmRenderRaw._(
   );
 
   this {
-    for (var i = 0; i < rowSummaryKeys.length; i++) {
+    for (var i = 0; i < renderQuerySlots; i++) {
       _memory.writePtr(
         _multiValues + i * wasm32PointerSize,
         _multiOut + i * _wasmOutputSlotSize,
       );
     }
+    _imageKeys = _writeKeys(owner, imagePlacementKeys.map((key) => key.value));
     _rowKeys = _writeKeys(owner, rowSummaryKeys.map((key) => key.value));
     _renderStateKeys = _writeKeys(
       owner,
@@ -671,6 +680,57 @@ final class _WasmRenderRaw._(
       );
     } finally {
       frame.release();
+    }
+  }
+
+  int renderStateGetImagePlacementsGeneration(int state) {
+    checkResultCode(
+      _exports.ghostty_render_state_get(
+        state,
+        RenderStateData.imagePlacementsGeneration.value,
+        _multiOut,
+      ),
+      operation: 'ghostty_render_state_get',
+    );
+    return _memory.readU64(_multiOut);
+  }
+
+  List<RenderedKittyPlacement> renderStateGetKittyPlacements(int state) {
+    checkResultCode(
+      _exports.ghostty_render_state_image_iterator_new(0, _multiOut),
+      operation: 'ghostty_render_state_image_iterator_new',
+    );
+    final iterator = _memory.readPtr(_multiOut);
+    try {
+      checkResultCode(
+        _exports.ghostty_render_state_get(
+          state,
+          RenderStateData.imageIterator.value,
+          _multiOut,
+        ),
+        operation: 'ghostty_render_state_get',
+      );
+      final placements = <RenderedKittyPlacement>[];
+      int word(int index) =>
+          _memory.readU32(_multiOut + index * _wasmOutputSlotSize);
+      while (_exports.ghostty_render_state_image_iterator_next(iterator) != 0) {
+        final result = _exports.ghostty_render_state_image_get_multi(
+          iterator,
+          imagePlacementKeys.length,
+          _imageKeys,
+          _multiValues,
+          _multiWritten,
+        );
+        if (result == Result.noValue.value) continue;
+        checkResultCode(
+          result,
+          operation: 'ghostty_render_state_image_get_multi',
+        );
+        placements.add(readKittyPlacement(_memory.readU64(_multiOut), word));
+      }
+      return placements;
+    } finally {
+      _exports.ghostty_render_state_image_iterator_free(iterator);
     }
   }
 
