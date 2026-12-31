@@ -37,11 +37,33 @@ void main() {
       });
 
       test('maps an invalid render handle to the public exception type', () {
+        final live = render.renderStateNew();
+        addTearDown(() => render.renderStateFree(live));
         expect(
           () => render.renderStateGetSummary(const .fromAddress(0)),
-          throwsA(isA<LibGhosttyException>()),
+          throwsA(
+            isA<InvalidValueException>().having(
+              (error) => error.operation,
+              'operation',
+              'ghostty_render_state_get_multi',
+            ),
+          ),
         );
       });
+    });
+
+    test('invalid cell handles do not resolve to default colors', () {
+      final state = render.renderStateNew();
+      addTearDown(() => render.renderStateFree(state));
+      for (final read in [
+        render.rowCellsGetFgColorArgb,
+        render.rowCellsGetBgColorArgb,
+      ]) {
+        expect(
+          () => read(const .fromAddress(0)),
+          throwsA(isA<InvalidValueException>()),
+        );
+      }
     });
 
     test('style lookup preserves the native error and operation', () {
@@ -88,7 +110,7 @@ void main() {
         throwsA(isA<OutOfSpaceException>()),
       );
       expect(render.rowCellsGetGraphemes(cells, 2), [0x1f642, 0x301]);
-      final long = 'a${'\u0301' * 34}';
+      final long = 'a${'\u0301' * 64}';
       terminalBindings.terminalVtWrite(terminal, utf8.encode('\x1b[H$long'));
       render.renderStateUpdate(state, terminal);
       render.rowIteratorInit(rows, state);

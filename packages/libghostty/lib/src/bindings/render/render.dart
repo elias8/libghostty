@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import '../../generated/libghostty_enums.g.dart';
 import '../../types/types.dart';
 import '../types.dart';
@@ -18,6 +20,14 @@ const rowSummaryKeys = <RowData>[
   .kittyVirtualPlaceholder,
 ];
 const renderStateSummaryKeys = <RenderStateData>[.cols, .rows, .dirty];
+
+// Native and Wasm queries share output storage within each backend.
+final renderQuerySlots = [
+  rowCellsSummaryKeys.length,
+  cellSummaryKeys.length,
+  rowSummaryKeys.length,
+  renderStateSummaryKeys.length,
+].reduce(max);
 
 abstract interface class RenderBindings() {
   bool cellGetHasHyperlink(RawCell cell);
