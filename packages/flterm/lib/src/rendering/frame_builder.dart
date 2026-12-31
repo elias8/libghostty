@@ -5,8 +5,8 @@ import 'dart:ui';
 import 'package:libghostty/libghostty.dart';
 
 import '../foundation/cell_metrics.dart';
+import '../foundation/cell_range.dart';
 import '../foundation/terminal_theme.dart';
-import '../foundation/viewport_selection.dart';
 import '../links/link_snapshot.dart';
 import 'atlas/atlas.dart';
 import 'atlas/sprite_buffer.dart';

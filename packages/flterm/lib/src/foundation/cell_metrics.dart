@@ -3,6 +3,21 @@ import 'dart:ui';
 import 'package:libghostty/libghostty.dart' show Position;
 import 'package:meta/meta.dart';
 
+/// Returns the cell containing [position] along one axis of a painted grid.
+@internal
+int cellIndex(double position, double extent) {
+  if (extent <= 0) return 0;
+  // Division can round across an edge in either direction. Compare against
+  // the products used to paint the cell before assigning the edge.
+  var index = (position / extent).floor();
+  if (position < index * extent) {
+    index--;
+  } else if (position >= (index + 1) * extent) {
+    index++;
+  }
+  return index;
+}
+
 /// Pixel dimensions of a single terminal cell, derived from font metrics.
 ///
 /// Used throughout the rendering and gesture layers to convert between
@@ -47,7 +62,7 @@ final class const CellMetrics({
   /// Thickness of underline and overline decorations in logical pixels.
   ///
   /// Derived from the font's underline thickness metric, with a minimum
-  /// of 1 pixel. Also used for overline thickness.
+  /// of one physical pixel. Also used for overline thickness.
   final double underlineThickness = 1,
 
   /// Distance from the top of the cell to the top of the strikethrough.
@@ -59,7 +74,7 @@ final class const CellMetrics({
   /// Thickness of the strikethrough decoration in logical pixels.
   ///
   /// Derived from the font's strikethrough size metric, with a minimum
-  /// of 1 pixel. Falls back to the underline thickness.
+  /// of one physical pixel. Falls back to the underline thickness.
   final double strikethroughThickness = 1,
 
   /// Distance from the top of the cell to the top of the overline.
@@ -102,8 +117,8 @@ final class const CellMetrics({
   /// The position is not clamped to the grid, so callers should bounds-check
   /// the result against the terminal dimensions.
   Position cellAt(Offset position) {
-    final row = cellHeight > 0 ? (position.dy / cellHeight).floor() : 0;
-    final col = cellWidth > 0 ? (position.dx / cellWidth).floor() : 0;
+    final row = cellIndex(position.dy, cellHeight);
+    final col = cellIndex(position.dx, cellWidth);
     return Position(row: row, col: col);
   }
 
@@ -112,11 +127,11 @@ final class const CellMetrics({
   /// [startCol] is inclusive, [endCol] is exclusive. The [offset] is added
   /// to position the rect within the parent coordinate space (e.g., padding).
   Rect cellRangeRect(int row, int startCol, int endCol, Offset offset) {
-    return Rect.fromLTWH(
+    return Rect.fromLTRB(
       offset.dx + startCol * cellWidth,
       offset.dy + row * cellHeight,
-      (endCol - startCol) * cellWidth,
-      cellHeight,
+      offset.dx + endCol * cellWidth,
+      offset.dy + (row + 1) * cellHeight,
     );
   }
 
@@ -127,8 +142,8 @@ final class const CellMetrics({
 
   /// Computes how many columns and rows fit in the given pixel dimensions.
   (int cols, int rows) gridSize(double width, double height) {
-    final cols = cellWidth > 0 ? (width / cellWidth).floor() : 0;
-    final rows = cellHeight > 0 ? (height / cellHeight).floor() : 0;
+    final cols = cellIndex(width, cellWidth);
+    final rows = cellIndex(height, cellHeight);
     return (cols, rows);
   }
 

@@ -9,7 +9,11 @@ void main() {
     group('equality', () {
       test('compares metrics by value', () {
         const a = CellMetrics(cellWidth: 8.0, cellHeight: 16.0, baseline: 13.0);
-        const b = CellMetrics(cellWidth: 8.0, cellHeight: 16.0, baseline: 13.0);
+        final b = CellMetrics(
+          cellWidth: a.cellWidth,
+          cellHeight: a.cellHeight,
+          baseline: a.baseline,
+        );
         expect(a, equals(b));
         expect(a.hashCode, b.hashCode);
 
@@ -117,6 +121,23 @@ void main() {
         );
         expect(rect, const Rect.fromLTWH(10, 20, 8, 16));
       });
+    });
+
+    test('fractional cell edges agree with hit testing and grid resize', () {
+      const metrics = CellMetrics(
+        cellWidth: 8 / 1.5,
+        cellHeight: 17 / 1.5,
+        baseline: 8,
+      );
+      for (final index in [1, 7, 32, 43, 127, 511]) {
+        final position = Position(row: index, col: index);
+        final edge = metrics.cellRect(position, Offset.zero).topLeft;
+        final previous = Position(row: index - 1, col: index - 1);
+        expect(metrics.cellRect(previous, Offset.zero).bottomRight, edge);
+        expect(metrics.cellAt(edge), position);
+        expect(metrics.gridSize(edge.dx, edge.dy), (index, index));
+        expect(metrics.cellAt(edge - const Offset(0.001, 0.001)), previous);
+      }
     });
 
     group('cellRangeRect', () {
