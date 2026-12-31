@@ -55,6 +55,7 @@ final class TrackedGridRef.at(
   void dispose() {
     final terminal = _terminal;
     if (terminal == null) return;
+    terminal._checkAccess();
     bindings.render.trackedGridRefFree(_handle);
     _finalizer.detach(this);
     _terminal = null;
@@ -92,7 +93,9 @@ final class TrackedGridRef.at(
   }
 
   LibGhosttyHandle _requireHandle() {
-    if (_terminal == null) throw StateError('TrackedGridRef has been disposed');
+    final terminal = _terminal;
+    if (terminal == null) throw StateError('TrackedGridRef has been disposed');
+    terminal._checkAccess();
     return _handle;
   }
 }

@@ -160,6 +160,59 @@ void main() {
         );
         expect(terminal.continuation, [27, 91]);
       });
+
+      test('a VT callback cannot export partially processed input', () {
+        terminal.continuationMaxBytes = 100;
+        var called = false;
+        terminal.onBell = () {
+          called = true;
+          expect(() => terminal.continuation, throwsStateError);
+          expect(
+            () => terminal.writeContinuation((_) => true),
+            throwsStateError,
+          );
+          expect(terminal.encodeSnapshot, throwsStateError);
+          expect(terminal.compress, throwsStateError);
+        };
+
+        terminal.write(utf8.encode('\x07\x1b['));
+
+        expect(called, isTrue);
+        expect(terminal.continuation, [27, 91]);
+      });
+
+      test(
+        'a continuation writer cannot access the grid through other handles',
+        () {
+          terminal.continuationMaxBytes = 100;
+          terminal.write(utf8.encode('text\x1b['));
+          final formatter = Formatter(terminal: terminal, format: .plain);
+          addTearDown(formatter.dispose);
+          final tracked = TrackedGridRef.at(
+            terminal,
+            const Position(row: 0, col: 0),
+          );
+          addTearDown(tracked.dispose);
+          final search = Search(terminal)..setNeedle('text');
+          addTearDown(search.dispose);
+
+          final bytes = <int>[];
+          terminal.writeContinuation((chunk) {
+            bytes.addAll(chunk);
+            expect(formatter.format, throwsStateError);
+            expect(tracked.snapshot, throwsStateError);
+            expect(search.run, throwsStateError);
+            expect(search.dispose, throwsStateError);
+            return true;
+          });
+
+          expect(bytes, [27, 91]);
+          expect(formatter.format(), startsWith('text'));
+          expect(tracked.snapshot()?.content, 't');
+          search.run();
+          expect(search.totalMatches, 1);
+        },
+      );
     });
 
     group('borrowed handle lifetime', () {
@@ -178,6 +231,42 @@ void main() {
         terminal.write(utf8.encode('a\x07more\x07'));
         expect(delivered, 2);
         expect(() => cell!.content, throwsStateError);
+      });
+
+      test('setting terminal options expires borrowed grid and image data', () {
+        terminal.write(utf8.encode('text'));
+        for (final change in <void Function()>[
+          () => terminal.title = 'new title',
+          () => terminal.background = const RgbColor(1, 2, 3),
+          () => terminal.onBell = () {},
+          () => terminal.onRenderHold = (_) {},
+          () => terminal.continuationMaxBytes = 128,
+          () => terminal.setKittyFileMedium(enabled: false),
+        ]) {
+          final selection = terminal.selectAll()!;
+          final graphics = KittyGraphics.of(terminal)!;
+          change();
+          expect(() => selection.start.content, throwsStateError);
+          expect(() => terminal.selection = selection, throwsStateError);
+          expect(() => graphics.generation, throwsStateError);
+          expect(terminal.selectAll()?.format(), 'text');
+        }
+      });
+
+      test('scrolling expires old references before notifying listeners', () {
+        terminal.write(utf8.encode('line\r\n' * 32));
+        const origin = Position(row: 0, col: 0);
+        final old = GridRef.at(terminal, origin);
+        late GridRef current;
+        terminal.addListener(() {
+          expect(() => old.content, throwsStateError);
+          current = GridRef.at(terminal, origin, pointTag: .viewport);
+        });
+
+        terminal.scrollToTop();
+
+        expect(current.content, 'l');
+        expect(() => terminal.selectWord(old), throwsStateError);
       });
 
       test('stale grid, selection and gesture handles fail before reuse', () {
@@ -2707,7 +2796,7 @@ void main() {
         expect(terminal.formatSelection(), 'ABC');
       });
 
-      test('getter returns active selection', () {
+      test('assignment copies endpoints and expires the input selection', () {
         terminal.write(Uint8List.fromList('ABCDE'.codeUnits));
         final selection = Selection.fromRefs(
           start: GridRef.at(terminal, const Position(row: 0, col: 0)),
@@ -2715,9 +2804,14 @@ void main() {
         );
         terminal.selection = selection;
 
-        final active = terminal.selection;
+        final active = terminal.selection!;
+        expect(selection.format, throwsStateError);
+        expect(() => active.equal(selection), throwsStateError);
+        expect(() => terminal.selection = selection, throwsStateError);
+        expect(active.format(), 'ABC');
 
-        expect(active?.equal(selection), isTrue);
+        terminal.selection = null;
+        expect(active.format, throwsStateError);
       });
 
       test('setter clears active selection', () {

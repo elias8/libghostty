@@ -27,15 +27,15 @@ part of 'terminal.dart';
 /// match and notify the terminal's listeners synchronously. If the viewport
 /// scrolls, call [feed] to refresh [viewportMatches].
 ///
-/// Wait for terminal callbacks to finish before changing the query,
-/// refreshing results, navigating, or reading match locations. These
-/// operations require exclusive access to the terminal.
+/// Creating or disposing a search, changing the query, refreshing results,
+/// navigating and reading match locations require exclusive terminal access.
+/// They throw [StateError] during callbacks on the same terminal.
 final class Search(Terminal terminal) {
   static final _finalizer = Finalizer(bindings.search.searchFree);
 
   Terminal? _terminal = terminal;
   int? _searchRevision;
-  final _handle = bindings.search.searchNew(terminal._requireHandle());
+  final _handle = bindings.search.searchNew(terminal._requireExclusiveHandle());
 
   /// Creates a search with no query for [terminal].
   ///
@@ -112,7 +112,9 @@ final class Search(Terminal terminal) {
 
   /// Releases search resources. Calling this more than once is safe.
   void dispose() {
-    if (_terminal == null) return;
+    final terminal = _terminal;
+    if (terminal == null) return;
+    if (!terminal._disposed) terminal._requireExclusiveHandle();
     bindings.search.searchFree(_handle);
     _finalizer.detach(this);
     _terminal = null;
@@ -123,7 +125,7 @@ final class Search(Terminal terminal) {
   /// This updates [viewportMatches] and prepares the next part of the
   /// scrollback for [tick].
   SearchStatus feed() {
-    final handle = _requireHandle();
+    final handle = _requireHandle(exclusive: true);
     bindings.search.searchFeed(handle);
     _markCurrent();
     return bindings.search.searchGetStatus(handle);
@@ -133,20 +135,20 @@ final class Search(Terminal terminal) {
   ///
   /// For a large scrollback, use [feed] and [tick] to keep the UI responsive.
   void run() {
-    bindings.search.searchRun(_requireHandle());
+    bindings.search.searchRun(_requireHandle(exclusive: true));
     _markCurrent();
   }
 
   /// Selects the next older match, wrapping from the oldest to the newest.
   void selectNext() {
-    bindings.search.searchSelectNext(_requireHandle());
+    bindings.search.searchSelectNext(_requireHandle(exclusive: true));
     _markCurrent();
     _terminal!._notifySearchSelectionChanged();
   }
 
   /// Selects the next newer match, wrapping from the newest to the oldest.
   void selectPrevious() {
-    bindings.search.searchSelectPrevious(_requireHandle());
+    bindings.search.searchSelectPrevious(_requireHandle(exclusive: true));
     _markCurrent();
     _terminal!._notifySearchSelectionChanged();
   }
@@ -157,7 +159,7 @@ final class Search(Terminal terminal) {
   /// preserves the results and selected match. Pass null or an empty string
   /// to clear the search.
   void setNeedle(String? value) {
-    bindings.search.searchSetNeedle(_requireHandle(), value);
+    bindings.search.searchSetNeedle(_requireHandle(exclusive: true), value);
     if (value == null || value.isEmpty) {
       _searchRevision = null;
     } else {
@@ -185,17 +187,18 @@ final class Search(Terminal terminal) {
   }
 
   LibGhosttyHandle _requireCurrentResults() {
-    final handle = _requireHandle();
+    final handle = _requireHandle(exclusive: true);
     if (_resultsAreStale) {
       throw StateError('Call feed or run after the terminal contents change');
     }
     return handle;
   }
 
-  LibGhosttyHandle _requireHandle() {
+  LibGhosttyHandle _requireHandle({bool exclusive = false}) {
     final terminal = _terminal;
     if (terminal == null) throw StateError('Search has been disposed');
     if (terminal._disposed) throw StateError('Search terminal is disposed');
+    if (exclusive) terminal._requireExclusiveHandle();
     return _handle;
   }
 }

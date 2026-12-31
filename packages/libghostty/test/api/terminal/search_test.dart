@@ -121,6 +121,20 @@ void main() {
       });
     });
 
+    test('scrolling to a match returns fresh grid references', () {
+      terminal.write(utf8.encode('needle\r\n${'line\r\n' * 32}'));
+      search.setNeedle('needle');
+      search.run();
+      final old = search.matches.single;
+      expect(terminal.scrollbar.offset, greaterThan(0));
+
+      search.selectNext();
+
+      expect(terminal.scrollbar.offset, 0);
+      expect(old.format, throwsStateError);
+      expect(search.selectedMatch?.format(), 'needle');
+    });
+
     test('selects matches and exposes the selected range', () {
       terminal.write(utf8.encode('hello world hello'));
 
