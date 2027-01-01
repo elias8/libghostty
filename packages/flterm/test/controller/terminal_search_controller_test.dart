@@ -193,6 +193,48 @@ void main() {
     });
 
     group('next and previous', () {
+      void writeHistory() {
+        terminal.scrollbackMaxBytes = 32 * 1024 * 1024;
+        terminal.write(utf8.encode('hit in history\r\n' * 6000 + 'hit here'));
+        expect(terminal.scrollbackRows, greaterThan(5900));
+      }
+
+      testWidgets('navigates in order without finishing a long scan inline', (
+        tester,
+      ) async {
+        writeHistory();
+        search.scrollPolicy = SearchScroll.none;
+        search.search('hit');
+        final visibleCounts = <int>[];
+        search.addListener(
+          () => visibleCounts.add(search.viewportMatches.length),
+        );
+
+        search.next();
+        search.next();
+        expect(search.isSearching, isTrue);
+        expect(search.selectedIndex, isNull);
+        await tester.pumpAndSettle();
+
+        expect(search.totalMatches, 6001);
+        expect(search.selectedIndex, 1);
+        expect(visibleCounts, isNotEmpty);
+        expect(visibleCounts, everyElement(greaterThan(0)));
+      });
+
+      testWidgets('pending navigation does not cross query boundaries', (
+        tester,
+      ) async {
+        writeHistory();
+        search.search('hit');
+        search.next();
+        search.search('here');
+        await tester.pumpAndSettle();
+
+        expect(search.selectedIndex, isNull);
+        expect(search.totalMatches, 1);
+      });
+
       testWidgets('refreshes highlights after scrolling and navigation', (
         tester,
       ) async {

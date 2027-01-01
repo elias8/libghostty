@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 import 'package:libghostty/libghostty.dart'
@@ -27,6 +28,7 @@ import 'package:libghostty/libghostty.dart'
 final class TerminalSearchController({required final Terminal _terminal})
     extends ChangeNotifier {
   final _search = Search(_terminal);
+  final _pendingMoves = Queue<VoidCallback>();
 
   Timer? _searchTimer;
   int? _viewportOffset;
@@ -103,13 +105,14 @@ final class TerminalSearchController({required final Terminal _terminal})
 
   /// Selects the next older match, wrapping to the newest match.
   ///
-  /// Pending search work is completed before selecting a match.
+  /// If the search is incomplete, navigation waits for its results without
+  /// blocking the caller. Changing or clearing the query cancels pending moves.
   /// Use [SearchScroll.none] to leave the viewport in place.
   void next() => _selectMatch(_search.selectNext);
 
   /// Selects the next newer match, wrapping to the oldest match.
   ///
-  /// Like [next], this completes any pending search before moving.
+  /// Like [next], this waits for a complete search before moving.
   void previous() => _selectMatch(_search.selectPrevious);
 
   /// Searches for [query] as literal text, ignoring case for ASCII letters.
@@ -125,14 +128,28 @@ final class TerminalSearchController({required final Terminal _terminal})
       clear();
       return;
     }
+    final previousQuery = _pendingMoves.isEmpty ? null : _search.needle;
     _search.setNeedle(query);
+    if (previousQuery != null && _search.needle != previousQuery) {
+      _pendingMoves.clear();
+    }
     var status = _search.status;
     if (status == .feedRequired) status = _feed();
     if (status != .complete) _scheduleSearch();
     notifyListeners();
   }
 
+  void _applyMove(VoidCallback select) {
+    _isSelecting = true;
+    try {
+      select();
+    } finally {
+      _isSelecting = false;
+    }
+  }
+
   void _cancelWork() {
+    _pendingMoves.clear();
     _searchTimer?.cancel();
     _searchTimer = null;
   }
@@ -145,7 +162,13 @@ final class TerminalSearchController({required final Terminal _terminal})
       status = _search.tick();
       if (status == .feedRequired) status = _feed();
     }
-    if (status != .complete) _scheduleSearch();
+    if (status == .complete && _pendingMoves.isNotEmpty) {
+      _applyMove(_pendingMoves.removeFirst());
+    }
+    if (!_hasQuery) return;
+    if (_search.status != .complete || _pendingMoves.isNotEmpty) {
+      _scheduleSearch();
+    }
     notifyListeners();
   }
 
@@ -182,14 +205,12 @@ final class TerminalSearchController({required final Terminal _terminal})
 
   void _selectMatch(VoidCallback select) {
     if (!_hasQuery) return;
-    _cancelWork();
-    _search.run();
-    _isSelecting = true;
-    try {
-      select();
-    } finally {
-      _isSelecting = false;
+    if (isSearching || _pendingMoves.isNotEmpty) {
+      _pendingMoves.add(select);
+      _scheduleSearch();
+      return;
     }
+    _applyMove(select);
     if (!_disposed) notifyListeners();
   }
 }
