@@ -1,16 +1,15 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:libghostty/libghostty.dart' show Mods;
+import 'package:material_ui/material_ui.dart'
+    show Theme, materialTextSelectionHandleControls;
 import 'package:meta/meta.dart';
 
 import '../foundation/cell_metrics.dart';
 import '../foundation/terminal_gesture_settings.dart';
 import 'input_modifiers.dart';
-import 'selection_handle_geometry.dart';
-import 'selection_handle_layer.dart';
 import 'selection_handle_target.dart';
 import 'selection_magnifier.dart';
-import 'selection_modifier.dart';
 import 'selection_session.dart';
 
 @internal
@@ -36,21 +35,17 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   late final _magnifierHost = OverlayEntry(
     builder: (_) => SizedBox.expand(key: _magnifierContext),
   );
-  Offset? _dragAnchor;
-  Offset? _gesturePosition;
-  Offset _dragOffset = .zero;
+  late Offset _dragAnchor;
+  late Offset _gesturePosition;
+  late Offset _dragOffset;
   Offset _magnifierOverlayOrigin = .zero;
   SelectionEndpoint? _draggedEndpoint;
   SelectionMagnifier? _magnifier;
-  var _contentDragBlocked = false;
-  SelectionEndpoint? _blockedEndpoint;
-
-  Mods get _currentMods => readPointerModifiers(widget.readVirtualMods());
 
   MagnifierInfo get _magnifierInfo => SelectionMagnifier.geometry(
     context: context,
-    gesture: _gesturePosition!,
-    anchor: _dragAnchor!,
+    gesture: _gesturePosition,
+    anchor: _dragAnchor,
     metrics: widget.metrics,
     rows: widget.selection.rows,
   );
@@ -68,20 +63,7 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
           Positioned.fill(
             child: ListenableBuilder(
               listenable: changes,
-              builder: (context, _) {
-                final selection = widget.selection.selection;
-                if (!widget.visible || selection == null) {
-                  return const SizedBox.expand();
-                }
-                return SelectionHandleLayer(
-                  selection: selection,
-                  metrics: widget.metrics,
-                  onDragStart: _startDrag,
-                  onDragUpdate: _updateDrag,
-                  onDragEnd: (endpoint, _) => _endDrag(endpoint: endpoint),
-                  onDragCancel: (endpoint) => _endDrag(endpoint: endpoint),
-                );
-              },
+              builder: _buildHandles,
             ),
           ),
           Positioned.fill(
@@ -100,14 +82,43 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
     );
   }
 
+  Widget _buildHandles(BuildContext context, Widget? child) {
+    final selection = widget.selection.selection;
+    if (!widget.visible || selection == null) return const SizedBox.expand();
+    final controls = switch (Theme.of(context).platform) {
+      .android => materialTextSelectionHandleControls,
+      .iOS => selectionCupertinoHandleControls,
+      _ => null,
+    };
+    if (controls == null) return const SizedBox.expand();
+    final layout = layoutSelectionHandles(selection, widget.metrics);
+    Widget target(SelectionHandleLayout handle, SelectionHandleLayout? peer) =>
+        SelectionHandleTarget(
+          layout: handle,
+          controls: controls,
+          peerAnchor: peer?.anchor,
+          lineHeight: widget.metrics.cellHeight,
+          onDragStart: (details) => _startDrag(handle, details),
+          onDragEnd: () => _endDrag(endpoint: handle.endpoint),
+          onDragUpdate: (details) => _updateDrag(handle.endpoint, details),
+        );
+    return Stack(
+      clipBehavior: .none,
+      children: [
+        if (layout.start case final start?) target(start, layout.end),
+        if (layout.end case final end?) target(end, layout.start),
+      ],
+    );
+  }
+
   @override
   void didUpdateWidget(TerminalSelectionHandles oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selection != oldWidget.selection ||
+    if (!widget.visible ||
+        widget.selection != oldWidget.selection ||
         widget.magnifierConfiguration != oldWidget.magnifierConfiguration ||
         widget.metrics != oldWidget.metrics ||
-        widget.terminalBackground != oldWidget.terminalBackground ||
-        !widget.visible) {
+        widget.terminalBackground != oldWidget.terminalBackground) {
       _endDrag(owner: oldWidget.selection);
     }
   }
@@ -122,30 +133,19 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   }
 
   void _applyDrag() {
-    if (_contentDragBlocked || (widget.onContentInteraction?.call() ?? false)) {
-      _contentDragBlocked = true;
-      _blockedEndpoint = _draggedEndpoint;
-      _stopAutoScroll();
+    if (widget.onContentInteraction?.call() ?? false) {
+      _endDrag();
       return;
     }
     final endpoint = _draggedEndpoint;
-    final anchor = _dragAnchor;
-    final gesture = _gesturePosition;
+    if (endpoint == null) return;
     final selection = widget.selection.selection;
-    if (endpoint == null ||
-        anchor == null ||
-        gesture == null ||
-        selection == null) {
-      return;
-    }
-    final handles = SelectionHandleGeometry.layout(selection, widget.metrics);
-    final moving = switch (endpoint) {
-      .start => handles.start,
-      .end => handles.end,
-    };
+    if (selection == null) return;
+    final handles = layoutSelectionHandles(selection, widget.metrics);
+    final moving = endpoint == .start ? handles.start : handles.end;
     if (moving == null) return;
     final position = positionForHandleDrag(
-      anchor: anchor,
+      anchor: _dragAnchor,
       leading: moving.leading,
       metrics: widget.metrics,
     );
@@ -153,17 +153,15 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
     widget.selection.updateEndpoint(
       endpoint,
       position,
-      rectangle: isSelectionModifierPressed(
-        widget.blockSelectionModifier,
-        _currentMods,
-      ),
+      rectangle:
+          widget.blockSelectionModifier?.isPressed(widget.readVirtualMods()) ??
+          false,
     );
   }
 
   int _autoScrollDirection() {
-    final anchor = _dragAnchor;
-    if (anchor == null) return 0;
-    final row = cellIndex(anchor.dy, widget.metrics.cellHeight);
+    if (_draggedEndpoint == null) return 0;
+    final row = cellIndex(_dragAnchor.dy, widget.metrics.cellHeight);
     final rows = widget.selection.rows;
     if (row < 0) return -1;
     if (row >= rows) return 1;
@@ -171,24 +169,18 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   }
 
   void _autoScrollTick() {
-    if (_contentDragBlocked || (widget.onContentInteraction?.call() ?? false)) {
-      _contentDragBlocked = true;
-      _blockedEndpoint = _draggedEndpoint;
-      _stopAutoScroll();
+    if (widget.onContentInteraction?.call() ?? false) {
+      _endDrag();
       return;
     }
     final direction = _autoScrollDirection();
-    if (direction == 0) {
-      _stopAutoScroll();
-      return;
-    }
     final scrollbar = widget.selection.scrollbar;
     final maxOffset = scrollbar.total > scrollbar.visible
         ? scrollbar.total - scrollbar.visible
         : 0;
     final nextOffset = (scrollbar.offset + direction).clamp(0, maxOffset);
     if (nextOffset == scrollbar.offset) {
-      _stopAutoScroll();
+      widget.selection.stopAutoscroll(.handle);
       return;
     }
     widget.onViewportRowChanged(nextOffset);
@@ -196,24 +188,14 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   }
 
   void _endDrag({SelectionEndpoint? endpoint, SelectionInteraction? owner}) {
-    if (endpoint != null &&
-        endpoint != _draggedEndpoint &&
-        endpoint != _blockedEndpoint) {
-      return;
-    }
-    final wasDragging = _draggedEndpoint != null;
+    if (_draggedEndpoint == null) return;
+    if (endpoint != null && endpoint != _draggedEndpoint) return;
     (owner ?? widget.selection).stopAutoscroll(.handle);
-    if (wasDragging) {
-      HardwareKeyboard.instance.removeHandler(_handleModifierKey);
-    }
-    _dragAnchor = null;
+    HardwareKeyboard.instance.removeHandler(_handleModifierKey);
     _draggedEndpoint = null;
-    _contentDragBlocked = false;
-    _blockedEndpoint = null;
-    _gesturePosition = null;
     _magnifier?.dispose();
     _magnifier = null;
-    if (wasDragging) widget.onDragStateChanged?.call(false);
+    widget.onDragStateChanged?.call(false);
   }
 
   bool _handleModifierKey(KeyEvent _) {
@@ -223,11 +205,7 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
 
   void _startDrag(SelectionHandleLayout layout, DragStartDetails details) {
     if (_draggedEndpoint != null) return;
-    if (widget.onContentInteraction?.call() ?? false) {
-      _contentDragBlocked = true;
-      _blockedEndpoint = layout.endpoint;
-      return;
-    }
+    if (widget.onContentInteraction?.call() ?? false) return;
     final box = context.findRenderObject()! as RenderBox;
     final overlayOrigin = box.localToGlobal(Offset.zero);
     if (overlayOrigin != _magnifierOverlayOrigin) {
@@ -235,10 +213,10 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
     }
     HardwareKeyboard.instance.addHandler(_handleModifierKey);
     _draggedEndpoint = layout.endpoint;
-    widget.onDragStateChanged?.call(true);
     _dragAnchor = layout.anchor;
     _dragOffset = layout.anchor - box.globalToLocal(details.globalPosition);
     _gesturePosition = details.globalPosition;
+    widget.onDragStateChanged?.call(true);
     Focus.maybeOf(context)?.requestFocus();
     final magnifierContext = _magnifierContext.currentContext;
     if (magnifierContext == null) return;
@@ -248,28 +226,16 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
     )..show(magnifierContext, _magnifierInfo);
   }
 
-  void _stopAutoScroll() => widget.selection.stopAutoscroll(.handle);
-
-  void _updateAutoScroll() {
-    if (_autoScrollDirection() == 0) {
-      _stopAutoScroll();
-      return;
-    }
-    widget.selection.startAutoscroll(.handle, _autoScrollTick);
-  }
-
   void _updateDrag(SelectionEndpoint endpoint, DragUpdateDetails details) {
     if (_draggedEndpoint != endpoint) return;
-    if (_contentDragBlocked || (widget.onContentInteraction?.call() ?? false)) {
-      _contentDragBlocked = true;
-      _blockedEndpoint = endpoint;
-      _stopAutoScroll();
-      return;
-    }
     final box = context.findRenderObject()! as RenderBox;
     _dragAnchor = box.globalToLocal(details.globalPosition) + _dragOffset;
     _gesturePosition = details.globalPosition;
     _applyDrag();
-    _updateAutoScroll();
+    if (_autoScrollDirection() == 0) {
+      widget.selection.stopAutoscroll(.handle);
+    } else {
+      widget.selection.startAutoscroll(.handle, _autoScrollTick);
+    }
   }
 }
