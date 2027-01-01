@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoTextSelectionControls, CupertinoTheme;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:libghostty/libghostty.dart' show Position, Selection;
 
-import 'selection_handle_geometry.dart';
+import '../foundation/cell_metrics.dart';
 import 'selection_session.dart';
 
 final class const SelectionHandleTarget({
@@ -12,8 +15,7 @@ final class const SelectionHandleTarget({
   required final SelectionHandleLayout layout,
   required final double lineHeight,
   required final TextSelectionControls controls,
-  required final GestureDragCancelCallback onDragCancel,
-  required final GestureDragEndCallback onDragEnd,
+  required final VoidCallback onDragEnd,
   required final GestureDragStartCallback onDragStart,
   required final GestureDragUpdateCallback onDragUpdate,
   required final Offset? peerAnchor,
@@ -36,21 +38,19 @@ final class const SelectionHandleTarget({
               ? null
               : _targetOrigin(peerAnchor!, size, viewport);
           final targetAnchor = layout.anchor - origin;
-          final visualAnchor = controls.getHandleAnchor(
-            layout.type,
-            lineHeight,
-          );
+          final type = layout.leading
+              ? TextSelectionHandleType.left
+              : TextSelectionHandleType.right;
+          final visualOrigin =
+              targetAnchor - controls.getHandleAnchor(type, lineHeight);
           return Stack(
             clipBehavior: .none,
             children: [
-              Positioned(
-                left: origin.dx,
-                top: origin.dy,
+              Positioned.fromRect(
+                rect: origin & size,
                 child: _ClosestHandleHitRegion(
                   anchor: targetAnchor,
-                  peerAnchor: peerAnchor == null
-                      ? null
-                      : targetAnchor + peerAnchor! - layout.anchor,
+                  peerAnchor: peerAnchor == null ? null : peerAnchor! - origin,
                   peerBounds: peerOrigin == null
                       ? null
                       : (peerOrigin - origin) & size,
@@ -65,28 +65,25 @@ final class const SelectionHandleTarget({
                             _SelectionHandleDragRecognizer.new,
                             (recognizer) => recognizer
                               ..dragStartBehavior = .down
-                              ..onCancel = onDragCancel
-                              ..onEnd = onDragEnd
+                              ..onCancel = onDragEnd
                               ..onStart = onDragStart
-                              ..onUpdate = onDragUpdate,
+                              ..onUpdate = onDragUpdate
+                              ..onEnd = (_) => onDragEnd(),
                           ),
                     },
-                    child: SizedBox.fromSize(
-                      size: size,
-                      child: Stack(
-                        clipBehavior: .none,
-                        children: [
-                          Positioned(
-                            left: targetAnchor.dx - visualAnchor.dx,
-                            top: targetAnchor.dy - visualAnchor.dy,
-                            child: controls.buildHandle(
-                              context,
-                              layout.type,
-                              lineHeight,
-                            ),
+                    child: Stack(
+                      clipBehavior: .none,
+                      children: [
+                        Positioned(
+                          left: visualOrigin.dx,
+                          top: visualOrigin.dy,
+                          child: controls.buildHandle(
+                            context,
+                            type,
+                            lineHeight,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -156,4 +153,108 @@ final class _SelectionHandleDragRecognizer() extends PanGestureRecognizer {
     super.addAllowedPointer(event);
     resolve(.accepted);
   }
+}
+
+typedef SelectionHandleLayout = ({
+  bool leading,
+  Offset anchor,
+  SelectionEndpoint endpoint,
+});
+
+({SelectionHandleLayout? start, SelectionHandleLayout? end})
+layoutSelectionHandles(Selection selection, CellMetrics metrics) {
+  final startLeading = switch (selection.order) {
+    .forward || .mirroredReverse => true,
+    .reverse || .mirroredForward => false,
+  };
+  SelectionHandleLayout? layout(
+    SelectionEndpoint endpoint,
+    Position? position,
+  ) {
+    if (position == null) return null;
+    final leading = endpoint == .start ? startLeading : !startLeading;
+    return (
+      endpoint: endpoint,
+      leading: leading,
+      anchor: Offset(
+        (position.col + (leading ? 0 : 1)) * metrics.cellWidth,
+        (position.row + 1) * metrics.cellHeight,
+      ),
+    );
+  }
+
+  return (
+    start: layout(.start, selection.start.positionIn(.viewport)),
+    end: layout(.end, selection.end.positionIn(.viewport)),
+  );
+}
+
+Position positionForHandleDrag({
+  required Offset anchor,
+  required bool leading,
+  required CellMetrics metrics,
+}) {
+  return Position(
+    row: cellIndex(anchor.dy, metrics.cellHeight, trailing: true),
+    col: cellIndex(anchor.dx, metrics.cellWidth, trailing: !leading),
+  );
+}
+
+// The terminal uses a larger grabber than the stock Cupertino text field.
+final selectionCupertinoHandleControls = _CupertinoHandleControls();
+const _radius = 8.0;
+const _stemTop = 2 * _radius - 2;
+
+final class _CupertinoHandleControls() extends CupertinoTextSelectionControls {
+  @override
+  Size getHandleSize(double textLineHeight) =>
+      Size(2 * _radius, textLineHeight + _stemTop);
+
+  @override
+  Offset getHandleAnchor(TextSelectionHandleType type, double textLineHeight) {
+    final size = getHandleSize(textLineHeight);
+    return switch (type) {
+      .left => size.bottomCenter(Offset.zero),
+      .right => Offset(_radius, textLineHeight),
+      .collapsed => size.center(Offset.zero),
+    };
+  }
+
+  @override
+  Widget buildHandle(
+    BuildContext context,
+    TextSelectionHandleType type,
+    double textLineHeight, [
+    VoidCallback? onTap,
+  ]) {
+    if (type == .collapsed) {
+      return super.buildHandle(context, type, textLineHeight, onTap);
+    }
+    final handle = CustomPaint(
+      size: getHandleSize(textLineHeight),
+      painter: _CupertinoHandlePainter(
+        CupertinoTheme.of(context).selectionHandleColor,
+      ),
+    );
+    return type == .right
+        ? Transform.rotate(angle: math.pi, child: handle)
+        : handle;
+  }
+}
+
+final class const _CupertinoHandlePainter(final Color color)
+    extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    canvas.drawCircle(const Offset(_radius, _radius), _radius, paint);
+    canvas.drawRect(
+      Rect.fromLTRB(_radius - 1, _stemTop, _radius + 1, size.height),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CupertinoHandlePainter oldDelegate) =>
+      color != oldDelegate.color;
 }

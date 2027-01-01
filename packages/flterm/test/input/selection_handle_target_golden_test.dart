@@ -1,36 +1,27 @@
 @Tags(['golden'])
 library;
 
-import 'package:flterm/src/input/selection_cupertino_handle_controls.dart'
-    show selectionCupertinoHandleControls;
-import 'package:flterm/src/input/selection_handle_geometry.dart'
-    show SelectionHandleLayout;
 import 'package:flterm/src/input/selection_handle_target.dart'
-    show SelectionHandleTarget;
+    show SelectionHandleTarget, selectionCupertinoHandleControls;
 import 'package:flterm/src/input/selection_session.dart' show SelectionEndpoint;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:libghostty/libghostty.dart' show Position;
 import 'package:material_ui/material_ui.dart';
 
 import '../rendering/helpers/font_loader.dart' show loadBundledFonts;
 
 void main() {
-  group('TerminalSelectionHandles golden', () {
+  group('SelectionHandleTarget', () {
     setUpAll(loadBundledFonts);
 
-    const start = SelectionHandleLayout(
+    const start = (
       anchor: Offset(16, 80),
       leading: true,
       endpoint: SelectionEndpoint.start,
-      position: Position(row: 4, col: 2),
-      type: TextSelectionHandleType.left,
     );
-    const end = SelectionHandleLayout(
+    const end = (
       anchor: Offset(80, 80),
       leading: false,
       endpoint: SelectionEndpoint.end,
-      position: Position(row: 4, col: 9),
-      type: TextSelectionHandleType.right,
     );
     final sceneKey = GlobalKey();
 
@@ -93,8 +84,7 @@ void main() {
                         peerAnchor: end.anchor,
                         onDragStart: (_) {},
                         onDragUpdate: (_) {},
-                        onDragEnd: (_) {},
-                        onDragCancel: () {},
+                        onDragEnd: () {},
                       ),
                       SelectionHandleTarget(
                         layout: end,
@@ -103,8 +93,7 @@ void main() {
                         peerAnchor: start.anchor,
                         onDragStart: (_) {},
                         onDragUpdate: (_) {},
-                        onDragEnd: (_) {},
-                        onDragCancel: () {},
+                        onDragEnd: () {},
                       ),
                     ],
                   ),
@@ -117,7 +106,7 @@ void main() {
       await tester.pump();
     }
 
-    group('platform handles', () {
+    group('build', () {
       testWidgets('matches Android Material endpoints', (tester) async {
         await pumpSubject(tester, TargetPlatform.android);
 

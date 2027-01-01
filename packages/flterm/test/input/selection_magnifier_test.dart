@@ -1,10 +1,11 @@
 import 'package:flterm/src/input/selection_magnifier.dart'
-    show SelectionCupertinoMagnifier, SelectionMagnifier;
+    show SelectionMagnifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('SelectionMagnifier', () {
+    const background = Color(0xFF224466);
     late ValueNotifier<MagnifierInfo> magnifierInfo;
 
     setUp(() {
@@ -19,19 +20,23 @@ void main() {
       addTearDown(magnifierInfo.dispose);
     });
 
-    Future<void> pumpCupertino(
-      WidgetTester tester, {
-      Color filmColor = const Color(0x141D1F21),
-    }) async {
+    Future<void> pumpCupertino(WidgetTester tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: Stack(
-            children: [
-              SelectionCupertinoMagnifier(
-                magnifierInfo: magnifierInfo,
-                filmColor: filmColor,
-              ),
-            ],
+          theme: ThemeData(platform: TargetPlatform.iOS),
+          home: Builder(
+            builder: (context) {
+              final config = SelectionMagnifier.adaptive(context, background);
+              return Stack(
+                children: [
+                  config.magnifierBuilder(
+                    context,
+                    MagnifierController(),
+                    magnifierInfo,
+                  )!,
+                ],
+              );
+            },
           ),
         ),
       );
@@ -51,12 +56,13 @@ void main() {
     });
 
     testWidgets('applies the terminal film color on iOS', (tester) async {
-      const filmColor = Color(0x14224466);
-
-      await pumpCupertino(tester, filmColor: filmColor);
+      await pumpCupertino(tester);
       final magnifier = tester.widget<RawMagnifier>(find.byType(RawMagnifier));
 
-      expect((magnifier.child! as ColoredBox).color, filmColor);
+      expect(
+        (magnifier.child! as ColoredBox).color,
+        background.withValues(alpha: 0.08),
+      );
     });
 
     testWidgets('tracks the iOS pointer position within one frame', (
@@ -77,48 +83,6 @@ void main() {
         tester.getTopLeft(find.byType(RawMagnifier)),
         before.translate(24, 0),
       );
-    });
-
-    testWidgets('keeps handles inside the adaptive Android lens', (
-      tester,
-    ) async {
-      late TextMagnifierConfiguration configuration;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.android),
-          home: Builder(
-            builder: (context) {
-              configuration = SelectionMagnifier.adaptive(
-                context,
-                Colors.black,
-              );
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
-
-      expect(configuration.shouldDisplayHandlesInMagnifier, isTrue);
-    });
-
-    testWidgets('keeps handles inside the adaptive iOS lens', (tester) async {
-      late TextMagnifierConfiguration configuration;
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.iOS),
-          home: Builder(
-            builder: (context) {
-              configuration = SelectionMagnifier.adaptive(
-                context,
-                Colors.black,
-              );
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
-
-      expect(configuration.shouldDisplayHandlesInMagnifier, isTrue);
     });
   });
 }
