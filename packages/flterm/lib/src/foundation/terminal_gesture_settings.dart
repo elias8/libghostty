@@ -7,6 +7,7 @@ import 'package:libghostty/libghostty.dart' show SelectionGestureBehaviors;
 /// Used by [TerminalGestureSettings.blockSelectionModifier] to choose
 /// which held key switches from normal to block selection during drag.
 enum GestureModifier() {
+  primary,
   alt,
   control,
   meta,

@@ -2,10 +2,10 @@
 library;
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flterm/src/foundation.dart';
 import 'package:flterm/src/links/link_interaction.dart';
+import 'package:flterm/src/links/link_resolver.dart' show LinkContext;
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,17 +20,15 @@ void main() {
     late Terminal terminal;
     late LinkInteraction interaction;
 
-    LinkContext context() {
-      return LinkContext(terminal: terminal, rows: 4, cols: 80, cwd: null);
-    }
-
     void updateLinks({
-      LinkSettings settings = const LinkSettings(),
+      LinkSettings settings = const LinkSettings(modifier: null),
+      bool activationEnabled = true,
       HyperlinkStyle idleStyle = const HyperlinkStyle(),
     }) {
       interaction.update(
-        context: context(),
+        context: LinkContext(terminal: terminal, rows: 4, cols: 80),
         settings: settings,
+        activationEnabled: activationEnabled,
         idleStyle: idleStyle,
       );
     }
@@ -38,7 +36,7 @@ void main() {
     setUp(() {
       terminal = Terminal(cols: 80, rows: 4);
       interaction = LinkInteraction();
-      updateLinks();
+      updateLinks(activationEnabled: false);
     });
 
     tearDown(() {
@@ -47,16 +45,14 @@ void main() {
     });
 
     void write(String text) {
-      terminal.write(Uint8List.fromList(utf8.encode(text)));
+      terminal.write(utf8.encode(text));
       interaction.invalidateContent();
     }
 
     group('handleHover', () {
       test('returns a range when activation is allowed', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
 
         final result = interaction.handleHover(
           localPosition: const Offset(8, 0),
@@ -87,27 +83,9 @@ void main() {
     });
 
     group('handlePress', () {
-      test('stores a candidate for release', () {
-        write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
-
-        final result = interaction.handlePress(
-          localPosition: const Offset(8, 0),
-          metrics: metrics,
-          pointerKind: PointerDeviceKind.mouse,
-          virtualMods: const Mods.none(),
-        );
-
-        expect(result, isTrue);
-      });
-
       test('returns false when no link is present', () {
         write('plain text');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
 
         final result = interaction.handlePress(
           localPosition: const Offset(8, 0),
@@ -121,17 +99,16 @@ void main() {
     });
 
     group('handleRelease', () {
-      test('returns the press candidate on the same cell', () {
+      test('accepts a press and returns the same-cell link', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
-        interaction.handlePress(
+        updateLinks();
+        final pressed = interaction.handlePress(
           localPosition: const Offset(8, 0),
           metrics: metrics,
           pointerKind: PointerDeviceKind.mouse,
           virtualMods: const Mods.none(),
         );
+        expect(pressed, isTrue);
 
         final result = interaction.handleRelease(
           localPosition: const Offset(8, 0),
@@ -143,9 +120,7 @@ void main() {
 
       test('returns null on a different cell', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
         interaction.handlePress(
           localPosition: const Offset(8, 0),
           metrics: metrics,
@@ -165,9 +140,7 @@ void main() {
     group('invalidateContent', () {
       test('cancels activation of a pressed link', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
         interaction.handlePress(
           localPosition: const Offset(8, 0),
           metrics: metrics,
@@ -188,9 +161,7 @@ void main() {
 
       test('refreshes stationary hover after content changes', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
         interaction.handleHover(
           localPosition: const Offset(8, 0),
           metrics: metrics,
@@ -199,7 +170,7 @@ void main() {
         var notifications = 0;
         interaction.addListener(() => notifications++);
 
-        terminal.write(Uint8List.fromList(utf8.encode('\r\x1b[2Kplain text')));
+        terminal.write(utf8.encode('\r\x1b[2Kplain text'));
         interaction.invalidateContent();
 
         expect(interaction.highlighted, isNull);
@@ -210,9 +181,7 @@ void main() {
     group('snapshot', () {
       test('returns highlight-only state without idle styling', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-        );
+        updateLinks();
         interaction.handleHover(
           localPosition: const Offset(8, 0),
           metrics: metrics,
@@ -226,26 +195,38 @@ void main() {
 
       test('includes idle links when idle styling is visible', () {
         write('https://a.test https://b.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-          idleStyle: const HyperlinkStyle(underline: .single),
-        );
+        updateLinks(idleStyle: const HyperlinkStyle(underline: .single));
 
         final result = interaction.snapshot();
 
         expect(result.contains(const Position(row: 0, col: 20)), isTrue);
       });
 
-      test('keeps cached snapshot when only callback identity changes', () {
+      test('repaints a stationary hover when link settings change', () {
         write('https://example.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-          idleStyle: const HyperlinkStyle(underline: .single),
+        interaction.handleHover(
+          localPosition: const Offset(8, 0),
+          metrics: metrics,
+          virtualMods: const Mods.none(),
         );
+        expect(interaction.highlighted, isNull);
+        var paints = 0;
+        interaction.addListener(() => paints++);
+        updateLinks();
+        expect(paints, 1);
+        expect(interaction.highlighted, isNotNull);
+        updateLinks(activationEnabled: false);
+        expect(paints, 2);
+        expect(interaction.highlighted, isNull);
+      });
+
+      test('keeps cached snapshot when activation toggles', () {
+        write('https://example.test');
+        updateLinks(idleStyle: const HyperlinkStyle(underline: .single));
         final first = interaction.snapshot();
 
         updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
+          activationEnabled: false,
           idleStyle: const HyperlinkStyle(underline: .single),
         );
         final second = interaction.snapshot();
@@ -255,10 +236,7 @@ void main() {
 
       test('reuses idle matches when hover changes', () {
         write('https://a.test https://b.test');
-        updateLinks(
-          settings: LinkSettings(modifier: .none, onActivate: (_) {}),
-          idleStyle: const HyperlinkStyle(underline: .single),
-        );
+        updateLinks(idleStyle: const HyperlinkStyle(underline: .single));
         final first = interaction.snapshot();
 
         interaction.handleHover(

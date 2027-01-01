@@ -1,13 +1,12 @@
-import 'package:flterm/src/links/link_path_resolver.dart' show LinkPathResolver;
 import 'package:flterm/src/links/text_link_patterns.dart' show TextLinkPatterns;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('TextLinkPatterns', () {
-    group('link', () {
+    group('matches and parse', () {
       String? firstDetectedText(String input) {
-        for (final match in TextLinkPatterns.link.allMatches(input)) {
-          final text = LinkPathResolver.trimTextLink(match.group(0)!);
+        for (final match in TextLinkPatterns.matches(input)) {
+          final (text, _) = TextLinkPatterns.parse(match);
           if (text.isNotEmpty) return text;
         }
         return null;
@@ -16,12 +15,6 @@ void main() {
       void expectDetected(Iterable<({String input, String expected})> cases) {
         for (final case_ in cases) {
           expect(firstDetectedText(case_.input), case_.expected);
-        }
-      }
-
-      void expectNotDetected(Iterable<String> cases) {
-        for (final input in cases) {
-          expect(firstDetectedText(input), isNull);
         }
       }
 
@@ -244,13 +237,15 @@ void main() {
       });
 
       test('rejects ambiguous path-like text', () {
-        expectNotDetected([
+        for (final input in [
           'foo/bar',
           r'$10/bar.txt',
           r'foo$BAR/baz.txt',
           'foo~/bar.txt',
           '//foo',
-        ]);
+        ]) {
+          expect(firstDetectedText(input), isNull);
+        }
       });
     });
   });

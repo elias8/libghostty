@@ -73,7 +73,7 @@ void main() {
             baseline: 12,
           );
           final settings = LinkSettings(
-            modifier: .none,
+            modifier: null,
             types: const {LinkType.osc8},
             onActivate: (_) {},
           );

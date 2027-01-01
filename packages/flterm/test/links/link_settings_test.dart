@@ -7,27 +7,8 @@ void main() {
       const settings = LinkSettings();
 
       expect(settings.types, {LinkType.osc8, LinkType.text, LinkType.custom});
-      expect(settings.modifier, ActivationModifier.primary);
+      expect(settings.modifier, GestureModifier.primary);
       expect(settings.rules, isEmpty);
-      expect(settings.onActivate, isNull);
-    });
-
-    test('compares regex rules by stable configuration', () {
-      final first = LinkRule.regex(
-        id: 'issue',
-        pattern: RegExp(r'ISSUE-(\d+)'),
-        priority: 10,
-        highlightMode: LinkHighlightMode.always,
-      );
-      final second = LinkRule.regex(
-        id: 'issue',
-        pattern: RegExp(r'ISSUE-(\d+)'),
-        priority: 10,
-        highlightMode: LinkHighlightMode.always,
-      );
-
-      expect(first, second);
-      expect(first.hashCode, second.hashCode);
     });
 
     test('compares link types as a set', () {
@@ -36,6 +17,23 @@ void main() {
 
       expect(first, second);
       expect(first.hashCode, second.hashCode);
+    });
+  });
+
+  group('LinkRule', () {
+    test('compares the regex pattern and matching flags by value', () {
+      LinkRule rule({bool caseSensitive = true}) => LinkRule(
+        id: 'issue',
+        pattern: RegExp(r'ISSUE-(\d+)', caseSensitive: caseSensitive),
+        priority: 10,
+        highlightMode: LinkHighlightMode.always,
+      );
+
+      final first = rule();
+      final second = rule();
+      expect(first, second);
+      expect(first.hashCode, second.hashCode);
+      expect(first, isNot(rule(caseSensitive: false)));
     });
   });
 }

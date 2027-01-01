@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:libghostty/libghostty.dart' show Mods;
 import 'package:meta/meta.dart';
+
+import '../foundation/terminal_gesture_settings.dart';
 
 @internal
 Mods consumedModifiersFor(
@@ -38,4 +41,21 @@ Mods readPointerModifiers(Mods virtualMods) {
   if (keyboard.isAltPressed) mods |= const .alt();
   if (keyboard.isMetaPressed) mods |= const .superKey();
   return mods;
+}
+
+@internal
+extension GestureModifierState on GestureModifier {
+  bool isPressed(Mods virtualMods) {
+    final keyboard = HardwareKeyboard.instance;
+    return switch (this) {
+      .primary => switch (defaultTargetPlatform) {
+        .macOS || .iOS => keyboard.isMetaPressed || virtualMods.hasSuper,
+        _ => keyboard.isControlPressed || virtualMods.hasCtrl,
+      },
+      .alt => keyboard.isAltPressed || virtualMods.hasAlt,
+      .meta => keyboard.isMetaPressed || virtualMods.hasSuper,
+      .shift => keyboard.isShiftPressed || virtualMods.hasShift,
+      .control => keyboard.isControlPressed || virtualMods.hasCtrl,
+    };
+  }
 }

@@ -13,6 +13,7 @@ import '../input/input_modifiers.dart';
 import '../input/selection_session.dart';
 import '../input/text_input_session.dart';
 import '../links/link_interaction.dart';
+import '../links/link_resolver.dart';
 import '../links/link_settings.dart';
 import '../view/compression_scheduler.dart';
 import 'kitty_png_decoder.dart';

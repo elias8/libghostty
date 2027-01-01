@@ -30,7 +30,7 @@ void main() {
               controller: controller,
               autofocus: autofocus,
               linkSettings: LinkSettings(
-                modifier: .none,
+                modifier: null,
                 types: const {LinkType.text},
                 onActivate: (_) {},
               ),

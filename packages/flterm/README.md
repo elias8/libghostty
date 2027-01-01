@@ -95,15 +95,19 @@ controller.clear();
 ```
 
 Links are configured on the view. Built-in detection covers OSC 8
-metadata, text URLs, and file paths.
+metadata, text URLs, and file paths. Resolve paths in the app using
+`link.text`, which includes any line and column numbers.
 
 ```dart
 TerminalView(
   controller: controller,
   linkSettings: LinkSettings(
     onActivate: (link) {
-      if (link.uri case final uri?) openUri(uri);
-      if (link.file case final file?) openFile(file);
+      if (link.uri case final uri?) {
+        openUri(uri);
+      } else if (link.type == LinkType.text) {
+        openFile(link.text);
+      }
     },
   ),
 );
@@ -116,7 +120,7 @@ TerminalView(
   controller: controller,
   linkSettings: LinkSettings(
     rules: [
-      .regex(
+      LinkRule(
         id: 'issue',
         pattern: RegExp(r'#(\d+)'),
       ),
