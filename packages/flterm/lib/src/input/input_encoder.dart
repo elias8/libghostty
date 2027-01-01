@@ -109,29 +109,14 @@ final class InputEncoder(final Terminal _terminal) {
   void updateGeometry(SurfaceGeometry geometry) {
     _checkNotDisposed();
     _geometry = geometry;
-    if (_mouseEncoder case final encoder?) _setMouseSize(encoder, geometry);
-  }
-
-  static void _setMouseSize(MouseEncoder encoder, SurfaceGeometry geometry) {
-    encoder.setSize(
-      MouseEncoderSize(
-        screenWidth: geometry.screenWidth,
-        screenHeight: geometry.screenHeight,
-        cellWidth: geometry.cellWidthPx,
-        cellHeight: geometry.cellHeightPx,
-        paddingLeft: geometry.paddingLeftPx,
-        paddingRight: geometry.paddingRightPx,
-        paddingTop: geometry.paddingTopPx,
-        paddingBottom: geometry.paddingBottomPx,
-      ),
-    );
+    if (_mouseEncoder case final encoder?) encoder.setSize(geometry.pixels);
   }
 
   MouseEncoder _ensureMouseEncoder() {
     if (_mouseEncoder case final encoder?) return encoder;
     final encoder = MouseEncoder();
     try {
-      if (_geometry case final geometry?) _setMouseSize(encoder, geometry);
+      if (_geometry case final geometry?) encoder.setSize(geometry.pixels);
     } catch (_) {
       encoder.dispose();
       rethrow;
@@ -151,8 +136,8 @@ final class InputEncoder(final Terminal _terminal) {
       return;
     }
     event.setPosition(
-      x: x * geometry.devicePixelRatio + geometry.paddingLeftPx,
-      y: y * geometry.devicePixelRatio + geometry.paddingTopPx,
+      x: x * geometry.devicePixelRatio + geometry.pixels.paddingLeft,
+      y: y * geometry.devicePixelRatio + geometry.pixels.paddingTop,
     );
   }
 

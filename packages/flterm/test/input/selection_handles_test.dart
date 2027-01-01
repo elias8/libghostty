@@ -442,10 +442,7 @@ void main() {
             rows: 3,
             cellWidth: 9,
             cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
+            padding: .zero,
             devicePixelRatio: 1,
           ),
         );
@@ -483,10 +480,7 @@ final class _Fixture() {
           rows: 3,
           cellWidth: 8,
           cellHeight: 16,
-          paddingLeft: 0,
-          paddingRight: 0,
-          paddingTop: 0,
-          paddingBottom: 0,
+          padding: .zero,
           devicePixelRatio: 1,
         ),
       );

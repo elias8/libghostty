@@ -502,10 +502,7 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
           rows: saved.rows,
           cellWidth: measurement.cellWidth,
           cellHeight: measurement.cellHeight,
-          paddingLeft: measurement.paddingLeft,
-          paddingRight: measurement.paddingRight,
-          paddingTop: measurement.paddingTop,
-          paddingBottom: measurement.paddingBottom,
+          padding: measurement.padding,
           devicePixelRatio: measurement.devicePixelRatio,
         ),
       );

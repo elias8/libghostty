@@ -3,11 +3,12 @@ library;
 
 import 'dart:convert';
 
-import 'package:flterm/src/foundation/surface_geometry.dart';
 import 'package:flterm/src/input/input_encoder.dart';
 import 'package:flterm/src/input/input_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart';
+
+import '../support/surface_geometry.dart';
 
 void main() {
   group('InputEncoder', () {
@@ -25,7 +26,7 @@ void main() {
     });
 
     test('disposal before input is idempotent and rejects new work', () {
-      encoder.updateGeometry(_geometry());
+      encoder.updateGeometry(testGeometry());
       encoder.dispose();
       encoder.dispose();
 
@@ -37,7 +38,7 @@ void main() {
         () => encoder.encodeMouse(_press, geometry: null),
         throwsStateError,
       );
-      expect(() => encoder.updateGeometry(_geometry()), throwsStateError);
+      expect(() => encoder.updateGeometry(testGeometry()), throwsStateError);
     });
 
     test('reused keyboard resources follow live terminal modes', () {
@@ -70,9 +71,9 @@ void main() {
 
     test('first pointer input uses the latest encoder size', () {
       terminal.write(utf8.encode('\x1b[?1000h\x1b[?1006h'));
-      final positionGeometry = _geometry();
+      final positionGeometry = testGeometry();
       encoder.updateGeometry(positionGeometry);
-      encoder.updateGeometry(_geometry(cellWidth: 16, cellHeight: 32));
+      encoder.updateGeometry(testGeometry(cellWidth: 16, cellHeight: 32));
 
       expect(
         encoder.encodeMouse(_press, geometry: positionGeometry),
@@ -87,8 +88,8 @@ void main() {
 
     test('first wheel input uses current size and clamps to the grid', () {
       terminal.write(utf8.encode('\x1b[?1000h\x1b[?1006h'));
-      encoder.updateGeometry(_geometry());
-      final geometry = _geometry(cellWidth: 16, cellHeight: 32);
+      encoder.updateGeometry(testGeometry());
+      final geometry = testGeometry(cellWidth: 16, cellHeight: 32);
       encoder.updateGeometry(geometry);
 
       expect(
@@ -112,7 +113,7 @@ void main() {
       'mouse reuse clears a previous button and follows tracking changes',
       () {
         terminal.write(utf8.encode('\x1b[?1000h\x1b[?1006h'));
-        final geometry = _geometry();
+        final geometry = testGeometry();
         encoder.updateGeometry(geometry);
         expect(encoder.encodeMouse(_press, geometry: geometry), '\x1b[<0;3;3M');
         terminal.write(utf8.encode('\x1b[?1003h'));
@@ -144,19 +145,3 @@ const _press = MouseInput(
   pixelX: 17,
   pixelY: 33,
 );
-
-SurfaceGeometry _geometry({double cellWidth = 8, double cellHeight = 16}) {
-  return SurfaceGeometry.tryFrom(
-    SurfaceMeasurement(
-      cols: 80,
-      rows: 24,
-      cellWidth: cellWidth,
-      cellHeight: cellHeight,
-      paddingLeft: 0,
-      paddingRight: 0,
-      paddingTop: 0,
-      paddingBottom: 0,
-      devicePixelRatio: 1,
-    ),
-  )!;
-}
