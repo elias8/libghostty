@@ -109,7 +109,7 @@ void main() {
       controller.write(Uint8List.fromList(utf8.encode('hello world')));
       controller.search.search('hello');
       controller.search.next();
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       final selection = controller.search.selectedMatch!;
       final rects = geometry.selectionRects(selection);

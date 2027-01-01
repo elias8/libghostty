@@ -1,191 +1,309 @@
-@Tags(['ffi'])
-library;
-
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flterm/flterm.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:libghostty/libghostty.dart' show SearchScroll, Terminal;
+
+import '../support/web.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpWebTerminal();
+
+  testWidgets('earlier terminal listeners see no matches after reset', (
+    tester,
+  ) async {
+    final terminal = Terminal(cols: 80, rows: 24);
+    addTearDown(terminal.dispose);
+    terminal.write(utf8.encode('hello world hello'));
+
+    late final TerminalSearchController search;
+    final counts = <int>[];
+    terminal.addListener(() => counts.add(search.totalMatches));
+    search = TerminalSearchController(terminal: terminal)..search('hello');
+    addTearDown(search.dispose);
+    expect(search.totalMatches, 2);
+
+    terminal.reset();
+    expect(counts, [0]);
+    await tester.pumpAndSettle();
+    expect(search.totalMatches, 0);
+  });
 
   group('TerminalSearchController', () {
-    late TerminalController controller;
+    late Terminal terminal;
+    late TerminalSearchController search;
 
     setUp(() {
-      controller = TerminalController();
+      terminal = Terminal(cols: 80, rows: 24);
+      search = TerminalSearchController(terminal: terminal);
     });
 
-    tearDown(() => controller.dispose());
+    tearDown(() {
+      search.dispose();
+      terminal.dispose();
+    });
 
-    group('initial state', () {
-      test('has no query and uses the default scroll policy', () {
-        final search = controller.search;
-
-        expect(search.query, isNull);
-        expect(search.isSearching, isFalse);
-        expect(search.totalMatches, 0);
-        expect(search.selectedIndex, isNull);
-        expect(search.selectedMatch, isNull);
-        expect(search.matches, isEmpty);
-        expect(search.viewportMatches, isEmpty);
-        expect(search.scrollPolicy, SearchScroll.ifNeeded);
-      });
+    test('has no query and uses the default scroll policy', () {
+      expect(search.query, isNull);
+      expect(search.isSearching, isFalse);
+      expect(search.totalMatches, 0);
+      expect(search.selectedIndex, isNull);
+      expect(search.selectedMatch, isNull);
+      expect(search.viewportMatches, isEmpty);
+      expect(search.scrollPolicy, SearchScroll.ifNeeded);
     });
 
     group('search', () {
-      testWidgets('discovers matches without exposing incremental work', (
+      testWidgets('hides stale results until new output is searched', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello world hello')));
+        terminal.write(utf8.encode('hello world hello'));
 
-        controller.search.search('hello');
+        search.search('hello');
         await tester.pumpAndSettle();
 
-        expect(controller.search.query, 'hello');
-        expect(controller.search.isSearching, isFalse);
-        expect(controller.search.totalMatches, 2);
-        expect(controller.search.matches, hasLength(2));
-        expect(controller.search.viewportMatches, hasLength(2));
+        expect(search.query, 'hello');
+        expect(search.isSearching, isFalse);
+        expect(search.totalMatches, 2);
+        expect(search.viewportMatches, hasLength(2));
+        search.next();
+        expect(search.selectedMatch, isNotNull);
+
+        terminal.write(utf8.encode(' hello'));
+
+        expect(search.isSearching, isTrue);
+        expect(search.viewportMatches, isEmpty);
+        expect(search.selectedMatch, isNull);
+        await tester.pumpAndSettle();
+        expect(search.totalMatches, 3);
       });
 
-      testWidgets('refreshes results after terminal output', (tester) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello')));
-        controller.search.search('hello');
-        await tester.pumpAndSettle();
-
-        controller.write(Uint8List.fromList(utf8.encode(' hello')));
-        await tester.pumpAndSettle();
-
-        expect(controller.search.totalMatches, 2);
-      });
-
-      testWidgets('does not expose invalidated results while catching up', (
+      testWidgets('resubmitting a query includes pending output', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello')));
-        controller.search.search('hello');
+        terminal.write(utf8.encode('hello'));
+        search.search('hello');
         await tester.pumpAndSettle();
-
-        controller.write(Uint8List.fromList(utf8.encode(' world')));
-
-        expect(controller.search.isSearching, isTrue);
-        expect(controller.search.matches, isEmpty);
-        expect(controller.search.viewportMatches, isEmpty);
-        expect(controller.search.selectedMatch, isNull);
+        terminal.write(utf8.encode(' hello'));
+        search.search('HELLO');
         await tester.pumpAndSettle();
+        expect(search.totalMatches, 2);
       });
 
       testWidgets('clears an empty query', (tester) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello')));
-        controller.search.search('hello');
+        terminal.write(utf8.encode('hello'));
+        search.search('hello');
         await tester.pumpAndSettle();
 
-        controller.search.search('');
+        terminal.write(utf8.encode(' more'));
+        search.search('');
+        await tester.pump();
 
-        expect(controller.search.query, isNull);
-        expect(controller.search.matches, isEmpty);
+        expect(search.query, isNull);
+        expect(search.viewportMatches, isEmpty);
       });
 
       testWidgets('keeps visible matches stable while deleting the query', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello hello')));
-        controller.search.search('hello');
+        terminal.write(utf8.encode('hello hello'));
+        search.search('hello');
         await tester.pumpAndSettle();
         final matchCounts = <int>[];
-        controller.search.addListener(
-          () => matchCounts.add(controller.search.viewportMatches.length),
+        search.addListener(
+          () => matchCounts.add(search.viewportMatches.length),
         );
 
-        controller.search.search('hell');
-        controller.search.search('hel');
-        controller.search.search('');
+        search.search('hell');
+        search.search('hel');
+        search.search('');
         await tester.pumpAndSettle();
 
         expect(matchCounts, [2, 2, 0]);
       });
 
-      testWidgets('preserves selection for case-insensitive resubmission', (
+      testWidgets('keeps the selected match when only the query case changes', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello world hello')));
-        controller.search.search('hello');
-        controller.search.next();
-        final selectedIndex = controller.search.selectedIndex;
-
-        controller.search.search('HELLO');
-
-        expect(controller.search.selectedIndex, selectedIndex);
+        terminal.write(utf8.encode('hello hello hello'));
+        search.search('hello');
         await tester.pumpAndSettle();
 
-        expect(controller.search.selectedIndex, selectedIndex);
+        search.next();
+        expect(search.selectedIndex, 0);
+        search.next();
+        expect(search.selectedIndex, 1);
+
+        search.search('HELLO');
+        expect(search.selectedIndex, 1);
+        await tester.pumpAndSettle();
+        expect(search.selectedIndex, 1);
+
+        search.previous();
+        expect(search.selectedIndex, 0);
       });
 
       testWidgets('tracks results independently across terminal screens', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('primary')));
-        controller.search.search('primary');
+        terminal.write(utf8.encode('primary'));
+        search.search('primary');
         await tester.pumpAndSettle();
-        expect(controller.search.totalMatches, 1);
+        expect(search.totalMatches, 1);
 
-        controller.write(Uint8List.fromList(utf8.encode('\x1b[?1049h')));
+        terminal.write(utf8.encode('\x1b[?1049h'));
         await tester.pumpAndSettle();
-        expect(controller.search.totalMatches, 0);
+        expect(search.totalMatches, 0);
 
-        controller.write(Uint8List.fromList(utf8.encode('\x1b[?1049l')));
+        terminal.write(utf8.encode('\x1b[?1049l'));
         await tester.pumpAndSettle();
-        expect(controller.search.totalMatches, 1);
+        expect(search.totalMatches, 1);
+      });
+
+      testWidgets('never returns pre-resize ranges after the grid reflows', (
+        tester,
+      ) async {
+        terminal.write(utf8.encode('prefix hello suffix'));
+        search.search('hello');
+        await tester.pumpAndSettle();
+        expect(search.viewportMatches.single.format(), 'hello');
+
+        terminal.resize(cols: 9, rows: 8);
+        expect(search.viewportMatches, isEmpty);
+        expect(search.selectedMatch, isNull);
+        await tester.pumpAndSettle();
+
+        expect(search.totalMatches, 1);
+        expect(search.viewportMatches.single.format(unwrap: true), 'hello');
       });
 
       testWidgets('keeps results valid when only selection changes', (
         tester,
       ) async {
-        controller.write(Uint8List.fromList(utf8.encode('hello world hello')));
-        controller.search.search('hello');
+        terminal.write(utf8.encode('hello world hello'));
+        search.search('hello');
         await tester.pumpAndSettle();
 
-        controller.selectRange(
-          start: const Position(row: 0, col: 0),
-          end: const Position(row: 0, col: 4),
+        terminal.selection = terminal.selectAll();
+
+        expect(search.isSearching, isFalse);
+        expect(search.totalMatches, 2);
+      });
+    });
+
+    group('next and previous', () {
+      void writeHistory() {
+        terminal.scrollbackMaxBytes = 32 * 1024 * 1024;
+        terminal.write(utf8.encode('hit in history\r\n' * 6000 + 'hit here'));
+        expect(terminal.scrollbackRows, greaterThan(5900));
+      }
+
+      testWidgets('navigates in order without finishing a long scan inline', (
+        tester,
+      ) async {
+        writeHistory();
+        search.scrollPolicy = SearchScroll.none;
+        search.search('hit');
+        final visibleCounts = <int>[];
+        search.addListener(
+          () => visibleCounts.add(search.viewportMatches.length),
         );
 
-        expect(controller.search.isSearching, isFalse);
-        expect(controller.search.totalMatches, 2);
+        search.next();
+        search.next();
+        expect(search.isSearching, isTrue);
+        expect(search.selectedIndex, isNull);
+        await tester.pumpAndSettle();
+
+        expect(search.totalMatches, 6001);
+        expect(search.selectedIndex, 1);
+        expect(visibleCounts, isNotEmpty);
+        expect(visibleCounts, everyElement(greaterThan(0)));
+      });
+
+      testWidgets('pending navigation does not cross query boundaries', (
+        tester,
+      ) async {
+        writeHistory();
+        search.search('hit');
+        search.next();
+        search.search('here');
+        await tester.pumpAndSettle();
+
+        expect(search.selectedIndex, isNull);
+        expect(search.totalMatches, 1);
+      });
+
+      testWidgets('refreshes highlights after scrolling and navigation', (
+        tester,
+      ) async {
+        final lines = 'other line\r\n' * 1000;
+        terminal.write(utf8.encode('target\r\n$lines'));
+        search.search('target');
+        await tester.pumpAndSettle();
+        expect(search.totalMatches, 1);
+        expect(search.viewportMatches, isEmpty);
+
+        terminal.scrollToTop();
+        expect(search.viewportMatches, hasLength(1));
+        terminal.scrollToBottom();
+        expect(search.viewportMatches, isEmpty);
+
+        final bottom = terminal.scrollbar.offset;
+        search.scrollPolicy = SearchScroll.none;
+        search.next();
+        expect(search.selectedIndex, 0);
+        expect(search.selectedMatch?.format(), 'target');
+        expect(terminal.scrollbar.offset, bottom);
+        expect(search.viewportMatches, isEmpty);
+
+        search.scrollPolicy = SearchScroll.ifNeeded;
+        search.next();
+        expect(search.viewportMatches.single, search.selectedMatch);
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('refreshes content changed by an owner during navigation', (
+        tester,
+      ) async {
+        final lines = 'scrollback filler\r\n' * 60;
+        terminal.write(utf8.encode('hello\r\n$lines'));
+        search.search('hello');
+        await tester.pumpAndSettle();
+        expect(search.totalMatches, 1);
+
+        final viewport = terminal.scrollbar.offset;
+        var reset = false;
+        terminal.addListener(() {
+          if (reset || terminal.scrollbar.offset == viewport) return;
+          reset = true;
+          terminal.reset();
+        });
+        search.next();
+
+        expect(reset, isTrue);
+        expect(search.selectedMatch, isNull);
+        await tester.pumpAndSettle();
+        expect(search.totalMatches, 0);
+        expect(search.isSearching, isFalse);
       });
     });
 
-    group('navigation', () {
-      test('selects matches in both directions', () {
-        controller.write(Uint8List.fromList(utf8.encode('hello world hello')));
-        controller.search.search('hello');
-
-        controller.search.next();
-        final first = controller.search.selectedMatch;
-        controller.search.previous();
-
-        expect(first, isNotNull);
-        expect(controller.search.selectedMatch, isNotNull);
-        expect(controller.search.selectedMatch, isNot(first));
-      });
-
-      test('supports manual viewport control', () {
-        controller.search.scrollPolicy = SearchScroll.none;
-
-        expect(controller.search.scrollPolicy, SearchScroll.none);
-      });
-    });
-
-    group('lifecycle', () {
-      test('becomes unusable with its terminal controller', () {
-        final search = controller.search;
-
-        controller.dispose();
+    testWidgets(
+      'disposal cancels pending work and leaves the terminal usable',
+      (tester) async {
+        search.search('hello');
+        terminal.write(utf8.encode('hello'));
+        search.dispose();
+        await tester.pump();
 
         expect(() => search.query, throwsStateError);
-      });
-    });
+        expect(
+          () => terminal.write(utf8.encode('still live')),
+          returnsNormally,
+        );
+      },
+    );
   });
 }

@@ -41,7 +41,7 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
   var _frameNotificationPending = false;
   late final InputEncoder _encoder;
   late final SelectionSession _selection;
-  late final TerminalSearchControllerImpl _search;
+  late final TerminalSearchController _search;
 
   ColorScheme _colorScheme = .dark;
   SurfaceGeometry? _committedGeometry;
@@ -170,7 +170,6 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
     _config = value;
     _applyModes();
     _applyTerminalOptions();
-    _search.refresh();
     _wireTerminalCallbacks();
     _state = _readState();
     notifyListeners();
@@ -903,11 +902,7 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
     try {
       _encoder = InputEncoder(_terminal);
       inputInitialized = true;
-      _search = TerminalSearchControllerImpl(
-        _terminal,
-        _viewportChanges,
-        () => _selectionChangeDepth == 0,
-      );
+      _search = TerminalSearchController(terminal: _terminal);
       searchInitialized = true;
       _selection = SelectionSession(
         _terminal,
@@ -1016,9 +1011,6 @@ final class TerminalSession extends TerminalController with ChangeNotifier {
       return;
     }
     _scheduleRestoration();
-    if (progress is SnapshotPageProgress && progress.rows > 0) {
-      _search.refresh();
-    }
     if (!_disposed) _publishViewportChange();
     if (!_disposed) notifyListeners();
   }
