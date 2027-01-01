@@ -53,8 +53,7 @@ final class const TerminalRenderer({
   required final Listenable frameChanges,
   final ValueChanged<RenderSurfaceCallbacks?>? onRenderSurfaceCallbacksChanged,
 
-  /// Search highlights resolved before layout can resize the terminal.
-  final SearchSnapshot search = .empty,
+  final SearchSnapshot? search,
 
   /// Visual style applied to the terminal.
   ///
@@ -216,7 +215,7 @@ final class TerminalRenderBox({
   required var Terminal _terminal,
   required var Listenable _frameChanges,
   var ValueChanged<RenderSurfaceCallbacks?>? _onRenderSurfaceCallbacksChanged,
-  SearchSnapshot search = .empty,
+  var SearchSnapshot? _search,
   required TerminalTheme theme,
   required CellMetrics metrics,
   var EdgeInsets _surfacePadding = EdgeInsets.zero,
@@ -254,7 +253,6 @@ final class TerminalRenderBox({
       theme: theme,
       metrics: metrics,
       devicePixelRatio: devicePixelRatio,
-      search: search,
       preeditText: preeditText,
       focused: focused,
       blinkVisible: blinkVisible,
@@ -384,8 +382,10 @@ final class TerminalRenderBox({
     markNeedsLayout();
   }
 
-  set search(SearchSnapshot value) {
-    if (_surface.updateSearch(value)) markNeedsPaint();
+  set search(SearchSnapshot? value) {
+    _search = value;
+    _surface.requestSearchSync();
+    markNeedsPaint();
   }
 
   set surfacePadding(EdgeInsets value) {
@@ -506,10 +506,14 @@ final class TerminalRenderBox({
 
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
+    final syncSearch = _surface.needsSearchSync;
+    final search = syncSearch ? _search?.call() : null;
     _surface.draw(
       canvas,
       _terminal,
-      linkSnapshot: _links?.snapshot() ?? .empty,
+      links: _links?.snapshot,
+      searchMatches: syncSearch ? search?.$1 ?? const [] : null,
+      selectedSearchMatch: search?.$2,
     );
     canvas.restore();
   }
@@ -551,10 +555,7 @@ final class TerminalRenderBox({
   bool _handleRenderHold({required bool held}) {
     if (!attached) return false;
     if (held) {
-      if (!_surface.captureRenderHold(
-        _terminal,
-        linkSnapshot: _links?.snapshot() ?? .empty,
-      )) {
+      if (!_surface.captureRenderHold(_terminal, links: _links?.snapshot)) {
         return false;
       }
     } else {

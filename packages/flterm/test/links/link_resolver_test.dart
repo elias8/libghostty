@@ -4,7 +4,8 @@ import 'package:flterm/src/foundation/cell_range.dart';
 import 'package:flterm/src/links/link_resolver.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:libghostty/libghostty.dart' show Position, Terminal;
+import 'package:libghostty/libghostty.dart'
+    show CellIterator, Position, RenderState, RowIterator, Terminal;
 
 import '../support/web.dart';
 
@@ -106,7 +107,17 @@ void main() {
           final settings = LinkSettings(
             rules: [LinkRule(id: 'capture', pattern: RegExp('A(.*)B'))],
           );
-          final snapshot = context.buildSnapshot(settings);
+          final state = RenderState();
+          final rows = RowIterator();
+          final cells = CellIterator();
+          addTearDown(state.dispose);
+          addTearDown(rows.dispose);
+          addTearDown(cells.dispose);
+          state.update(terminal);
+          final snapshot = context.buildSnapshot(
+            settings,
+            frame: (state: state, rows: rows, cells: cells),
+          );
           final link = snapshot.matches.single.link;
           expect(link.text, 'https://public.test');
           expect(linkAt(link.range.start.col, settings: settings), link);
@@ -232,20 +243,27 @@ void main() {
     });
 
     group('buildSnapshot', () {
-      test('link offsets survive a wrap, interior blanks and a wide tail', () {
+      test('frame offsets survive a wrap, interior blanks and a wide tail', () {
         final grid = Terminal(cols: 8, rows: 4);
+        final state = RenderState();
+        final rows = RowIterator();
+        final cells = CellIterator();
         addTearDown(grid.dispose);
+        addTearDown(state.dispose);
+        addTearDown(rows.dispose);
+        addTearDown(cells.dispose);
         grid.write(utf8.encode('head\r\n123456a  b\r\n界x\x1b[2Cy'));
+        state.update(grid);
         final settings = LinkSettings(
           types: const {LinkType.custom},
           rules: [LinkRule(id: 'blanks', pattern: RegExp('a  b|x  y'))],
         );
-        final snapshot = LinkContext(
-          terminal: grid,
-          rows: 4,
-          cols: 8,
-        ).buildSnapshot(settings);
-        expect(snapshot.matches.map((match) => match.link.range), const [
+        final painted = LinkContext(terminal: grid, rows: 4, cols: 8)
+            .buildSnapshot(
+              settings,
+              frame: (state: state, rows: rows, cells: cells),
+            );
+        expect(painted.matches.map((match) => match.link.range), const [
           CellRange(
             start: Position(row: 1, col: 6),
             end: Position(row: 2, col: 1),
@@ -255,6 +273,33 @@ void main() {
             end: Position(row: 3, col: 5),
           ),
         ]);
+      });
+
+      test('painted links match hit tests across wrapped clusters', () {
+        final grid = Terminal(cols: 12, rows: 4);
+        final state = RenderState();
+        final rows = RowIterator();
+        final cells = CellIterator();
+        addTearDown(grid.dispose);
+        addTearDown(state.dispose);
+        addTearDown(rows.dispose);
+        addTearDown(cells.dispose);
+        grid.write(
+          utf8.encode(
+            'abc\x1b]8;;https://a.test\x07e\u0301😀界\x1b]8;;\x07\r\n'
+            'see https://example.com\r\n./src/a.dart',
+          ),
+        );
+        state.update(grid);
+        const settings = LinkSettings();
+        final viewport = LinkContext(terminal: grid, rows: 4, cols: 12);
+        final live = viewport.buildSnapshot(settings);
+        final painted = viewport.buildSnapshot(
+          settings,
+          frame: (state: state, rows: rows, cells: cells),
+        );
+        expect(live.matches, hasLength(3));
+        expect(painted, live);
       });
 
       test('highlighting stops at the end of each matched link', () {

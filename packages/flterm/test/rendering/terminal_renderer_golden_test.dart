@@ -10,7 +10,6 @@ import 'package:flterm/src/links/link_resolver.dart';
 import 'package:flterm/src/links/link_settings.dart';
 import 'package:flterm/src/rendering.dart';
 import 'package:flterm/src/rendering/atlas_pool.dart';
-import 'package:flterm/src/rendering/frame_builder.dart' show SearchSnapshot;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -83,7 +82,7 @@ void main() {
       bool blinkVisible = true,
       String preeditText = '',
       LinkInteraction? links,
-      SearchSnapshot search = .empty,
+      Search? search,
       ValueChanged<SurfaceMeasurement>? onGeometryChanged,
     }) {
       final resolvedTheme =
@@ -120,7 +119,9 @@ void main() {
                 blinkVisible: blinkVisible,
                 preeditText: preeditText,
                 links: links,
-                search: search,
+                search: search == null
+                    ? null
+                    : () => (search.viewportMatches, search.selectedMatch),
                 onGeometryChanged: (measurement) {
                   final geometry = SurfaceGeometry.tryFrom(measurement);
                   if (geometry == null) return null;
@@ -130,6 +131,7 @@ void main() {
                     cellWidthPx: geometry.cellWidthPx,
                     cellHeightPx: geometry.cellHeightPx,
                   );
+                  search?.run();
                   onGeometryChanged?.call(measurement);
                   return geometry;
                 },
@@ -164,7 +166,7 @@ void main() {
       TerminalTheme? overrideTheme,
       TestSelection? selection,
       LinkInteraction? links,
-      SearchSnapshot search = .empty,
+      Search? search,
     }) async {
       tester.view.devicePixelRatio = 1.0;
       await tester.pumpWidget(
@@ -689,12 +691,10 @@ void main() {
               ),
             ),
           ),
-          search: .capture(
-            terminal,
-            search.viewportMatches,
-            search.selectedMatch,
-          ),
+          search: search,
         );
+        tester.renderObject(find.byType(TerminalRenderer)).markNeedsPaint();
+        await tester.pump();
         await expectLater(
           find.byType(TerminalRenderer),
           matchesGoldenFile('goldens/search_match_states.png'),
@@ -730,7 +730,7 @@ void main() {
             metrics: goldenMetrics,
             maxWidth: cols * goldenMetrics.cellWidth,
             maxHeight: rows * goldenMetrics.cellHeight,
-            search: .capture(terminal, search.viewportMatches),
+            search: search,
           ),
         );
         await expectLater(

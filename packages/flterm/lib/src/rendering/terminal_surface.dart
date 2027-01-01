@@ -30,7 +30,6 @@ enum _PresentationPhase() implements _PresentationState {
 
 final class _PendingHold({
   required final CapturedFrame frame,
-  required final SearchSnapshot search,
   required final String preeditText,
   required final LinkSnapshot links,
 }) implements _PresentationState;
@@ -50,9 +49,7 @@ final class TerminalSurface({
   required TerminalTheme theme,
   required CellMetrics metrics,
   required double devicePixelRatio,
-  var SearchSnapshot _search = .empty,
   var String _preeditText = '',
-  LinkSnapshot linkSnapshot = .empty,
   bool focused = true,
   bool blinkVisible = true,
   var bool _resizeDeferred = false,
@@ -67,7 +64,7 @@ final class TerminalSurface({
   late final KittyPlacementCache _kittyPlacementCache;
   late CursorPainter _cursorPainter;
   late FrameBuilder _frameBuilder;
-  late LinkSnapshot _linkSnapshot;
+  var _searchDirty = true;
   var _lastCellHeight = 0.0;
   var _lastCellWidth = 0.0;
   var _lastDevicePixelRatio = 0.0;
@@ -84,10 +81,6 @@ final class TerminalSurface({
       ..devicePixelRatio = devicePixelRatio
       ..cursorFocused = focused
       ..blinkVisible = blinkVisible;
-    _linkSnapshot = LinkSnapshot(
-      List.unmodifiable(linkSnapshot.matches),
-      highlighted: linkSnapshot.highlighted,
-    );
     _atlasLease = _atlasPool.acquireAtlas(_atlasConfig);
     final atlas = _atlasLease.atlas;
     _frameBuilder = FrameBuilder(atlas, _sprites, _state);
@@ -168,7 +161,9 @@ final class TerminalSurface({
   void draw(
     Canvas canvas,
     Terminal terminal, {
-    LinkSnapshot linkSnapshot = .empty,
+    LinkSnapshotBuilder? links,
+    List<Selection>? searchMatches,
+    Selection? selectedSearchMatch,
   }) {
     if (_presentation == _PresentationPhase.disposed) return;
     completeRenderHold();
@@ -183,17 +178,19 @@ final class TerminalSurface({
       canvas.drawPicture(picture);
       return;
     }
-    _prepare(terminal, linkSnapshot: linkSnapshot);
+    _prepare(
+      terminal,
+      links: links,
+      searchMatches: searchMatches,
+      selectedSearchMatch: selectedSearchMatch,
+    );
     _paint(canvas);
     if (_presentation == _PresentationPhase.awaitingFreshPaint) {
       _presentation = _PresentationPhase.ready;
     }
   }
 
-  bool captureRenderHold(
-    Terminal terminal, {
-    LinkSnapshot linkSnapshot = .empty,
-  }) {
+  bool captureRenderHold(Terminal terminal, {LinkSnapshotBuilder? links}) {
     if (_presentation == _PresentationPhase.disposed) return false;
     if (_presentation is _HeldPicture ||
         _presentation is _PendingHold ||
@@ -214,12 +211,8 @@ final class TerminalSurface({
         final frame = _frameBuilder.capture(terminal);
         _presentation = _PendingHold(
           frame: frame,
-          search: _search,
           preeditText: _preeditText,
-          links: LinkSnapshot(
-            List.unmodifiable(linkSnapshot.matches),
-            highlighted: linkSnapshot.highlighted,
-          ),
+          links: _frameBuilder.resolveLinks(links).frozen(),
         );
         return true;
       } on Object {
@@ -228,7 +221,7 @@ final class TerminalSurface({
       }
     }
     _needsTerminalSync = true;
-    _prepare(terminal, linkSnapshot: linkSnapshot);
+    _prepare(terminal, links: links);
     final recorder = PictureRecorder();
     try {
       _paint(Canvas(recorder));
@@ -246,9 +239,13 @@ final class TerminalSurface({
     _presentation = materializing;
     final recorder = PictureRecorder();
     try {
-      _frameBuilder.buildCaptured(
+      _frameBuilder.compose(
         pending.frame,
-        search: pending.search,
+        forceFullRedraw: true,
+        // Retain the painted highlight mask. Selection refs are invalid
+        // once the write that started this hold mutates the terminal.
+        searchMatches: null,
+        selectedSearchMatch: null,
         preeditText: pending.preeditText,
         links: pending.links,
       );
@@ -415,12 +412,13 @@ final class TerminalSurface({
     return true;
   }
 
-  bool updateSearch(SearchSnapshot value) {
-    if (identical(_search, value)) return false;
-    _beforePresentationMutation();
-    _search = value;
-    return true;
-  }
+  // Only fetch borrowed search results for a frame that will consume them.
+  bool get needsSearchSync =>
+      _searchDirty &&
+      (_presentation == _PresentationPhase.ready ||
+          _presentation == _PresentationPhase.awaitingFreshPaint);
+
+  void requestSearchSync() => _searchDirty = true;
 
   /// Updates the theme and returns whether atlas-affecting font data changed.
   bool updateTheme(TerminalTheme value) {
@@ -446,20 +444,6 @@ final class TerminalSurface({
     if (config == _atlasLease.config && _atlasLease.isCurrent) return false;
     _rebindAtlas(_atlasPool.acquireAtlas(config));
     return true;
-  }
-
-  void _markLinkRowsDirty(CellRange? range) {
-    if (range == null || _state.rows <= 0) return;
-    final start = range.start.row.clamp(0, _state.rows);
-    final end = (range.end.row + 1).clamp(0, _state.rows);
-    _frameBuilder.markRowsDirty(start, end);
-  }
-
-  void _markLinkSnapshotRowsDirty(LinkSnapshot snapshot) {
-    _markLinkRowsDirty(snapshot.highlighted);
-    for (final match in snapshot.matches) {
-      _markLinkRowsDirty(match.link.range);
-    }
   }
 
   void _paint(Canvas canvas) {
@@ -497,18 +481,22 @@ final class TerminalSurface({
     if (hasKitty) _kittyPlacementCache.paintLayer(canvas, .aboveText);
   }
 
-  void _prepare(Terminal terminal, {LinkSnapshot linkSnapshot = .empty}) {
-    if (_state.rows == 0) return;
-
-    _updateLinkSnapshot(linkSnapshot);
+  void _prepare(
+    Terminal terminal, {
+    LinkSnapshotBuilder? links,
+    List<Selection>? searchMatches,
+    Selection? selectedSearchMatch,
+  }) {
     final terminalDirty = _needsTerminalSync;
     _needsTerminalSync = false;
+    if (searchMatches != null) _searchDirty = false;
     _frameBuilder.sync(
       terminal,
       terminalDirty: terminalDirty,
-      search: _search,
+      searchMatches: searchMatches,
+      selectedSearchMatch: selectedSearchMatch,
       preeditText: _preeditText,
-      linkSnapshot: _linkSnapshot,
+      links: links,
     );
     final graphics = KittyGraphics.of(terminal);
     _graphicsParticipated |= graphics != null && graphics.generation != 0;
@@ -535,6 +523,7 @@ final class TerminalSurface({
     _cursorPainter = CursorPainter(_state, atlas);
     previousBuilder.dispose();
     previousLease.release();
+    _searchDirty = true;
     _needsTerminalSync = true;
   }
 
@@ -548,22 +537,7 @@ final class TerminalSurface({
       ..configure(rows, cols)
       ..markAllRowsDirty();
     _needsTerminalSync = true;
+    _searchDirty = true;
     return true;
-  }
-
-  void _updateLinkSnapshot(LinkSnapshot value) {
-    if (_linkSnapshot == value) return;
-    final previous = _linkSnapshot;
-    _linkSnapshot = LinkSnapshot(
-      List.unmodifiable(value.matches),
-      highlighted: value.highlighted,
-    );
-    if (listEquals(previous.matches, value.matches)) {
-      _markLinkRowsDirty(previous.highlighted);
-      _markLinkRowsDirty(value.highlighted);
-    } else {
-      _markLinkSnapshotRowsDirty(previous);
-      _markLinkSnapshotRowsDirty(value);
-    }
   }
 }

@@ -24,11 +24,15 @@ final class const LinkContext({
       rows == other.rows &&
       cols == other.cols;
 
-  /// Scans visible logical lines for idle styling.
-  LinkSnapshot buildSnapshot(LinkSettings settings) {
+  LinkSnapshot buildSnapshot(LinkSettings settings, {LinkFrame? frame}) {
     if (settings.types.isEmpty) return .empty;
 
-    final lines = LogicalLine.visible(terminal, rows: rows, cols: cols);
+    final lines = LogicalLine.visible(
+      terminal,
+      rows: rows,
+      cols: cols,
+      frame: frame,
+    );
     return LinkSnapshot(_matches(lines, settings));
   }
 

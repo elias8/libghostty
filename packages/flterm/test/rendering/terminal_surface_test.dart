@@ -40,7 +40,7 @@ void main() {
     }) {
       final recorder = PictureRecorder();
       final canvas = Canvas(recorder);
-      subject.draw(canvas, terminal, linkSnapshot: links);
+      subject.draw(canvas, terminal, links: (_) => links);
       recorder.endRecording().dispose();
     }
 

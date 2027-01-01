@@ -8,6 +8,7 @@ import '../input/input_modifiers.dart';
 import 'link_resolver.dart';
 import 'link_settings.dart';
 import 'link_snapshot.dart';
+import 'logical_line.dart';
 
 /// Finds links on demand and tracks which link the user pressed or hovered.
 ///
@@ -112,9 +113,9 @@ final class LinkInteraction() extends ChangeNotifier {
   }
 
   /// Returns the current renderer snapshot, rebuilding it when needed.
-  LinkSnapshot snapshot() {
+  LinkSnapshot snapshot([LinkFrame? frame]) {
     if (_hoverDirty) _updateHover();
-    return _snapshot ??= _buildSnapshot();
+    return _snapshot ??= _buildSnapshot(frame);
   }
 
   void update({
@@ -156,7 +157,7 @@ final class LinkInteraction() extends ChangeNotifier {
     return true;
   }
 
-  LinkSnapshot _buildSnapshot() {
+  LinkSnapshot _buildSnapshot(LinkFrame? frame) {
     final context = _context;
     if (context == null ||
         context.rows <= 0 ||
@@ -167,7 +168,10 @@ final class LinkInteraction() extends ChangeNotifier {
     if (!_needsIdleSnapshot()) {
       return LinkSnapshot.empty.withHighlighted(_highlighted);
     }
-    final idle = _idleSnapshot ??= context.buildSnapshot(_settings);
+    final idle = _idleSnapshot ??= context.buildSnapshot(
+      _settings,
+      frame: frame,
+    );
     return idle.withHighlighted(_highlighted);
   }
 
