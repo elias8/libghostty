@@ -20,6 +20,8 @@ typedef SurfaceGeometryCallback = SurfaceGeometry? Function(
   SurfaceMeasurement measurement,
 );
 
+typedef MeasuredTerminalGrid = ({int cols, int rows, Size size});
+
 sealed class _PresentationState();
 
 enum _PresentationPhase() implements _PresentationState {
@@ -28,22 +30,13 @@ enum _PresentationPhase() implements _PresentationState {
   disposed,
 }
 
-final class _PendingHold({
-  required final CapturedFrame frame,
-  required final String preeditText,
-  required final LinkSnapshot links,
-}) implements _PresentationState;
-
-final class _MaterializingHold(final _PendingHold pending)
+final class _PendingHold(final CapturedFrame frame, final LinkSnapshot links)
     implements _PresentationState;
+
+final class _RecordingHold() implements _PresentationState;
 
 final class _HeldPicture(final Picture picture) implements _PresentationState;
 
-/// Owns the mutable render state and resources for one terminal surface.
-///
-/// The render box supplies Flutter lifecycle signals and terminal frame
-/// notifications. This class keeps all paint-state mutations, invalidation,
-/// atlas rebinding, frame preparation, and painter resources together.
 final class TerminalSurface({
   required var AtlasPool _atlasPool,
   required TerminalTheme theme,
@@ -52,10 +45,11 @@ final class TerminalSurface({
   var String _preeditText = '',
   bool focused = true,
   bool blinkVisible = true,
-  var bool _resizeDeferred = false,
   required VoidCallback onImageReady,
 }) {
   late AtlasLease _atlasLease;
+  AtlasConfig? _cachedAtlasConfig;
+  ({BoxConstraints constraints, MeasuredTerminalGrid grid})? _gridMeasurement;
   final _state = PaintState(theme, metrics);
   final SpriteBuffer _sprites;
   final _kittyImageCache = KittyImageCache(onImageReady: onImageReady);
@@ -64,16 +58,10 @@ final class TerminalSurface({
   late final KittyPlacementCache _kittyPlacementCache;
   late CursorPainter _cursorPainter;
   late FrameBuilder _frameBuilder;
-  var _searchDirty = true;
-  var _lastCellHeight = 0.0;
-  var _lastCellWidth = 0.0;
-  var _lastDevicePixelRatio = 0.0;
-  var _lastMeasuredCols = 0;
-  var _lastMeasuredRows = 0;
-  var _lastSurfacePadding = EdgeInsets.zero;
-  var _submitGeometry = false;
+  SurfaceMeasurement? _lastGeometry;
+  var _needsGeometryUpdate = false;
   var _needsTerminalSync = true;
-  var _graphicsParticipated = false;
+  var _searchDirty = true;
   _PresentationState _presentation = _PresentationPhase.ready;
 
   this : _sprites = SpriteBuffer() {
@@ -84,11 +72,11 @@ final class TerminalSurface({
     _atlasLease = _atlasPool.acquireAtlas(_atlasConfig);
     final atlas = _atlasLease.atlas;
     _frameBuilder = FrameBuilder(atlas, _sprites, _state);
+    _cursorPainter = CursorPainter(_state, atlas);
     _kittyPlacementCache = KittyPlacementCache(
       state: _state,
       images: _kittyImageCache,
     );
-    _cursorPainter = CursorPainter(_state, atlas);
   }
 
   bool get blinkVisible => _state.blinkVisible;
@@ -99,18 +87,31 @@ final class TerminalSurface({
 
   bool get focused => _state.cursorFocused;
 
+  String get preeditText => _preeditText;
+
   CellMetrics get metrics => _state.metrics;
 
   int get rows => _state.rows;
 
-  bool get isContentInteractionReady => switch (_presentation) {
-    _PresentationPhase.ready => true,
-    _PendingHold() ||
-    _MaterializingHold() ||
-    _HeldPicture() ||
-    _PresentationPhase.awaitingFreshPaint ||
-    _PresentationPhase.disposed => false,
-  };
+  bool get hasRenderHold =>
+      _presentation is _PendingHold ||
+      _presentation is _RecordingHold ||
+      _presentation is _HeldPicture;
+
+  bool get isContentInteractionReady =>
+      _presentation == _PresentationPhase.ready;
+
+  String readVisibleText(Size viewport) {
+    final visibleCols = _visibleColumns(viewport.width);
+    final visibleRows = accessiblePageRows(viewport.height);
+    return _frameBuilder.readVisibleText(rows: visibleRows, cols: visibleCols);
+  }
+
+  int accessiblePageRows(double height) =>
+      cellIndex(height, metrics.cellHeight).clamp(0, rows);
+
+  int _visibleColumns(double width) =>
+      cellIndex(width, metrics.cellWidth).clamp(0, cols);
 
   Rect get textInputCaretRect {
     final metrics = _state.metrics;
@@ -122,28 +123,36 @@ final class TerminalSurface({
     }
 
     final row = cursor.viewportY.clamp(0, rows - 1);
-    final rawCol = cursor.wideTail && cursor.viewportX > 0
-        ? cursor.viewportX - 1
-        : cursor.viewportX;
-    final col = rawCol.clamp(0, cols - 1);
+    final col = cursor.viewportX.clamp(0, cols - 1);
     return metrics.cellRect(Position(row: row, col: col), .zero);
   }
 
   TerminalTheme get theme => _state.theme;
 
-  AtlasConfig get _atlasConfig => .fromTheme(
+  AtlasConfig get _atlasConfig => _cachedAtlasConfig ??= AtlasConfig.fromTheme(
     theme: _state.theme,
     metrics: _state.metrics,
     devicePixelRatio: _state.devicePixelRatio,
   );
 
-  Size computeSize(BoxConstraints constraints) {
+  MeasuredTerminalGrid measureGrid(BoxConstraints constraints) {
+    final previous = _gridMeasurement;
+    if (previous != null && previous.constraints == constraints) {
+      return previous.grid;
+    }
+    final metrics = _state.metrics;
     final maxW = constraints.hasBoundedWidth ? constraints.maxWidth : 0.0;
     final maxH = constraints.hasBoundedHeight ? constraints.maxHeight : 0.0;
-    final (cols, rows) = _state.metrics.gridSize(maxW, maxH);
-    return constraints.constrain(
-      Size(cols * _state.metrics.cellWidth, rows * _state.metrics.cellHeight),
+    final (cols, rows) = metrics.gridSize(maxW, maxH);
+    final grid = (
+      cols: cols,
+      rows: rows,
+      size: constraints.constrain(
+        Size(cols * metrics.cellWidth, rows * metrics.cellHeight),
+      ),
     );
+    _gridMeasurement = (constraints: constraints, grid: grid);
+    return grid;
   }
 
   void dispose() {
@@ -158,6 +167,12 @@ final class TerminalSurface({
     _atlasLease.release();
   }
 
+  bool get _hasDrawableGrid =>
+      (_lastGeometry?.rows ?? 0) > 0 &&
+      (_lastGeometry?.cols ?? 0) > 0 &&
+      _state.rows > 0 &&
+      _state.cols > 0;
+
   void draw(
     Canvas canvas,
     Terminal terminal, {
@@ -167,11 +182,8 @@ final class TerminalSurface({
   }) {
     if (_presentation == _PresentationPhase.disposed) return;
     completeRenderHold();
-    if (_presentation is _MaterializingHold) return;
-    if (_lastMeasuredRows <= 0 ||
-        _lastMeasuredCols <= 0 ||
-        _state.rows <= 0 ||
-        _state.cols <= 0) {
+    if (_presentation is _RecordingHold) return;
+    if (!_hasDrawableGrid) {
       return;
     }
     if (_presentation case _HeldPicture(:final picture)) {
@@ -190,31 +202,23 @@ final class TerminalSurface({
     }
   }
 
-  bool captureRenderHold(Terminal terminal, {LinkSnapshotBuilder? links}) {
-    if (_presentation == _PresentationPhase.disposed) return false;
-    if (_presentation is _HeldPicture ||
-        _presentation is _PendingHold ||
-        _presentation is _MaterializingHold) {
-      return true;
-    }
-    if (_lastMeasuredRows <= 0 ||
-        _lastMeasuredCols <= 0 ||
-        _state.rows <= 0 ||
-        _state.cols <= 0) {
-      return false;
+  void captureRenderHold(Terminal terminal, {LinkSnapshotBuilder? links}) {
+    if (_presentation == _PresentationPhase.disposed ||
+        hasRenderHold ||
+        !_hasDrawableGrid) {
+      return;
     }
 
     final graphics = KittyGraphics.of(terminal);
-    _graphicsParticipated |= graphics != null && graphics.generation != 0;
-    if (!_graphicsParticipated) {
+    if (_kittyPlacementCache.snapshots.isEmpty &&
+        (graphics == null || graphics.generation == 0)) {
       try {
         final frame = _frameBuilder.capture(terminal);
         _presentation = _PendingHold(
-          frame: frame,
-          preeditText: _preeditText,
-          links: _frameBuilder.resolveLinks(links).frozen(),
+          frame,
+          _frameBuilder.resolveLinks(links).frozen(),
         );
-        return true;
+        return;
       } on Object {
         _cancelCapturedHold();
         rethrow;
@@ -222,11 +226,14 @@ final class TerminalSurface({
     }
     _needsTerminalSync = true;
     _prepare(terminal, links: links);
+    _presentation = _HeldPicture(_recordFrame());
+  }
+
+  Picture _recordFrame() {
     final recorder = PictureRecorder();
     try {
       _paint(Canvas(recorder));
-      _presentation = _HeldPicture(recorder.endRecording());
-      return true;
+      return recorder.endRecording();
     } finally {
       if (recorder.isRecording) recorder.endRecording().dispose();
     }
@@ -235,9 +242,8 @@ final class TerminalSurface({
   void completeRenderHold() {
     final pending = _presentation;
     if (pending is! _PendingHold) return;
-    final materializing = _MaterializingHold(pending);
-    _presentation = materializing;
-    final recorder = PictureRecorder();
+    final recording = _RecordingHold();
+    _presentation = recording;
     try {
       _frameBuilder.compose(
         pending.frame,
@@ -246,21 +252,18 @@ final class TerminalSurface({
         // once the write that started this hold mutates the terminal.
         searchMatches: null,
         selectedSearchMatch: null,
-        preeditText: pending.preeditText,
+        preeditText: _preeditText,
         links: pending.links,
       );
-      _paint(Canvas(recorder));
-      final picture = recorder.endRecording();
-      if (identical(_presentation, materializing)) {
+      final picture = _recordFrame();
+      if (identical(_presentation, recording)) {
         _presentation = _HeldPicture(picture);
       } else {
         picture.dispose();
       }
     } on Object {
-      if (identical(_presentation, materializing)) _cancelCapturedHold();
+      if (identical(_presentation, recording)) _cancelCapturedHold();
       rethrow;
-    } finally {
-      if (recorder.isRecording) recorder.endRecording().dispose();
     }
   }
 
@@ -272,17 +275,18 @@ final class TerminalSurface({
     _presentation = _PresentationPhase.awaitingFreshPaint;
     _frameBuilder.discardCaptured(frame);
     _needsTerminalSync = true;
+    if (frame == null) _searchDirty = true;
   }
 
   void _beforePresentationMutation() {
-    if (_presentation is _MaterializingHold) {
+    if (_presentation is _RecordingHold) {
       throw StateError('Terminal surface mutation during hold materialization');
     }
     completeRenderHold();
   }
 
   void releaseRenderHold() {
-    if (_presentation is _PendingHold || _presentation is _MaterializingHold) {
+    if (_presentation is _PendingHold || _presentation is _RecordingHold) {
       _cancelCapturedHold();
     } else if (_presentation case _HeldPicture(:final picture)) {
       _presentation = _PresentationPhase.awaitingFreshPaint;
@@ -291,70 +295,65 @@ final class TerminalSurface({
     }
   }
 
+  void rebindTerminal() {
+    _kittyPlacementCache.clear();
+    invalidateGeometry();
+  }
+
   void invalidateGeometry() {
-    _submitGeometry = true;
+    _needsGeometryUpdate = true;
     _needsTerminalSync = true;
   }
 
   bool layout({
     required Terminal terminal,
-    required BoxConstraints constraints,
+    required MeasuredTerminalGrid grid,
     required EdgeInsets surfacePadding,
     required SurfaceGeometryCallback onGeometryChanged,
   }) {
     if (_presentation == _PresentationPhase.disposed) return false;
     _beforePresentationMutation();
     final metrics = _state.metrics;
-    final maxW = constraints.hasBoundedWidth ? constraints.maxWidth : 0.0;
-    final maxH = constraints.hasBoundedHeight ? constraints.maxHeight : 0.0;
-    final (measuredCols, measuredRows) = metrics.gridSize(maxW, maxH);
+    final measuredCols = grid.cols;
+    final measuredRows = grid.rows;
     final dpr = _state.devicePixelRatio;
     final atlasReconfigured = _ensureAtlas();
-    final measuredGridChanged =
-        measuredCols != _lastMeasuredCols || measuredRows != _lastMeasuredRows;
-    final logicalMetricsChanged =
-        metrics.cellWidth != _lastCellWidth ||
-        metrics.cellHeight != _lastCellHeight;
-    final devicePixelRatioChanged = dpr != _lastDevicePixelRatio;
-    final geometryChanged =
-        measuredGridChanged ||
-        logicalMetricsChanged ||
-        devicePixelRatioChanged ||
-        surfacePadding != _lastSurfacePadding;
-    final shouldSubmitGeometry = geometryChanged || _submitGeometry;
+    final measurement = SurfaceMeasurement(
+      cols: measuredCols,
+      rows: measuredRows,
+      cellWidth: metrics.cellWidth,
+      cellHeight: metrics.cellHeight,
+      padding: surfacePadding,
+      devicePixelRatio: dpr,
+    );
+    final shouldSubmitGeometry =
+        _needsGeometryUpdate || measurement != _lastGeometry;
     final acceptedGeometry =
         shouldSubmitGeometry && measuredCols > 0 && measuredRows > 0
-        ? onGeometryChanged(
-            SurfaceMeasurement(
-              cols: measuredCols,
-              rows: measuredRows,
-              cellWidth: metrics.cellWidth,
-              cellHeight: metrics.cellHeight,
-              padding: surfacePadding,
-              devicePixelRatio: dpr,
-            ),
-          )
+        ? onGeometryChanged(measurement)
         : null;
     if (_presentation == _PresentationPhase.disposed) return false;
-    _submitGeometry = false;
-    final nativeGeometry = terminal.geometry;
+    _needsGeometryUpdate = false;
+    late final nativeGeometry = terminal.geometry;
     final renderCols = acceptedGeometry?.cols ?? nativeGeometry.cols;
     final renderRows = acceptedGeometry?.rows ?? nativeGeometry.rows;
     final gridChanged = _updateGrid(renderRows, renderCols);
-    if (geometryChanged) {
-      _lastCellWidth = metrics.cellWidth;
-      _lastCellHeight = metrics.cellHeight;
-      _lastDevicePixelRatio = dpr;
-      _lastMeasuredCols = measuredCols;
-      _lastMeasuredRows = measuredRows;
-    }
-    _lastSurfacePadding = surfacePadding;
+    _lastGeometry = measurement;
     final needsPaint = shouldSubmitGeometry || gridChanged || atlasReconfigured;
     if (needsPaint) _needsTerminalSync = true;
     return needsPaint;
   }
 
+  bool get needsTerminalSync => _needsTerminalSync;
+
   void requestTerminalSync() => _needsTerminalSync = true;
+
+  bool get needsSearchSync =>
+      _searchDirty &&
+      (_presentation == _PresentationPhase.ready ||
+          _presentation == _PresentationPhase.awaitingFreshPaint);
+
+  void requestSearchSync() => _searchDirty = true;
 
   bool updateAtlasPool(AtlasPool value) {
     if (_presentation == _PresentationPhase.disposed) return false;
@@ -365,13 +364,23 @@ final class TerminalSurface({
     return true;
   }
 
-  bool updateBlinkVisible({required bool visible}) {
-    if (_state.blinkVisible == visible) return false;
+  bool updateInput({
+    required bool focused,
+    required bool blinkVisible,
+    required String preeditText,
+  }) {
+    final blinkChanged = _state.blinkVisible != blinkVisible;
+    final focusChanged = _state.cursorFocused != focused;
+    if (!blinkChanged && !focusChanged && preeditText == _preeditText) {
+      return false;
+    }
     _beforePresentationMutation();
-    _state.blinkVisible = visible;
-    _frameBuilder
-      ..markBlinkRowsDirty()
-      ..refreshCursorGlyph();
+    _state
+      ..cursorFocused = focused
+      ..blinkVisible = blinkVisible;
+    _preeditText = preeditText;
+    if (blinkChanged) _frameBuilder.markBlinkRowsDirty();
+    if (blinkChanged || focusChanged) _frameBuilder.refreshCursorGlyph();
     return true;
   }
 
@@ -379,14 +388,7 @@ final class TerminalSurface({
     if (_state.devicePixelRatio == value) return false;
     _beforePresentationMutation();
     _state.devicePixelRatio = value;
-    return true;
-  }
-
-  bool updateFocused({required bool focused}) {
-    if (_state.cursorFocused == focused) return false;
-    _beforePresentationMutation();
-    _state.cursorFocused = focused;
-    _frameBuilder.refreshCursorGlyph();
+    _cachedAtlasConfig = null;
     return true;
   }
 
@@ -394,31 +396,10 @@ final class TerminalSurface({
     if (_state.metrics == value) return false;
     _beforePresentationMutation();
     _state.metrics = value;
+    _gridMeasurement = null;
+    _cachedAtlasConfig = null;
     return true;
   }
-
-  bool updatePreeditText(String value) {
-    if (_preeditText == value) return false;
-    _beforePresentationMutation();
-    _preeditText = value;
-    return true;
-  }
-
-  bool updateResizeDeferred({required bool deferred}) {
-    if (_resizeDeferred == deferred) return false;
-    _beforePresentationMutation();
-    if (_resizeDeferred && !deferred) _submitGeometry = true;
-    _resizeDeferred = deferred;
-    return true;
-  }
-
-  // Only fetch borrowed search results for a frame that will consume them.
-  bool get needsSearchSync =>
-      _searchDirty &&
-      (_presentation == _PresentationPhase.ready ||
-          _presentation == _PresentationPhase.awaitingFreshPaint);
-
-  void requestSearchSync() => _searchDirty = true;
 
   /// Updates the theme and returns whether atlas-affecting font data changed.
   bool updateTheme(TerminalTheme value) {
@@ -431,17 +412,21 @@ final class TerminalSurface({
         previous.fontFamily != value.fontFamily ||
         !listEquals(previous.fontFamilyFallback, value.fontFamilyFallback);
     _state.updateTheme(value);
+    if (fontChanged) _cachedAtlasConfig = null;
     _frameBuilder.markAllRowsDirty();
     _needsTerminalSync = true;
     return fontChanged;
   }
 
-  /// Acquires the atlas matching the current theme, metrics, and DPR.
-  ///
   /// Returns whether the atlas changed.
   bool _ensureAtlas() {
     final config = _atlasConfig;
-    if (config == _atlasLease.config && _atlasLease.isCurrent) return false;
+    final currentConfig = _atlasLease.config;
+    if (_atlasLease.isCurrent &&
+        (identical(config, currentConfig) || config == currentConfig)) {
+      _cachedAtlasConfig = currentConfig;
+      return false;
+    }
     _rebindAtlas(_atlasPool.acquireAtlas(config));
     return true;
   }
@@ -450,10 +435,12 @@ final class TerminalSurface({
     final atlas = _atlasLease.atlas;
     final inverseDpr = 1.0 / atlas.devicePixelRatio;
     final hasKitty = _kittyPlacementCache.snapshots.isNotEmpty;
-    final size = Size(
-      _state.cols * _state.metrics.cellWidth,
-      _state.rows * _state.metrics.cellHeight,
-    );
+    final size =
+        _gridMeasurement?.grid.size ??
+        Size(
+          _state.cols * _state.metrics.cellWidth,
+          _state.rows * _state.metrics.cellHeight,
+        );
     _backgroundPaint.color = Color(_state.terminalBackgroundArgb)
         .withValues(alpha: _state.theme.backgroundOpacity);
     canvas.drawRect(Offset.zero & size, _backgroundPaint);
@@ -498,8 +485,6 @@ final class TerminalSurface({
       preeditText: _preeditText,
       links: links,
     );
-    final graphics = KittyGraphics.of(terminal);
-    _graphicsParticipated |= graphics != null && graphics.generation != 0;
     _kittyPlacementCache.sync(terminal, _frameBuilder.renderState);
   }
 
@@ -523,8 +508,8 @@ final class TerminalSurface({
     _cursorPainter = CursorPainter(_state, atlas);
     previousBuilder.dispose();
     previousLease.release();
-    _searchDirty = true;
     _needsTerminalSync = true;
+    _searchDirty = true;
   }
 
   bool _updateGrid(int rows, int cols) {

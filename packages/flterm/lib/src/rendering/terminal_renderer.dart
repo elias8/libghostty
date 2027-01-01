@@ -224,7 +224,7 @@ final class TerminalRenderBox({
   required AtlasPool atlasPool,
   required double devicePixelRatio,
   bool blinkVisible = true,
-  bool resizeDeferred = false,
+  var bool _resizeDeferred = false,
   var LinkInteraction? _links,
   var bool _mouseCursorHidden = false,
   String preeditText = '',
@@ -256,7 +256,6 @@ final class TerminalRenderBox({
       preeditText: preeditText,
       focused: focused,
       blinkVisible: blinkVisible,
-      resizeDeferred: resizeDeferred,
       onImageReady: markNeedsPaint,
     );
   }
@@ -268,7 +267,7 @@ final class TerminalRenderBox({
   bool get blinkVisible => _surface.blinkVisible;
 
   set blinkVisible(bool value) {
-    if (_surface.updateBlinkVisible(visible: value)) markNeedsPaint();
+    if (_updateInput(blinkVisible: value)) markNeedsPaint();
   }
 
   @override
@@ -291,7 +290,7 @@ final class TerminalRenderBox({
   bool get focused => _surface.focused;
 
   set focused(bool value) {
-    if (!_surface.updateFocused(focused: value)) return;
+    if (!_updateInput(focused: value)) return;
     if (!value) {
       _cancelTextInputCompositionCallback?.call();
       _cancelTextInputCompositionCallback = null;
@@ -374,13 +373,22 @@ final class TerminalRenderBox({
   }
 
   set preeditText(String value) {
-    if (_surface.updatePreeditText(value)) markNeedsPaint();
+    if (_updateInput(preeditText: value)) markNeedsPaint();
   }
 
   set resizeDeferred(bool value) {
-    if (!_surface.updateResizeDeferred(deferred: value)) return;
+    if (_resizeDeferred == value) return;
+    _resizeDeferred = value;
+    _surface.invalidateGeometry();
     markNeedsLayout();
   }
+
+  bool _updateInput({bool? focused, bool? blinkVisible, String? preeditText}) =>
+      _surface.updateInput(
+        focused: focused ?? _surface.focused,
+        blinkVisible: blinkVisible ?? _surface.blinkVisible,
+        preeditText: preeditText ?? _surface.preeditText,
+      );
 
   set search(SearchSnapshot? value) {
     _search = value;
@@ -523,10 +531,11 @@ final class TerminalRenderBox({
     _performingLayout = true;
     try {
       final metrics = _surface.metrics;
-      size = _surface.computeSize(constraints);
+      final grid = _surface.measureGrid(constraints);
+      size = grid.size;
       final needsPaint = _surface.layout(
         terminal: _terminal,
-        constraints: constraints,
+        grid: grid,
         surfacePadding: _surfacePadding,
         onGeometryChanged: _onGeometryChanged,
       );
@@ -555,9 +564,8 @@ final class TerminalRenderBox({
   bool _handleRenderHold({required bool held}) {
     if (!attached) return false;
     if (held) {
-      if (!_surface.captureRenderHold(_terminal, links: _links?.snapshot)) {
-        return false;
-      }
+      _surface.captureRenderHold(_terminal, links: _links?.snapshot);
+      if (!_surface.hasRenderHold) return false;
     } else {
       _surface.releaseRenderHold();
     }
