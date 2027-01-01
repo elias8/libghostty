@@ -136,12 +136,11 @@ final class SelectionMagnifier(final TextMagnifierConfiguration configuration) {
   }) {
     final box = context.findRenderObject()! as RenderBox;
     final origin = box.localToGlobal(Offset.zero);
-    final row = metrics.cellHeight <= 0
-        ? 0
-        : ((anchor.dy / metrics.cellHeight).ceil() - 1).clamp(
-            0,
-            math.max(0, rows - 1),
-          );
+    final row = cellIndex(
+      anchor.dy,
+      metrics.cellHeight,
+      trailing: true,
+    ).clamp(0, math.max(0, rows - 1));
     final line = Rect.fromLTWH(
       origin.dx,
       origin.dy + row * metrics.cellHeight,

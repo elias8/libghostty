@@ -8,6 +8,7 @@ import '../foundation/terminal_gesture_settings.dart';
 import 'input_modifiers.dart';
 import 'selection_handle_geometry.dart';
 import 'selection_handle_layer.dart';
+import 'selection_handle_target.dart';
 import 'selection_magnifier.dart';
 import 'selection_modifier.dart';
 import 'selection_session.dart';
@@ -143,12 +144,10 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
       .end => handles.end,
     };
     if (moving == null) return;
-    final position = SelectionHandleGeometry.positionForDrag(
+    final position = positionForHandleDrag(
       anchor: anchor,
       leading: moving.leading,
       metrics: widget.metrics,
-      columns: widget.selection.columns,
-      rows: widget.selection.rows,
     );
     _magnifier?.update(_magnifierInfo);
     widget.selection.updateEndpoint(
@@ -164,7 +163,7 @@ final class _SelectionHandlesState() extends State<TerminalSelectionHandles> {
   int _autoScrollDirection() {
     final anchor = _dragAnchor;
     if (anchor == null) return 0;
-    final row = widget.metrics.cellAt(anchor).row;
+    final row = cellIndex(anchor.dy, widget.metrics.cellHeight);
     final rows = widget.selection.rows;
     if (row < 0) return -1;
     if (row >= rows) return 1;

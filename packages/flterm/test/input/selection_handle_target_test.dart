@@ -1,7 +1,8 @@
+import 'package:flterm/src/foundation/cell_metrics.dart' show CellMetrics;
 import 'package:flterm/src/input/selection_handle_geometry.dart'
     show SelectionHandleLayout;
 import 'package:flterm/src/input/selection_handle_target.dart'
-    show SelectionHandleTarget;
+    show SelectionHandleTarget, positionForHandleDrag;
 import 'package:flterm/src/input/selection_session.dart' show SelectionEndpoint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart' show Position;
@@ -87,4 +88,31 @@ void main() {
       expect(dragged, SelectionEndpoint.start);
     });
   });
+
+  test('both handles return to their painted fractional edges', () {
+    const fractional = CellMetrics(
+      cellWidth: 11 / 1.25,
+      cellHeight: 23 / 1.25,
+      baseline: 14,
+    );
+    // Dividing the two horizontal edges by the width rounds in opposite
+    // directions. The lower edge belongs to the selected row in both cases.
+    final rect = fractional.cellRangeRect(14, 15, 63, Offset.zero);
+    expect(
+      positionForHandleDrag(
+        anchor: rect.bottomLeft,
+        leading: true,
+        metrics: fractional,
+      ),
+      const Position(row: 14, col: 15),
+    );
+    expect(
+      positionForHandleDrag(
+        anchor: rect.bottomRight,
+        leading: false,
+        metrics: fractional,
+      ),
+      const Position(row: 14, col: 62),
+    );
+  }, tags: const ['ffi']);
 }

@@ -29,25 +29,6 @@ final class const SelectionHandleGeometry._() {
     );
   }
 
-  static Position positionForDrag({
-    required Offset anchor,
-    required bool leading,
-    required CellMetrics metrics,
-    required int columns,
-    required int rows,
-  }) {
-    if (columns <= 0 || rows <= 0) return const Position(row: 0, col: 0);
-    final row = metrics.cellHeight <= 0
-        ? 0
-        : ((anchor.dy / metrics.cellHeight).ceil() - 1).clamp(0, rows - 1);
-    final rawColumn = metrics.cellWidth <= 0
-        ? 0
-        : leading
-        ? (anchor.dx / metrics.cellWidth).floor()
-        : (anchor.dx / metrics.cellWidth).ceil() - 1;
-    return Position(row: row, col: rawColumn.clamp(0, columns - 1));
-  }
-
   static SelectionHandleLayout _endpoint(
     SelectionEndpoint endpoint,
     Position position, {

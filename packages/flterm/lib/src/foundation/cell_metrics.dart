@@ -4,8 +4,10 @@ import 'package:libghostty/libghostty.dart' show Position;
 import 'package:meta/meta.dart';
 
 /// Returns the cell containing [position] along one axis of a painted grid.
+///
+/// At a shared edge, trailing selection handles belong to the preceding cell.
 @internal
-int cellIndex(double position, double extent) {
+int cellIndex(double position, double extent, {bool trailing = false}) {
   if (extent <= 0) return 0;
   // Division can round across an edge in either direction. Compare against
   // the products used to paint the cell before assigning the edge.
@@ -15,7 +17,7 @@ int cellIndex(double position, double extent) {
   } else if (position >= (index + 1) * extent) {
     index++;
   }
-  return index;
+  return trailing && position == index * extent ? index - 1 : index;
 }
 
 /// Pixel dimensions of a single terminal cell, derived from font metrics.

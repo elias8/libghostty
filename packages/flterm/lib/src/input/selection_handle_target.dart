@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
+import 'package:libghostty/libghostty.dart' show Position;
 
+import '../foundation/cell_metrics.dart';
 import 'selection_handle_geometry.dart';
 import 'selection_session.dart';
 
@@ -156,4 +158,15 @@ final class _SelectionHandleDragRecognizer() extends PanGestureRecognizer {
     super.addAllowedPointer(event);
     resolve(.accepted);
   }
+}
+
+Position positionForHandleDrag({
+  required Offset anchor,
+  required bool leading,
+  required CellMetrics metrics,
+}) {
+  return Position(
+    row: cellIndex(anchor.dy, metrics.cellHeight, trailing: true),
+    col: cellIndex(anchor.dx, metrics.cellWidth, trailing: !leading),
+  );
 }
