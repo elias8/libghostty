@@ -1,28 +1,15 @@
 import 'package:libghostty/libghostty.dart';
 import 'package:meta/meta.dart';
 
-/// Keyboard input normalized independently of Flutter key event types.
-final class const KeyInput({
-  /// The terminal key action.
-  required final KeyAction action,
-
-  /// The text associated with the key event, or null when it has none.
-  required final String? character,
-
-  /// Whether a platform input method owns the key sequence.
-  required final bool composing,
-
-  /// The modifiers consumed to produce [character].
-  required final Mods consumedMods,
-
-  /// The physical key translated to the terminal engine's key vocabulary.
-  required final Key key,
-
-  /// The effective modifier state presented to the terminal encoder.
-  required final Mods mods,
-
-  /// The key's code point without modifiers, or zero when unavailable.
-  required final int unshiftedCodepoint,
+/// A keystroke with its physical key and the text produced by the layout.
+typedef KeyInput = ({
+  KeyAction action,
+  String? character,
+  bool composing,
+  Mods consumedMods,
+  Key key,
+  Mods mods,
+  int unshiftedCodepoint,
 });
 
 /// Normalized mouse input for the terminal protocol.

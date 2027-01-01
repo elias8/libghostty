@@ -371,7 +371,7 @@ final class ViewAttachment._(
     final terminalMods = consumedMods.hasCtrl ? mods ^ const Mods.ctrl() : mods;
     final composing =
         _textInput.hasActiveComposition || _preeditText.isNotEmpty;
-    final input = KeyInput(
+    final input = (
       key: key,
       action: action,
       mods: terminalMods,

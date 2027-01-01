@@ -1,6 +1,6 @@
 import 'package:libghostty/libghostty.dart';
 
-import '../foundation/key_codepoints.dart';
+import '../foundation/platform_map.dart';
 import '../foundation/surface_geometry.dart';
 import 'input_message.dart';
 
@@ -43,22 +43,22 @@ final class InputEncoder(final Terminal _terminal) {
       ..composing = input.composing
       ..consumedMods = input.consumedMods
       ..unshiftedCodepoint = input.unshiftedCodepoint;
-    return _encodeKeyEvent(event);
+    final encoder = _keyEncoder ??= KeyEncoder();
+    encoder.sync(_terminal);
+    return encoder.encode(event);
   }
 
   String encodeKeyPress(Key key, {required Mods mods}) {
-    _checkNotDisposed();
     final codepoint = unshiftedCodepointForKey(key);
-    final event = _keyEvent ??= KeyEvent();
-    event
-      ..key = key
-      ..mods = mods
-      ..action = .press
-      ..consumedMods = const .none()
-      ..unshiftedCodepoint = codepoint
-      ..utf8 = codepoint > 0 ? String.fromCharCode(codepoint) : null
-      ..composing = false;
-    return _encodeKeyEvent(event);
+    return encodeKey((
+      key: key,
+      mods: mods,
+      action: .press,
+      consumedMods: const .none(),
+      unshiftedCodepoint: codepoint,
+      character: codepoint > 0 ? String.fromCharCode(codepoint) : null,
+      composing: false,
+    ));
   }
 
   String encodeMouse(MouseInput input, {required SurfaceGeometry? geometry}) {
@@ -125,12 +125,6 @@ final class InputEncoder(final Terminal _terminal) {
         paddingBottom: geometry.paddingBottomPx,
       ),
     );
-  }
-
-  String _encodeKeyEvent(KeyEvent event) {
-    final encoder = _keyEncoder ??= KeyEncoder();
-    encoder.sync(_terminal);
-    return encoder.encode(event);
   }
 
   MouseEncoder _ensureMouseEncoder() {

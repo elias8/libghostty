@@ -51,17 +51,15 @@ void main() {
         '\x1bOA',
       );
       expect(
-        encoder.encodeKey(
-          const KeyInput(
-            action: .press,
-            character: ' ',
-            composing: false,
-            consumedMods: .none(),
-            key: .space,
-            mods: .ctrl(),
-            unshiftedCodepoint: 32,
-          ),
-        ),
+        encoder.encodeKey(const (
+          action: .press,
+          character: ' ',
+          composing: false,
+          consumedMods: .none(),
+          key: .space,
+          mods: .ctrl(),
+          unshiftedCodepoint: 32,
+        )),
         '\x00',
       );
       expect(
