@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart' show PhysicalKeyboardKey;
 import 'package:libghostty/libghostty.dart' show Key;
 
-export 'key_codepoints.dart';
+// USB HID splits the function keys at F13 and places zero after nine.
 
 final Map<PhysicalKeyboardKey, Key> _keyMap = {
   PhysicalKeyboardKey.backquote: Key.backquote,
@@ -20,42 +20,13 @@ final Map<PhysicalKeyboardKey, Key> _keyMap = {
   PhysicalKeyboardKey.intlYen: Key.intlYen,
 
   PhysicalKeyboardKey.digit0: Key.digit0,
-  PhysicalKeyboardKey.digit1: Key.digit1,
-  PhysicalKeyboardKey.digit2: Key.digit2,
-  PhysicalKeyboardKey.digit3: Key.digit3,
-  PhysicalKeyboardKey.digit4: Key.digit4,
-  PhysicalKeyboardKey.digit5: Key.digit5,
-  PhysicalKeyboardKey.digit6: Key.digit6,
-  PhysicalKeyboardKey.digit7: Key.digit7,
-  PhysicalKeyboardKey.digit8: Key.digit8,
-  PhysicalKeyboardKey.digit9: Key.digit9,
+  for (var i = 0; i < 9; i++)
+    PhysicalKeyboardKey(PhysicalKeyboardKey.digit1.usbHidUsage + i):
+        Key.values[Key.digit1.index + i],
 
-  PhysicalKeyboardKey.keyA: Key.a,
-  PhysicalKeyboardKey.keyB: Key.b,
-  PhysicalKeyboardKey.keyC: Key.c,
-  PhysicalKeyboardKey.keyD: Key.d,
-  PhysicalKeyboardKey.keyE: Key.e,
-  PhysicalKeyboardKey.keyF: Key.f,
-  PhysicalKeyboardKey.keyG: Key.g,
-  PhysicalKeyboardKey.keyH: Key.h,
-  PhysicalKeyboardKey.keyI: Key.i,
-  PhysicalKeyboardKey.keyJ: Key.j,
-  PhysicalKeyboardKey.keyK: Key.k,
-  PhysicalKeyboardKey.keyL: Key.l,
-  PhysicalKeyboardKey.keyM: Key.m,
-  PhysicalKeyboardKey.keyN: Key.n,
-  PhysicalKeyboardKey.keyO: Key.o,
-  PhysicalKeyboardKey.keyP: Key.p,
-  PhysicalKeyboardKey.keyQ: Key.q,
-  PhysicalKeyboardKey.keyR: Key.r,
-  PhysicalKeyboardKey.keyS: Key.s,
-  PhysicalKeyboardKey.keyT: Key.t,
-  PhysicalKeyboardKey.keyU: Key.u,
-  PhysicalKeyboardKey.keyV: Key.v,
-  PhysicalKeyboardKey.keyW: Key.w,
-  PhysicalKeyboardKey.keyX: Key.x,
-  PhysicalKeyboardKey.keyY: Key.y,
-  PhysicalKeyboardKey.keyZ: Key.z,
+  for (var i = 0; i < 26; i++)
+    PhysicalKeyboardKey(PhysicalKeyboardKey.keyA.usbHidUsage + i):
+        Key.values[Key.a.index + i],
 
   PhysicalKeyboardKey.altLeft: Key.altLeft,
   PhysicalKeyboardKey.altRight: Key.altRight,
@@ -85,41 +56,17 @@ final Map<PhysicalKeyboardKey, Key> _keyMap = {
   PhysicalKeyboardKey.pageUp: Key.pageUp,
 
   PhysicalKeyboardKey.escape: Key.escape,
-  PhysicalKeyboardKey.f1: Key.f1,
-  PhysicalKeyboardKey.f2: Key.f2,
-  PhysicalKeyboardKey.f3: Key.f3,
-  PhysicalKeyboardKey.f4: Key.f4,
-  PhysicalKeyboardKey.f5: Key.f5,
-  PhysicalKeyboardKey.f6: Key.f6,
-  PhysicalKeyboardKey.f7: Key.f7,
-  PhysicalKeyboardKey.f8: Key.f8,
-  PhysicalKeyboardKey.f9: Key.f9,
-  PhysicalKeyboardKey.f10: Key.f10,
-  PhysicalKeyboardKey.f11: Key.f11,
-  PhysicalKeyboardKey.f12: Key.f12,
-  PhysicalKeyboardKey.f13: Key.f13,
-  PhysicalKeyboardKey.f14: Key.f14,
-  PhysicalKeyboardKey.f15: Key.f15,
-  PhysicalKeyboardKey.f16: Key.f16,
-  PhysicalKeyboardKey.f17: Key.f17,
-  PhysicalKeyboardKey.f18: Key.f18,
-  PhysicalKeyboardKey.f19: Key.f19,
-  PhysicalKeyboardKey.f20: Key.f20,
-  PhysicalKeyboardKey.f21: Key.f21,
-  PhysicalKeyboardKey.f22: Key.f22,
-  PhysicalKeyboardKey.f23: Key.f23,
-  PhysicalKeyboardKey.f24: Key.f24,
+  for (var i = 0; i < 12; i++)
+    PhysicalKeyboardKey(PhysicalKeyboardKey.f1.usbHidUsage + i):
+        Key.values[Key.f1.index + i],
+  for (var i = 0; i < 12; i++)
+    PhysicalKeyboardKey(PhysicalKeyboardKey.f13.usbHidUsage + i):
+        Key.values[Key.f13.index + i],
 
   PhysicalKeyboardKey.numpad0: Key.numpad0,
-  PhysicalKeyboardKey.numpad1: Key.numpad1,
-  PhysicalKeyboardKey.numpad2: Key.numpad2,
-  PhysicalKeyboardKey.numpad3: Key.numpad3,
-  PhysicalKeyboardKey.numpad4: Key.numpad4,
-  PhysicalKeyboardKey.numpad5: Key.numpad5,
-  PhysicalKeyboardKey.numpad6: Key.numpad6,
-  PhysicalKeyboardKey.numpad7: Key.numpad7,
-  PhysicalKeyboardKey.numpad8: Key.numpad8,
-  PhysicalKeyboardKey.numpad9: Key.numpad9,
+  for (var i = 0; i < 9; i++)
+    PhysicalKeyboardKey(PhysicalKeyboardKey.numpad1.usbHidUsage + i):
+        Key.values[Key.numpad1.index + i],
   PhysicalKeyboardKey.numpadAdd: Key.numpadAdd,
   PhysicalKeyboardKey.numpadDecimal: Key.numpadDecimal,
   PhysicalKeyboardKey.numpadDivide: Key.numpadDivide,
@@ -154,3 +101,50 @@ final Map<PhysicalKeyboardKey, Key> _keyMap = {
 Key keyFromPhysical(PhysicalKeyboardKey physical) {
   return _keyMap[physical] ?? .unidentified;
 }
+
+final Map<Key, int> _keyToCodepoint = {
+  Key.backquote: 0x60,
+  Key.backslash: 0x5c,
+  Key.bracketLeft: 0x5b,
+  Key.bracketRight: 0x5d,
+  Key.comma: 0x2c,
+  for (var i = 0; i < 26; i++) Key.values[Key.a.index + i]: 0x61 + i,
+  for (var i = 0; i < 10; i++) Key.values[Key.digit0.index + i]: 0x30 + i,
+  Key.equal: 0x3d,
+  Key.minus: 0x2d,
+  Key.period: 0x2e,
+  Key.quote: 0x27,
+  Key.semicolon: 0x3b,
+  Key.slash: 0x2f,
+  Key.space: 0x20,
+};
+
+// A US key's shifted and unshifted characters send the same key code.
+const _shifted = r'!@#$%^&*()_+{}|:"<>?~';
+const _plain = r"1234567890-=[]\;',./`";
+
+final _codepointToKey = _buildCodepointMap();
+
+Map<int, Key> _buildCodepointMap() {
+  final keys = {
+    for (final entry in _keyToCodepoint.entries) entry.value: entry.key,
+    for (var i = 0; i < 26; i++) 0x41 + i: Key.values[Key.a.index + i],
+  };
+  for (var i = 0; i < _shifted.length; i++) {
+    keys[_shifted.codeUnitAt(i)] = keys[_plain.codeUnitAt(i)]!;
+  }
+  return keys;
+}
+
+/// Maps a Unicode [codepoint] to the corresponding libghostty [Key].
+///
+/// Covers ASCII letters, digits, space, and US-layout punctuation. Shifted
+/// characters map to the same physical key as their unshifted pair.
+Key? keyFromCodepoint(int codepoint) => _codepointToKey[codepoint];
+
+/// Returns the lowercase ASCII codepoint for [key], or 0 for non-character
+/// keys. Punctuation keys report their US-layout unshifted codepoint.
+///
+/// Used by the key encoder to determine the unshifted codepoint that
+/// libghostty expects for keyboard input encoding.
+int unshiftedCodepointForKey(Key key) => _keyToCodepoint[key] ?? 0;

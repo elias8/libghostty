@@ -501,16 +501,14 @@ final class _ScrollGestureRegionState()
     if (vertical != 0) remainder.vertical -= vertical * metrics.cellHeight;
     if (horizontal == 0 && vertical == 0) return;
 
-    widget.onScrollInput(
-      ScrollInput(
-        horizontal: horizontal,
-        mods: target.mods,
-        pixelX: target.position.dx,
-        pixelY: target.position.dy,
-        reportMouse: target.reportMouse,
-        vertical: vertical,
-      ),
-    );
+    widget.onScrollInput((
+      horizontal: horizontal,
+      mods: target.mods,
+      pixelX: target.position.dx,
+      pixelY: target.position.dy,
+      reportMouse: target.reportMouse,
+      vertical: vertical,
+    ));
   }
 
   void _stopBallistic() {

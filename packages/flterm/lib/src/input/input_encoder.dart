@@ -1,20 +1,21 @@
+import 'dart:typed_data';
+
 import 'package:libghostty/libghostty.dart';
 
-import '../foundation/key_codepoints.dart';
+import '../foundation/platform_map.dart';
 import '../foundation/surface_geometry.dart';
 import 'input_message.dart';
 
-/// Owns the reusable terminal resources that encode normalized input.
+/// Converts key and pointer events to bytes for the running program.
 ///
-/// It translates renderer-neutral key and pointer values into terminal bytes
-/// without owning Flutter focus, gesture, or text-input lifecycle. Reusing the
-/// native events and encoders avoids allocations on input hot paths. Each input
-/// kind acquires its resources on first use.
+/// Each encoder and its event object are created on first use and reused
+/// until the session ends.
 final class InputEncoder(final Terminal _terminal) {
   KeyEvent? _keyEvent;
   MouseEvent? _mouseEvent;
   KeyEncoder? _keyEncoder;
   MouseEncoder? _mouseEncoder;
+  MouseEncoderSize? _mouseSize;
   SurfaceGeometry? _geometry;
   var _disposed = false;
 
@@ -25,11 +26,6 @@ final class InputEncoder(final Terminal _terminal) {
     _mouseEvent?.dispose();
     _keyEncoder?.dispose();
     _mouseEncoder?.dispose();
-    _keyEvent = null;
-    _mouseEvent = null;
-    _keyEncoder = null;
-    _mouseEncoder = null;
-    _geometry = null;
   }
 
   String encodeKey(KeyInput input) {
@@ -43,48 +39,64 @@ final class InputEncoder(final Terminal _terminal) {
       ..composing = input.composing
       ..consumedMods = input.consumedMods
       ..unshiftedCodepoint = input.unshiftedCodepoint;
-    return _encodeKeyEvent(event);
+    final encoder = _keyEncoder ??= KeyEncoder();
+    encoder.sync(_terminal);
+    return encoder.encode(event);
   }
 
   String encodeKeyPress(Key key, {required Mods mods}) {
-    _checkNotDisposed();
     final codepoint = unshiftedCodepointForKey(key);
-    final event = _keyEvent ??= KeyEvent();
-    event
-      ..key = key
-      ..mods = mods
-      ..action = .press
-      ..consumedMods = const .none()
-      ..unshiftedCodepoint = codepoint
-      ..utf8 = codepoint > 0 ? String.fromCharCode(codepoint) : null
-      ..composing = false;
-    return _encodeKeyEvent(event);
+    return encodeKey((
+      key: key,
+      mods: mods,
+      action: .press,
+      consumedMods: const .none(),
+      unshiftedCodepoint: codepoint,
+      character: codepoint > 0 ? String.fromCharCode(codepoint) : null,
+      composing: false,
+    ));
   }
 
-  String encodeMouse(MouseInput input, {required SurfaceGeometry? geometry}) {
+  Uint8List encodeMouse(MouseInput input) {
     _checkNotDisposed();
     final event = _mouseEvent ??= MouseEvent();
+    final encoder = _mouseEncoder ??= MouseEncoder();
     event
       ..action = input.action
       ..mods = input.mods;
-    _setMousePosition(event, input.pixelX, input.pixelY, geometry);
+    final geometry = _geometry;
+    if (geometry == null) {
+      event.setPosition(x: input.pixelX, y: input.pixelY);
+    } else {
+      final size = _mouseGrid(geometry);
+      if (_mouseSize != size) {
+        encoder.setSize(size);
+        _mouseSize = size;
+      }
+      event.setPosition(
+        x:
+            input.pixelX * size.cellWidth / geometry.cellWidth +
+            size.paddingLeft,
+        y:
+            input.pixelY * size.cellHeight / geometry.cellHeight +
+            size.paddingTop,
+      );
+    }
     if (input.button case final button?) {
       event.button = button;
     } else {
       event.clearButton();
     }
-    final encoder = _ensureMouseEncoder();
     encoder.sync(_terminal);
     encoder.setAnyButtonPressed(pressed: input.anyButtonPressed);
-    return encoder.encode(event);
+    return encoder.encodeBytes(event);
   }
 
-  String encodeScrollButton(
+  Uint8List encodeScrollButton(
     ScrollInput input, {
     required MouseButton button,
-    required SurfaceGeometry? geometry,
   }) {
-    _checkNotDisposed();
+    final geometry = _geometry;
     var x = input.pixelX;
     var y = input.pixelY;
     if (geometry != null) {
@@ -94,75 +106,46 @@ final class InputEncoder(final Terminal _terminal) {
       x = x.clamp(0.0, width > edge ? width - edge : 0.0);
       y = y.clamp(0.0, height > edge ? height - edge : 0.0);
     }
-    final event = _mouseEvent ??= MouseEvent();
-    event
-      ..action = .press
-      ..button = button
-      ..mods = input.mods;
-    _setMousePosition(event, x, y, geometry);
-    final encoder = _ensureMouseEncoder();
-    encoder.sync(_terminal);
-    encoder.setAnyButtonPressed(pressed: false);
-    return encoder.encode(event);
+    return encodeMouse((
+      action: .press,
+      button: button,
+      mods: input.mods,
+      anyButtonPressed: false,
+      pixelX: x,
+      pixelY: y,
+    ));
   }
 
   void updateGeometry(SurfaceGeometry geometry) {
     _checkNotDisposed();
     _geometry = geometry;
-    if (_mouseEncoder case final encoder?) _setMouseSize(encoder, geometry);
-  }
-
-  static void _setMouseSize(MouseEncoder encoder, SurfaceGeometry geometry) {
-    encoder.setSize(
-      MouseEncoderSize(
-        screenWidth: geometry.screenWidth,
-        screenHeight: geometry.screenHeight,
-        cellWidth: geometry.cellWidthPx,
-        cellHeight: geometry.cellHeightPx,
-        paddingLeft: geometry.paddingLeftPx,
-        paddingRight: geometry.paddingRightPx,
-        paddingTop: geometry.paddingTopPx,
-        paddingBottom: geometry.paddingBottomPx,
-      ),
-    );
-  }
-
-  String _encodeKeyEvent(KeyEvent event) {
-    final encoder = _keyEncoder ??= KeyEncoder();
-    encoder.sync(_terminal);
-    return encoder.encode(event);
-  }
-
-  MouseEncoder _ensureMouseEncoder() {
-    if (_mouseEncoder case final encoder?) return encoder;
-    final encoder = MouseEncoder();
-    try {
-      if (_geometry case final geometry?) _setMouseSize(encoder, geometry);
-    } catch (_) {
-      encoder.dispose();
-      rethrow;
-    }
-    _mouseEncoder = encoder;
-    return encoder;
-  }
-
-  static void _setMousePosition(
-    MouseEvent event,
-    double x,
-    double y,
-    SurfaceGeometry? geometry,
-  ) {
-    if (geometry == null) {
-      event.setPosition(x: x, y: y);
-      return;
-    }
-    event.setPosition(
-      x: x * geometry.devicePixelRatio + geometry.paddingLeftPx,
-      y: y * geometry.devicePixelRatio + geometry.paddingTopPx,
-    );
   }
 
   void _checkNotDisposed() {
     if (_disposed) throw StateError('InputEncoder has been disposed');
+  }
+
+  // Cell reports are relative to the displayed grid. Pixel reports must
+  // agree with the size reported to the program, even on a scaled mirror.
+  MouseEncoderSize _mouseGrid(SurfaceGeometry view) {
+    if (!_terminal.modeGet(const .sgrPixelsMouse())) return view.pixels;
+    final grid = _terminal.geometry;
+    if (grid.widthPx == 0 || grid.heightPx == 0) return view.pixels;
+    final previous = _mouseSize;
+    final width = grid.widthPx ~/ grid.cols;
+    final height = grid.heightPx ~/ grid.rows;
+    if (previous != null &&
+        previous.screenWidth == grid.widthPx &&
+        previous.screenHeight == grid.heightPx &&
+        previous.cellWidth == width &&
+        previous.cellHeight == height) {
+      return previous;
+    }
+    return MouseEncoderSize(
+      screenWidth: grid.widthPx,
+      screenHeight: grid.heightPx,
+      cellWidth: width,
+      cellHeight: height,
+    );
   }
 }

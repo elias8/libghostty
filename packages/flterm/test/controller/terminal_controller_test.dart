@@ -7,9 +7,9 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flterm/flterm.dart' as flterm;
 import 'package:flterm/src/controller/terminal_controller.dart';
 import 'package:flterm/src/foundation.dart';
-import 'package:flterm/src/input/input_message.dart';
 import 'package:flterm/src/input/selection_session.dart';
 import 'package:flterm/src/links/link_interaction.dart';
+import 'package:flutter/painting.dart' show EdgeInsets;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:libghostty/libghostty.dart' hide KeyEvent;
@@ -59,25 +59,29 @@ void main() {
       terminal.write(Uint8List.fromList(utf8.encode(text)));
     }
 
+    SurfaceMeasurement measurement(
+      int cols,
+      int rows, {
+      double cellWidth = 8,
+      double cellHeight = 16,
+      EdgeInsets padding = .zero,
+      double dpr = 1,
+    }) => SurfaceMeasurement(
+      cols: cols,
+      rows: rows,
+      cellWidth: cellWidth,
+      cellHeight: cellHeight,
+      padding: padding,
+      devicePixelRatio: dpr,
+    );
+
     void enableMouseTracking(
       TerminalController target, {
       String sequence = '\x1b[?1002h\x1b[?1006h',
       double devicePixelRatio = 1.0,
     }) {
       writeControllerUtf8(target, sequence);
-      access(target).handleResize(
-        SurfaceMeasurement(
-          cols: 80,
-          rows: 24,
-          cellWidth: 8,
-          cellHeight: 16,
-          paddingLeft: 0,
-          paddingRight: 0,
-          paddingTop: 0,
-          paddingBottom: 0,
-          devicePixelRatio: devicePixelRatio,
-        ),
-      );
+      access(target).handleResize(measurement(80, 24, dpr: devicePixelRatio));
     }
 
     group('fromSnapshot', () {
@@ -109,20 +113,6 @@ void main() {
         );
         addTearDown(restored.dispose);
         return restored;
-      }
-
-      SurfaceMeasurement measurement(int cols, int rows) {
-        return SurfaceMeasurement(
-          cols: cols,
-          rows: rows,
-          cellWidth: 8,
-          cellHeight: 16,
-          paddingLeft: 0,
-          paddingRight: 0,
-          paddingTop: 0,
-          paddingBottom: 0,
-          devicePixelRatio: 1,
-        );
       }
 
       group('validation', () {
@@ -695,18 +685,6 @@ void main() {
     });
 
     group('geometry', () {
-      SurfaceMeasurement measurement(int cols, int rows) => SurfaceMeasurement(
-        cols: cols,
-        rows: rows,
-        cellWidth: 8,
-        cellHeight: 16,
-        paddingLeft: 0,
-        paddingRight: 0,
-        paddingTop: 0,
-        paddingBottom: 0,
-        devicePixelRatio: 1,
-      );
-
       test('does not notify a resize observer before view geometry exists', () {
         final sizes = <({int cols, int rows})>[];
 
@@ -723,19 +701,7 @@ void main() {
           sizes.add((cols: cols, rows: rows));
         };
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
         expect(sizes, [(cols: 80, rows: 24)]);
       });
@@ -743,19 +709,7 @@ void main() {
       test(
         'reports committed grid when observer is assigned after measurement',
         () {
-          binding.handleResize(
-            const SurfaceMeasurement(
-              cols: 100,
-              rows: 40,
-              cellWidth: 8,
-              cellHeight: 16,
-              paddingLeft: 0,
-              paddingRight: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
-              devicePixelRatio: 1,
-            ),
-          );
+          binding.handleResize(measurement(100, 40));
 
           final sizes = <({int cols, int rows})>[];
           controller.onResize = (cols, rows) {
@@ -774,19 +728,7 @@ void main() {
           controller.write(Uint8List.fromList(utf8.encode('\x1b[14t')));
         };
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
         expect(utf8.decode(output.single), '\x1b[4;384;640t');
       });
@@ -817,19 +759,7 @@ void main() {
       });
 
       test('applies physical geometry through the resize event', () {
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 2,
-          ),
-        );
+        binding.handleResize(measurement(80, 24, dpr: 2));
 
         expect(
           binding.terminal.geometry,
@@ -844,31 +774,9 @@ void main() {
 
       test('updates physical geometry when the grid is unchanged', () {
         final binding = access(controller);
+        binding.handleResize(measurement(80, 24));
         binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 10,
-            cellHeight: 20,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
+          measurement(80, 24, cellWidth: 10, cellHeight: 20),
         );
 
         expect(
@@ -884,33 +792,9 @@ void main() {
 
       test('ignores resize events with invalid physical geometry', () {
         final binding = access(controller);
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 100,
-            rows: 30,
-            cellWidth: 0,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(100, 30, cellWidth: 0));
 
         expect(
           binding.terminal.geometry,
@@ -926,33 +810,9 @@ void main() {
       test('ignores resize events beyond the native grid limit', () {
         final binding = access(controller);
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 65536,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(65536, 24));
 
         expect(
           binding.terminal.geometry,
@@ -974,19 +834,7 @@ void main() {
           value: true,
         );
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
         expect(utf8.decode(output.single), '\x1B[48;24;80;384;640t');
       });
@@ -996,31 +844,17 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
         controller.onResize = (_, _) {
-          inputFor(binding).onMouseInput(
-            const MouseInput(
-              action: .press,
-              anyButtonPressed: true,
-              button: .left,
-              mods: Mods.none(),
-              pixelX: 4,
-              pixelY: 8,
-            ),
-          );
+          inputFor(binding).onMouseInput(const (
+            action: .press,
+            anyButtonPressed: true,
+            button: .left,
+            mods: Mods.none(),
+            pixelX: 4,
+            pixelY: 8,
+          ));
         };
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 2,
-          ),
-        );
+        binding.handleResize(measurement(80, 24, dpr: 2));
 
         expect(utf8.decode(output.single), '\x1b[<0;8;16M');
       });
@@ -1053,19 +887,7 @@ void main() {
           selected = controller.hasSelection;
         };
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
 
         expect(selected, isTrue);
       });
@@ -1081,19 +903,7 @@ void main() {
           value: true,
         );
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 81,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(81, 24));
 
         expect(events, ['output', 'resize']);
       });
@@ -1137,19 +947,7 @@ void main() {
           value: true,
         );
 
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 81,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(81, 24));
 
         expect(replied, isTrue);
       });
@@ -1161,26 +959,22 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .press,
-            anyButtonPressed: true,
-            button: .right,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: false,
-            button: null,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .press,
+          anyButtonPressed: true,
+          button: .right,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: false,
+          button: null,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
 
         expect(output, hasLength(2));
         expect(utf8.decode(output.last), startsWith('\x1b[<35;'));
@@ -1191,27 +985,23 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: false,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 1000,
-            pixelY: 1000,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: false,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 1000,
+          pixelY: 1000,
+        ));
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: true,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 1000,
-            pixelY: 1000,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: true,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 1000,
+          pixelY: 1000,
+        ));
 
         expect(output, hasLength(1));
       });
@@ -1225,16 +1015,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .press,
-            anyButtonPressed: true,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .press,
+          anyButtonPressed: true,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
 
         expect(utf8.decode(output.single), '\x1b[<0;8;16M');
       });
@@ -1244,31 +1032,19 @@ void main() {
         () {
           enableMouseTracking(controller, sequence: '\x1b[?1000h\x1b[?1016h');
           binding.handleResize(
-            const SurfaceMeasurement(
-              cols: 80,
-              rows: 24,
-              cellWidth: 8,
-              cellHeight: 16,
-              paddingLeft: 8,
-              paddingRight: 4,
-              paddingTop: 6,
-              paddingBottom: 2,
-              devicePixelRatio: 1,
-            ),
+            measurement(80, 24, padding: const .fromLTRB(8, 6, 4, 2)),
           );
           final output = <Uint8List>[];
           controller.onOutput = output.add;
 
-          inputFor(binding).onMouseInput(
-            const MouseInput(
-              action: .press,
-              anyButtonPressed: true,
-              button: .left,
-              mods: Mods.none(),
-              pixelX: 4,
-              pixelY: 8,
-            ),
-          );
+          inputFor(binding).onMouseInput(const (
+            action: .press,
+            anyButtonPressed: true,
+            button: .left,
+            mods: Mods.none(),
+            pixelX: 4,
+            pixelY: 8,
+          ));
 
           expect(utf8.decode(output.single), '\x1b[<0;4;8M');
         },
@@ -1298,16 +1074,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: true,
-            vertical: -1,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: true,
+          vertical: -1,
+        ));
 
         expect(utf8.decode(output.single), '\x1b[<64;4;2M');
       });
@@ -1317,16 +1091,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: true,
-            vertical: -3,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: true,
+          vertical: -3,
+        ));
 
         expect(output, hasLength(1));
       });
@@ -1340,16 +1112,14 @@ void main() {
           final output = <Uint8List>[];
           controller.onOutput = output.add;
 
-          inputFor(binding).onScrollInput(
-            const ScrollInput(
-              horizontal: 0,
-              mods: Mods.none(),
-              pixelX: 24,
-              pixelY: 16,
-              reportMouse: false,
-              vertical: -1,
-            ),
-          );
+          inputFor(binding).onScrollInput(const (
+            horizontal: 0,
+            mods: Mods.none(),
+            pixelX: 24,
+            pixelY: 16,
+            reportMouse: false,
+            vertical: -1,
+          ));
 
           expect(output, isEmpty);
         },
@@ -1361,16 +1131,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: false,
-            vertical: -1,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: false,
+          vertical: -1,
+        ));
 
         expect(output, isEmpty);
       });
@@ -1754,19 +1522,7 @@ void main() {
       test('clearSelection ends an active selection gesture', () {
         controller.write(Uint8List.fromList(utf8.encode('hello')));
         final selectionInput = inputFor(controller).selectionInput;
-        binding.handleResize(
-          const SurfaceMeasurement(
-            cols: 80,
-            rows: 24,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        binding.handleResize(measurement(80, 24));
         selectionInput.handlePress(
           const SelectionPressInput(
             pixelX: 0,
@@ -1907,19 +1663,7 @@ void main() {
         final offset = scrollBack(custom);
         expect(offset, lessThan(custom.scrollbackRows));
 
-        access(custom).handleResize(
-          const SurfaceMeasurement(
-            cols: 20,
-            rows: 3,
-            cellWidth: 8,
-            cellHeight: 16,
-            paddingLeft: 0,
-            paddingRight: 0,
-            paddingTop: 0,
-            paddingBottom: 0,
-            devicePixelRatio: 1,
-          ),
-        );
+        access(custom).handleResize(measurement(20, 3));
 
         expect(access(custom).terminal.scrollbar.offset, offset);
       });
@@ -2214,18 +1958,6 @@ void main() {
     });
 
     group('config', () {
-      SurfaceMeasurement measurement(int cols, int rows) => SurfaceMeasurement(
-        cols: cols,
-        rows: rows,
-        cellWidth: 8,
-        cellHeight: 16,
-        paddingLeft: 0,
-        paddingRight: 0,
-        paddingTop: 0,
-        paddingBottom: 0,
-        devicePixelRatio: 1,
-      );
-
       Uint8List transmitRedPixel({int id = 42}) {
         return .fromList('\x1b_Gf=24,s=1,v=1,a=t,i=$id;/wAA\x1b\\'.codeUnits);
       }

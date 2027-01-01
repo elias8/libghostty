@@ -691,18 +691,16 @@ final class _InteractionRegionState() extends State<InteractionRegion> {
     MouseButton? button,
     required _MouseTarget target,
   }) {
-    target.send(
-      MouseInput(
-        action: action,
-        anyButtonPressed: _activePointers.values.any(
-          (pointer) => pointer.buttons != 0,
-        ),
-        button: button,
-        mods: readPointerModifiers(target.readVirtualMods()),
-        pixelX: position.dx,
-        pixelY: position.dy,
+    target.send((
+      action: action,
+      anyButtonPressed: _activePointers.values.any(
+        (pointer) => pointer.buttons != 0,
       ),
-    );
+      button: button,
+      mods: readPointerModifiers(target.readVirtualMods()),
+      pixelX: position.dx,
+      pixelY: position.dy,
+    ));
   }
 
   void _startAutoScroll() {

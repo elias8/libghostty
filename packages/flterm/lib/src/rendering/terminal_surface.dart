@@ -348,10 +348,7 @@ final class TerminalSurface({
               rows: measuredRows,
               cellWidth: metrics.cellWidth,
               cellHeight: metrics.cellHeight,
-              paddingLeft: surfacePadding.left,
-              paddingRight: surfacePadding.right,
-              paddingTop: surfacePadding.top,
-              paddingBottom: surfacePadding.bottom,
+              padding: surfacePadding,
               devicePixelRatio: dpr,
             ),
           )

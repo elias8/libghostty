@@ -93,10 +93,7 @@ void main() {
                           rows: current.rows,
                           cellWidth: measurement.cellWidth,
                           cellHeight: measurement.cellHeight,
-                          paddingLeft: measurement.paddingLeft,
-                          paddingRight: measurement.paddingRight,
-                          paddingTop: measurement.paddingTop,
-                          paddingBottom: measurement.paddingBottom,
+                          padding: measurement.padding,
                           devicePixelRatio: measurement.devicePixelRatio,
                         )
                       : measurement,
@@ -246,8 +243,8 @@ void main() {
       expect(reportedGeometry, isNotNull);
       expect(reportedGeometry!.cols, defaultCols);
       expect(reportedGeometry!.rows, defaultRows);
-      expect(reportedGeometry!.paddingLeft, 8);
-      expect(reportedGeometry!.paddingBottom, 2);
+      expect(reportedGeometry!.padding.left, 8);
+      expect(reportedGeometry!.padding.bottom, 2);
       expect(reportedGeometry!.devicePixelRatio, 2);
     });
 

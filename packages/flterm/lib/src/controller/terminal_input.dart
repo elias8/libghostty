@@ -55,9 +55,9 @@ extension on TerminalSession {
 
   void _handleMouseEvent(MouseInput input) {
     _checkNotDisposed();
-    final result = _encoder.encodeMouse(input, geometry: _committedGeometry);
+    final result = _encoder.encodeMouse(input);
     if (result.isEmpty) return;
-    _emitOutput(utf8.encode(result));
+    _emitOutput(result);
   }
 
   void _handleTerminalScroll(ScrollInput input) {
@@ -160,13 +160,9 @@ extension on TerminalSession {
   }) {
     if (steps == 0) return;
     final button = steps < 0 ? negativeButton : positiveButton;
-    final result = _encoder.encodeScrollButton(
-      input,
-      button: button,
-      geometry: _committedGeometry,
-    );
+    final result = _encoder.encodeScrollButton(input, button: button);
     if (result.isEmpty) return;
-    _emitOutput(_repeatBytes(utf8.encode(result), steps.abs()));
+    _emitOutput(_repeatBytes(result, steps.abs()));
   }
 
   static Uint8List _repeatBytes(List<int> value, int count) {

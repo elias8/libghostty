@@ -105,10 +105,7 @@ void main() {
           rows: rows,
           cellWidth: metrics.cellWidth,
           cellHeight: metrics.cellHeight,
-          paddingLeft: 0,
-          paddingRight: 0,
-          paddingTop: 0,
-          paddingBottom: 0,
+          padding: .zero,
           devicePixelRatio: 1,
         ),
       );
@@ -1425,10 +1422,7 @@ void main() {
               rows: 24,
               cellWidth: defaultMetrics.cellWidth,
               cellHeight: defaultMetrics.cellHeight,
-              paddingLeft: 0,
-              paddingRight: 0,
-              paddingTop: 0,
-              paddingBottom: 0,
+              padding: .zero,
               devicePixelRatio: 1,
             ),
           );

@@ -371,7 +371,7 @@ final class ViewAttachment._(
     final terminalMods = consumedMods.hasCtrl ? mods ^ const Mods.ctrl() : mods;
     final composing =
         _textInput.hasActiveComposition || _preeditText.isNotEmpty;
-    final input = KeyInput(
+    final input = (
       key: key,
       action: action,
       mods: terminalMods,
@@ -451,7 +451,7 @@ final class ViewAttachment._(
 
   TerminalInteractionState _readInteractionState() {
     final state = _controller._state;
-    return TerminalInteractionState(
+    return (
       activeScreen: state.activeScreen,
       mouseTracking: state.mouseTracking,
       alternateScroll: state.alternateScroll,
