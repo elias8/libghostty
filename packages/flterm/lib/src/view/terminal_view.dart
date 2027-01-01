@@ -10,7 +10,6 @@ import '../input/interaction_region.dart';
 import '../links/link_interaction.dart';
 import '../links/link_settings.dart';
 import '../rendering.dart';
-import '../rendering/frame_builder.dart' show SearchSnapshot;
 import 'shortcut_scope.dart';
 import 'terminal_scope.dart';
 import 'terminal_scroll_controller.dart';
@@ -225,11 +224,7 @@ final class _TerminalViewState()
                     listenable: _controller.search,
                     builder: (context, _) {
                       final search = _controller.search;
-                      final highlights = SearchSnapshot.capture(
-                        _attachment.terminal,
-                        search.viewportMatches,
-                        search.selectedMatch,
-                      );
+
                       return ListenableBuilder(
                         listenable: _attachment,
                         builder: (context, _) => TerminalRenderer(
@@ -241,7 +236,8 @@ final class _TerminalViewState()
                           frameChanges: _attachment.frameChanges,
                           onRenderSurfaceCallbacksChanged:
                               _attachment.setRenderSurfaceCallbacks,
-                          search: highlights,
+                          search: () =>
+                              (search.viewportMatches, search.selectedMatch),
                           atlasPool: atlasPool,
                           surfacePadding: widget.padding,
                           devicePixelRatio: _devicePixelRatio!,
@@ -277,10 +273,8 @@ final class _TerminalViewState()
         return GestureDetector(
           behavior: .translucent,
           onTap: _attachment.requestFocus,
-          child: ColoredBox(
-            color: _theme.background.withValues(
-              alpha: _theme.backgroundOpacity,
-            ),
+          child: DecoratedBox(
+            decoration: _paddingDecoration(),
             child: Stack(
               fit: .expand,
               children: [
@@ -501,6 +495,21 @@ final class _TerminalViewState()
     _metrics = _measureMetrics(fontData: data);
     _syncLinkInteraction();
     setState(() {});
+  }
+
+  BoxDecoration _paddingDecoration() {
+    final padding = widget.padding;
+    final color = _theme.background.withValues(alpha: _theme.backgroundOpacity);
+    BorderSide side(double width) =>
+        width == 0 ? BorderSide.none : BorderSide(color: color, width: width);
+    return BoxDecoration(
+      border: Border(
+        left: side(padding.left),
+        top: side(padding.top),
+        right: side(padding.right),
+        bottom: side(padding.bottom),
+      ),
+    );
   }
 
   void _syncAppearance(TerminalView oldWidget, bool controllerChanged) {

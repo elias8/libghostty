@@ -1,9 +1,12 @@
-import 'package:flterm/src/foundation.dart';
+import 'package:flterm/flterm.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:libghostty/libghostty.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/web.dart';
+
 void main() {
+  setUpWebTerminal();
+
   group('CursorTheme', () {
     group('constructor', () {
       test('uses default values', () {
@@ -19,14 +22,14 @@ void main() {
         const cursor = CursorTheme(
           shape: CursorStyle.bar,
           color: DynamicColor.fixed(Color(0xFFFF0000)),
-          text: DynamicColor.cellBackground(),
+          textColor: DynamicColor.cellBackground(),
           blinkInterval: Duration(milliseconds: 500),
           opacity: 0.7,
         );
 
         expect(cursor.shape, CursorStyle.bar);
         expect(cursor.color, const DynamicColor.fixed(Color(0xFFFF0000)));
-        expect(cursor.text, const DynamicColor.cellBackground());
+        expect(cursor.textColor, const DynamicColor.cellBackground());
         expect(cursor.blinkInterval, const Duration(milliseconds: 500));
         expect(cursor.opacity, 0.7);
       });
@@ -35,7 +38,7 @@ void main() {
     group('equality', () {
       test('compares cursor themes by value', () {
         const a = CursorTheme();
-        const b = CursorTheme();
+        final b = CursorTheme(shape: a.shape);
 
         expect(a, equals(b));
         expect(a.hashCode, b.hashCode);
@@ -43,7 +46,9 @@ void main() {
         expect(a, isNot(equals(const CursorTheme(opacity: 0.5))));
         expect(
           a,
-          isNot(equals(const CursorTheme(text: DynamicColor.cellBackground()))),
+          isNot(
+            equals(const CursorTheme(textColor: DynamicColor.cellBackground())),
+          ),
         );
       });
     });
@@ -113,7 +118,7 @@ void main() {
 
     test('equality and hashCode', () {
       const a = SelectionTheme();
-      const b = SelectionTheme();
+      final b = SelectionTheme(foreground: a.foreground);
       expect(a, equals(b));
       expect(a.hashCode, b.hashCode);
       expect(
@@ -198,7 +203,7 @@ void main() {
 
     test('equality compares all fields', () {
       const a = HyperlinkStyle();
-      const b = HyperlinkStyle();
+      final b = HyperlinkStyle(underline: a.underline);
       expect(a, equals(b));
       expect(a.hashCode, b.hashCode);
       expect(
@@ -250,7 +255,7 @@ void main() {
 
     test('equality and hashCode', () {
       const a = HyperlinkTheme();
-      const b = HyperlinkTheme();
+      final b = HyperlinkTheme(idle: a.idle);
       const c = HyperlinkTheme(highlighted: HyperlinkStyle());
       expect(a, equals(b));
       expect(a.hashCode, b.hashCode);
@@ -267,35 +272,44 @@ void main() {
   });
 
   group('TerminalTheme', () {
-    void expectPaletteIndexesReadable(TerminalTheme theme) {
-      for (var i = 0; i < 256; i++) {
-        expect(() => theme.palette[i], returnsNormally, reason: 'index $i');
-      }
-    }
+    test(
+      'dark and light presets have opaque colors with opposite contrast',
+      () {
+        final dark = TerminalTheme.dark();
+        final light = TerminalTheme.light();
 
-    test('dark() produces valid dark theme', () {
-      final theme = TerminalTheme.dark();
+        for (final theme in [dark, light]) {
+          expect(theme.foreground.a, 1.0);
+          expect(theme.background.a, 1.0);
+        }
+        expect(
+          dark.background.computeLuminance(),
+          lessThan(dark.foreground.computeLuminance()),
+        );
+        expect(
+          light.background.computeLuminance(),
+          greaterThan(light.foreground.computeLuminance()),
+        );
+        expect(dark.foreground, isNot(equals(light.foreground)));
+        expect(dark.background, isNot(equals(light.background)));
+        expect(dark, isNot(equals(light)));
+      },
+    );
 
-      expect((theme.foreground.a * 255.0).round(), 255);
-      expect((theme.background.a * 255.0).round(), 255);
-      expectPaletteIndexesReadable(theme);
+    test('owns an immutable snapshot of fallback font families', () {
+      final families = ['Menlo'];
+      final theme = TerminalTheme.dark().copyWith(fontFamilyFallback: families);
+      families.clear();
+      expect(theme.fontFamilyFallback, ['Menlo']);
+      expect(theme.fontFamilyFallback.clear, throwsUnsupportedError);
     });
 
-    test('light() produces valid light theme', () {
-      final theme = TerminalTheme.light();
-
-      expect((theme.foreground.a * 255.0).round(), 255);
-      expect((theme.background.a * 255.0).round(), 255);
-      expectPaletteIndexesReadable(theme);
-    });
-
-    test('defaults: boldIsBright, faintOpacity, minimumContrast, '
+    test('defaults: boldIsBright, faintOpacity, '
         'fontFamilyFallback', () {
       final theme = TerminalTheme.dark();
       expect(theme.boldIsBright, isFalse);
       expect(theme.boldColor, isNull);
       expect(theme.faintOpacity, 0.5);
-      expect(theme.minimumContrast, 1.0);
       expect(theme.fontFamilyFallback, isNotEmpty);
       expect(theme.selection, const SelectionTheme());
       expect(theme.search, const SearchTheme());
@@ -310,13 +324,7 @@ void main() {
     test('defaults: fully opaque background, per-cell opacity off', () {
       final theme = TerminalTheme.dark();
       expect(theme.backgroundOpacity, 1.0);
-      expect(theme.backgroundOpacityCells, isFalse);
-      expect(theme.backgroundOpacityAlpha, 255);
-    });
-
-    test('backgroundOpacityAlpha precomputes opacity as a 0-255 byte', () {
-      final dim = TerminalTheme.dark().copyWith(backgroundOpacity: 0.5);
-      expect(dim.backgroundOpacityAlpha, 128);
+      expect(theme.applyOpacityToCellBackgrounds, isFalse);
     });
 
     test('backgroundOpacity must be in [0.0, 1.0]', () {
@@ -335,32 +343,16 @@ void main() {
       );
     });
 
-    test('dark and light have different foreground and background', () {
-      final dark = TerminalTheme.dark();
-      final light = TerminalTheme.light();
-      expect(dark.foreground, isNot(equals(light.foreground)));
-      expect(dark.background, isNot(equals(light.background)));
-      expect(dark, isNot(equals(light)));
-    });
+    test('independently created preset palettes interpolate their colors', () {
+      for (final preset in [TerminalTheme.dark, TerminalTheme.light]) {
+        final a = preset().palette;
+        final b = preset().palette;
+        final interpolated = ColorPalette.lerp(a, b, 0.2)!;
 
-    test('resolveColor maps CellColor to Flutter Color', () {
-      final theme = TerminalTheme.dark();
-      expect(
-        theme.resolveColor(const DefaultColor(), isForeground: true),
-        theme.foreground,
-      );
-      expect(
-        theme.resolveColor(const DefaultColor(), isForeground: false),
-        theme.background,
-      );
-      expect(
-        theme.resolveColor(const RgbColor(255, 0, 0), isForeground: true),
-        const Color(0xFFFF0000),
-      );
-      expect(
-        theme.resolveColor(const PaletteColor(1), isForeground: true),
-        theme.palette[1],
-      );
+        for (var i = 0; i < 256; i++) {
+          expect(interpolated[i], Color.lerp(a[i], b[i], 0.2));
+        }
+      }
     });
 
     test('equality compares all fields', () {
@@ -381,10 +373,9 @@ void main() {
       expect(a, isNot(equals(a.copyWith(boldIsBright: true))));
       expect(a, isNot(equals(a.copyWith(boldColor: const Color(0xFF123456)))));
       expect(a, isNot(equals(a.copyWith(faintOpacity: 0.3))));
-      expect(a, isNot(equals(a.copyWith(minimumContrast: 4.5))));
       expect(a, isNot(equals(a.copyWith(fontFamilyFallback: ['Menlo']))));
       expect(a, isNot(equals(a.copyWith(backgroundOpacity: 0.5))));
-      expect(a, isNot(equals(a.copyWith(backgroundOpacityCells: true))));
+      expect(a, isNot(equals(a.copyWith(applyOpacityToCellBackgrounds: true))));
       expect(
         a,
         isNot(
@@ -405,7 +396,6 @@ void main() {
         palette: original.palette.copyWith(foreground: const Color(0xFFFFFFFF)),
         boldIsBright: true,
         faintOpacity: 0.3,
-        minimumContrast: 4.5,
         fontFamily: 'Fira Code',
         fontFamilyFallback: const ['Fira Code', 'Menlo'],
         selection: const SelectionTheme(
@@ -415,7 +405,6 @@ void main() {
       expect(modified.foreground, const Color(0xFFFFFFFF));
       expect(modified.boldIsBright, isTrue);
       expect(modified.faintOpacity, 0.3);
-      expect(modified.minimumContrast, 4.5);
       expect(modified.fontFamilyFallback, ['Fira Code', 'Menlo']);
       expect(modified.background, original.background);
     });
@@ -442,6 +431,22 @@ void main() {
       expect(TerminalTheme.lerp(dark, light, 1.0), light);
     });
 
+    test('lerp restores absent bold and link color overrides at endpoints', () {
+      final plain = TerminalTheme.dark();
+      final styled = plain.copyWith(
+        boldColor: const Color(0xFF112233),
+        hyperlink: const HyperlinkTheme(
+          idle: HyperlinkStyle(textColor: Color(0xFF112233)),
+        ),
+      );
+      expect(TerminalTheme.lerp(plain, styled, 0), plain);
+      expect(TerminalTheme.lerp(styled, plain, 1), plain);
+      expect(
+        HyperlinkTheme.lerp(styled.hyperlink, plain.hyperlink, 1),
+        plain.hyperlink,
+      );
+    });
+
     test('lerp at midpoint produces intermediate values', () {
       final dark = TerminalTheme.dark();
       final light = TerminalTheme.light();
@@ -455,17 +460,14 @@ void main() {
     test('lerp interpolates continuous fields', () {
       final a = TerminalTheme.dark().copyWith(
         faintOpacity: 0.0,
-        minimumContrast: 1.0,
         backgroundOpacity: 0.0,
       );
       final b = TerminalTheme.dark().copyWith(
         faintOpacity: 1.0,
-        minimumContrast: 7.0,
         backgroundOpacity: 1.0,
       );
       final mid = TerminalTheme.lerp(a, b, 0.5)!;
       expect(mid.faintOpacity, 0.5);
-      expect(mid.minimumContrast, 4.0);
       expect(mid.backgroundOpacity, 0.5);
     });
 
@@ -487,10 +489,20 @@ void main() {
       expect(TerminalTheme.lerp(a, b, 0.49)!.fontFamilyFallback, ['Menlo']);
       expect(TerminalTheme.lerp(a, b, 0.5)!.fontFamilyFallback, ['Consolas']);
 
-      final c = TerminalTheme.dark().copyWith(backgroundOpacityCells: false);
-      final d = TerminalTheme.dark().copyWith(backgroundOpacityCells: true);
-      expect(TerminalTheme.lerp(c, d, 0.49)!.backgroundOpacityCells, isFalse);
-      expect(TerminalTheme.lerp(c, d, 0.5)!.backgroundOpacityCells, isTrue);
+      final c = TerminalTheme.dark().copyWith(
+        applyOpacityToCellBackgrounds: false,
+      );
+      final d = TerminalTheme.dark().copyWith(
+        applyOpacityToCellBackgrounds: true,
+      );
+      expect(
+        TerminalTheme.lerp(c, d, 0.49)!.applyOpacityToCellBackgrounds,
+        isFalse,
+      );
+      expect(
+        TerminalTheme.lerp(c, d, 0.5)!.applyOpacityToCellBackgrounds,
+        isTrue,
+      );
     });
 
     test('lerp with null returns other at boundary', () {

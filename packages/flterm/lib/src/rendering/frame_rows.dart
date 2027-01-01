@@ -9,20 +9,18 @@ const _operatorLigatureContextCells = 16;
 const _operatorRunChunkCells = 256;
 
 bool _isGraphicsElement(int codepoint) => switch (codepoint) {
-  >= 0x2500 && <= 0x259F ||
+  final cp when Atlas.isBoxOrBlock(cp) => true,
   >= 0xE0B0 && <= 0xE0D7 ||
   >= 0x1CC00 && <= 0x1CEBF ||
   >= 0x1FB00 && <= 0x1FBFF => true,
   _ => false,
 };
 
-/// ASCII punctuation/operator: not digit, not uppercase, not lowercase.
-bool _isOperator(int cp) {
-  return cp < 0x30 ||
-      (cp > 0x39 && cp < 0x41) ||
-      (cp > 0x5A && cp < 0x61) ||
-      cp > 0x7A;
-}
+@pragma('wasm:prefer-inline')
+bool _isAsciiAlphanumeric(int cp) =>
+    (cp >= 0x30 && cp <= 0x39) ||
+    (cp >= 0x41 && cp <= 0x5A) ||
+    (cp >= 0x61 && cp <= 0x7A);
 
 bool _isSymbolCodepoint(int codepoint) {
   // Matches the symbol blocks Ghostty considers for glyph constraints.
@@ -49,55 +47,61 @@ enum _CellHighlight() {
 }
 
 /// Rebuilds rows, owning cell traversal, style transitions, and channel runs.
-final class _RowBuilder({
-  required final Atlas _atlas,
-  required final SpriteBuffer _sprites,
-  required final PaintState _state,
-  required final CellContentResolver _content,
-}) {
-  final _styles = _StyleCache(_state);
+final class _RowBuilder(
+  final Atlas _atlas,
+  final SpriteBuffer _sprites,
+  final PaintState _state,
+) {
   final _searchHighlights = _SearchHighlights();
   final _operatorCodepoints = <int>[];
-  var _operatorX = 0.0;
+  var _operatorLength = 0;
+  var _operatorStart = 0;
   late CellMetrics _metrics;
   var _inverseDpr = 1.0;
   int? _backgroundAlpha;
+  TerminalTheme? _cachedTheme;
   var _preedit = const _PreeditText.empty();
   _PreeditRange? _preeditRange;
   LinkSnapshot _links = .empty;
-  var _hasLinks = false;
+  LinkSnapshot _rowLinks = .empty;
 
   var _rowIndex = 0;
   var _column = 0;
-  var _x = 0.0;
+  double get _x => _column * _metrics.cellWidth;
   var _y = 0.0;
-  var _prevStyleId = -1;
+  var _underline = SgrUnderline.none;
+  int? _underlineColor;
   int? _prevBackgroundArgb;
   var _prevHighlight = _CellHighlight.none;
   HyperlinkStyle? _prevLinkStyle;
   var _foregroundArgb = 0xFFFFFFFF;
-  // Null means no explicit background, not a transparent color.
-  int? _backgroundArgb;
+  static const _noBackground = -1;
+  int _backgroundArgb = _noBackground;
   var _style = const Style();
+  var _canReuseStyle = false;
   var _hidden = false;
   var _hasDecoration = false;
   var _hasBlink = false;
   var _backgroundStart = 0;
-  int? _backgroundRunArgb;
+  int _backgroundRunArgb = _noBackground;
   var _preeditEmitted = false;
   var _previousSymbol = false;
   late _DecodedRow _row;
+
+  double get _pxFontSize => _state.theme.fontSize * _atlas.devicePixelRatio;
 
   void beginFrame(LinkSnapshot links) {
     _metrics = _state.metrics;
     _inverseDpr = 1.0 / _atlas.devicePixelRatio;
     _links = links;
-    _hasLinks = !links.isEmpty;
     final theme = _state.theme;
-    _backgroundAlpha =
-        theme.backgroundOpacityCells && theme.backgroundOpacity < 1.0
-        ? theme.backgroundOpacityAlpha
-        : null;
+    if (!identical(theme, _cachedTheme)) {
+      _backgroundAlpha =
+          theme.applyOpacityToCellBackgrounds && theme.backgroundOpacity < 1.0
+          ? (theme.backgroundOpacity * 255).round()
+          : null;
+      _cachedTheme = theme;
+    }
   }
 
   bool rebuildRow(
@@ -105,55 +109,54 @@ final class _RowBuilder({
     _DecodedRow row, {
     required RowSelectionRange? selection,
   }) {
+    if (_operatorLength != 0) _endOperatorRun();
     _sprites.beginRow(rowIndex);
-    _styles.beginRow();
+
     _row = row;
     _rowIndex = rowIndex;
     _y = rowIndex * _metrics.cellHeight;
     _column = 0;
-    _x = 0;
-    // Native style IDs are unsigned; resolve before reusing cached style.
-    _prevStyleId = -1;
+
+    _canReuseStyle = false;
     _hasBlink = false;
     _backgroundStart = 0;
-    _backgroundRunArgb = null;
+    _backgroundRunArgb = _noBackground;
     _preeditEmitted = false;
     _previousSymbol = false;
-    while (_column < _state.cols) {
-      _writeCell(selection: selection);
+    _rowLinks = _links.forRow(rowIndex);
+    final rowHasLinks = !_rowLinks.isEmpty;
+    final hasOverlay =
+        selection != null ||
+        _searchHighlights._active ||
+        rowHasLinks ||
+        _preeditRange?.row == rowIndex;
+    final end = hasOverlay ? _state.cols : row.end;
+    while (_column < end) {
+      if (!hasOverlay && row.flags[_column] == _DecodedRow._text) {
+        _writeTextRun(end);
+      } else {
+        _writeCell(selection: selection, hasLinks: rowHasLinks);
+      }
     }
 
     _flushForeground();
-    _flushBackgroundRun(_state.cols);
+    _flushBackgroundRun(end);
     _sprites.endRow();
     return _hasBlink;
   }
 
-  ({int? previous, int? current, bool active}) updatePreedit(
-    String text, {
-    required RenderStateCursor cursor,
-  }) {
+  void updatePreedit(String text, RowDirtyTracker dirtyRows) {
     final previous = _preeditRange;
-    final textChanged = text != _preedit.text;
-    if (textChanged) _preedit = _PreeditText.parse(text);
-    final next = _PreeditRange.resolve(
-      preedit: _preedit,
-      cursor: cursor,
-      rows: _state.rows,
-      cols: _state.cols,
+    if (text != _preedit.text) _preedit = _PreeditText.parse(text);
+    final next = _preeditRange = _preedit.layout(
+      _state.cursor,
+      _state.rows,
+      _state.cols,
     );
-
-    _preeditRange = next;
-
-    if (!textChanged && (next?.sameGeometry(previous) ?? previous == null)) {
-      return (previous: null, current: null, active: next != null);
-    }
-
-    return (previous: previous?.row, current: next?.row, active: next != null);
-  }
-
-  void updateSearch(SearchSnapshot search, RowDirtyTracker dirtyRows) {
-    _searchHighlights.update(search, _state, dirtyRows);
+    _state.preeditActive = next != null;
+    if (next == previous) return;
+    if (previous != null) dirtyRows.markRow(previous.row);
+    if (next != null) dirtyRows.markRow(next.row);
   }
 
   int _cellBackgroundArgb(int argb, {required bool inverse}) {
@@ -163,15 +166,12 @@ final class _RowBuilder({
     return (adjustedAlpha << 24) | (argb & 0x00FFFFFF);
   }
 
-  void _closeBackgroundSpan(int span) {
-    final endCol = _column + span > _state.cols ? _state.cols : _column + span;
-    _flushBackgroundRun(endCol);
-    _backgroundStart = endCol;
-    _backgroundRunArgb = null;
-  }
-
   void _emitCodepoint(int codepoint, {required double x}) {
-    final entry = _content.resolveCodepoint(codepoint, style: _style);
+    final entry = _atlas.addCodepoint(
+      codepoint,
+      bold: _style.bold,
+      italic: _style.italic,
+    );
     _emitEntry(entry, x: x, wideText: false);
   }
 
@@ -180,38 +180,18 @@ final class _RowBuilder({
     final style = _style;
     final right = x + _metrics.cellWidth * span;
 
-    final underlineColor = style.underlineColor;
-    final color = underlineColor != null
-        ? _resolveColorArgb(
-            underlineColor,
-            _state.terminalPaletteArgb,
-            _state.terminalForegroundArgb,
-          )
-        : _foregroundArgb;
-
-    if (style.underline != .none) {
-      final entry = _atlas.addDecoration(style.underline);
+    if (_underline != .none) {
+      final entry = _atlas.addDecoration(_underline);
       for (var i = 0; i < span; i++) {
         final glyph = i == 0 || entry is AtlasEntry
             ? entry
-            : _atlas.addDecoration(style.underline);
-        if (glyph is DirectGlyph) {
-          _sprites.underline.addDirect(
-            x + _metrics.cellWidth * i,
-            _y,
-            glyph,
-            _inverseDpr,
-            color,
-          );
-        } else {
-          _sprites.underline.add(
-            x + _metrics.cellWidth * i,
-            _y,
-            glyph as AtlasEntry,
-            _inverseDpr,
-            color,
-          );
-        }
+            : _atlas.addDecoration(_underline);
+        _emitEntry(
+          glyph,
+          x: x + _metrics.cellWidth * i,
+          wideText: false,
+          foreground: _underlineColor,
+        );
       }
     }
 
@@ -245,61 +225,156 @@ final class _RowBuilder({
     int? foreground,
   }) {
     final color = foreground ?? _foregroundArgb;
-    if (glyph is DirectGlyph) {
-      final channel = switch (glyph.lane) {
-        .emoji => _sprites.emoji,
-        .sprite => _sprites.sprite,
-        .text => wideText ? _sprites.wide : _sprites.regular,
-        .decoration => throw StateError(
-          'Decoration glyph cannot paint cell content.',
-        ),
-      };
-      channel.addDirect(x, _y, glyph, _inverseDpr, color);
-      return;
-    }
-    final entry = glyph as AtlasEntry;
-    switch (entry.lane) {
-      case .emoji:
-        _sprites.emoji.add(x, _y, entry, _inverseDpr);
-      case .sprite:
-        _sprites.sprite.add(
-          x + entry.bearingX * _inverseDpr,
-          _y + entry.bearingY * _inverseDpr,
-          entry,
+    final channel = switch (glyph.lane) {
+      .emoji => _sprites.emoji,
+      .sprite => _sprites.sprite,
+      .text => wideText ? _sprites.wide : _sprites.regular,
+      .decoration => _sprites.underline,
+    };
+    switch (glyph) {
+      case DirectGlyph():
+        channel.addDirect(x, _y, glyph, _inverseDpr, color);
+      case AtlasEntry():
+        channel.add(
+          x + glyph.bearingX * _inverseDpr,
+          _y + glyph.bearingY * _inverseDpr,
+          glyph,
           _inverseDpr,
-          color,
+          glyph.lane == .emoji ? 0 : color,
         );
-      case .text:
-        final sprites = wideText ? _sprites.wide : _sprites.regular;
-        sprites.add(
-          x + entry.bearingX * _inverseDpr,
-          _y + entry.bearingY * _inverseDpr,
-          entry,
-          _inverseDpr,
-          color,
-        );
-      case .decoration:
-        throw StateError('Decoration atlas entries cannot paint cell content.');
     }
   }
 
+  void _writeTextRun(int end) {
+    final row = _row;
+    final style = row.styles[_column];
+    if (row.codepoints[_column] == 0x20 &&
+        style != null &&
+        style.background is RgbColor &&
+        !style.inverse &&
+        !style.blink &&
+        style.underline == .none &&
+        !style.overline &&
+        !style.strikethrough) {
+      if (_operatorLength != 0) _flushForeground();
+      _canReuseStyle = false;
+      _previousSymbol = false;
+      _backgroundArgb = _cellBackgroundArgb(
+        (style.background as RgbColor).toArgb32,
+        inverse: false,
+      );
+      _syncBackgroundRun();
+      _column++;
+      return;
+    }
+    if (!_canReuseStyle ||
+        !identical(style, _style) ||
+        _prevBackgroundArgb != null) {
+      _flushForeground();
+      _resolveStyle(backgroundArgb: null, highlight: .none, linkStyle: null);
+    }
+    if (style == null) {
+      final colors = row._colors!;
+      _previousSymbol = false;
+      do {
+        final offset = _column * 2;
+        final bg = colors[offset + 1];
+        _backgroundArgb = bg == 0
+            ? _noBackground
+            : _cellBackgroundArgb(bg, inverse: false);
+        _syncBackgroundRun();
+        final codepoint = row.codepoints[_column];
+        final entry = codepoint < 0x80
+            ? _atlas.cachedAscii(codepoint, const Style())
+            : _atlas.cachedBox(codepoint);
+        if (entry == null) {
+          _foregroundArgb = colors[offset];
+          _emitCodepoint(codepoint, x: _x);
+        } else {
+          _emitCached(
+            entry,
+            colors[offset],
+            codepoint < 0x80 ? _sprites.regular : _sprites.sprite,
+          );
+        }
+        _column++;
+      } while (_column < end && row.styles[_column] == null);
+      return;
+    }
+    _syncBackgroundRun();
+    do {
+      if (_hidden) {
+        _previousSymbol = false;
+      } else {
+        final codepoint = row.codepoints[_column];
+        final entry = _isAsciiAlphanumeric(codepoint)
+            ? _atlas.cachedAscii(codepoint, _style)
+            : null;
+        if (codepoint == 0x20) {
+          _previousSymbol = false;
+          if (_operatorLength != 0) _flushForeground();
+        } else if (entry == null) {
+          _emitTextRunFallback(codepoint);
+        } else {
+          _previousSymbol = false;
+          if (_operatorLength != 0) _flushForeground();
+          _emitCached(entry, _foregroundArgb, _sprites.regular);
+        }
+        if (_hasDecoration) _emitDecorations(1);
+      }
+      _column++;
+    } while (_column < end &&
+        row.flags[_column] == _DecodedRow._text &&
+        identical(row.styles[_column], style));
+  }
+
+  void _emitTextRunFallback(int codepoint) {
+    if (Atlas.isBoxOrBlock(codepoint)) {
+      final entry = _atlas.cachedBox(codepoint);
+      if (entry != null) {
+        _previousSymbol = false;
+        if (_operatorLength != 0) _flushForeground();
+        _emitCached(entry, _foregroundArgb, _sprites.sprite);
+        return;
+      }
+    }
+    _emitForeground(span: 1, glyphSpan: _glyphSpan(1));
+  }
+
+  @pragma('vm:prefer-inline')
+  @pragma('wasm:prefer-inline')
+  void _emitCached(AtlasEntry entry, int color, AtlasSprites channel) {
+    channel.add(
+      _x + entry.bearingX * _inverseDpr,
+      _y + entry.bearingY * _inverseDpr,
+      entry,
+      _inverseDpr,
+      color,
+    );
+  }
+
   void _emitForeground({required int span, required int glyphSpan}) {
-    if (!_row.hasText(_column)) {
+    final flags = _row.flags[_column];
+    if (flags & _DecodedRow._text == 0) {
       _flushForeground();
       return;
     }
 
     final codepoint = _row.codepoints[_column];
-    final graphemeLength = _row.graphemeLength(_column);
+    final cluster = flags & _DecodedRow._cluster == 0
+        ? null
+        : _row.clusterAt(_column);
     final style = _style;
 
-    if (graphemeLength == 1 &&
-        span == 1 &&
-        codepoint > 0x20 &&
-        codepoint < 0x7F) {
-      if (_isOperator(codepoint)) {
-        if (_operatorCodepoints.isEmpty) _operatorX = _x;
-        _operatorCodepoints.add(codepoint);
+    if (cluster == null && span == 1 && codepoint > 0x20 && codepoint < 0x7F) {
+      if (!_isAsciiAlphanumeric(codepoint)) {
+        if (_operatorLength == 0) _operatorStart = _column;
+        if (_operatorLength == _operatorCodepoints.length) {
+          _operatorCodepoints.add(codepoint);
+        } else {
+          _operatorCodepoints[_operatorLength] = codepoint;
+        }
+        _operatorLength++;
         return;
       }
 
@@ -309,10 +384,11 @@ final class _RowBuilder({
     }
 
     _flushForeground();
-    final entry = _content.resolveCell(
-      content: _row.graphemes[_column]?.$2,
-      codepoint: _row.codepoints[_column],
-      graphemeLength: graphemeLength,
+    if (codepoint == 0x20 && cluster == null) return;
+    final entry = _atlas.resolve(
+      content: cluster?.$2,
+      codepoint: codepoint,
+      graphemeLength: cluster?.$1 ?? 1,
       style: style,
       span: glyphSpan,
       borrowedCell: glyphSpan != span,
@@ -334,47 +410,45 @@ final class _RowBuilder({
     var col = range.startCol;
     for (var i = range.clusterOffset; i < range.clusters.length; i++) {
       final cluster = range.clusters[i];
-      final nextCol = col + cluster.span;
-      if (nextCol > range.endCol) break;
-      final x = col * _metrics.cellWidth;
-      _emitPreeditCluster(cluster, x: x);
-      col = nextCol;
+      final entry = _atlas.resolve(
+        content: cluster.text,
+        codepoint: cluster.firstCodepoint,
+        graphemeLength: cluster.graphemeLength,
+        style: const Style(),
+        span: cluster.span,
+      );
+      if (entry != null) {
+        _emitEntry(
+          entry,
+          x: col * _metrics.cellWidth,
+          wideText: cluster.span == 2,
+          foreground: _state.terminalForegroundArgb,
+        );
+      }
+      col += cluster.span;
     }
   }
 
-  void _emitPreeditCluster(_PreeditCluster cluster, {required double x}) {
-    final entry = _content.resolve(
-      content: cluster.text,
-      codepoint: cluster.firstCodepoint,
-      graphemeLength: cluster.graphemeLength,
-      style: const Style(),
-      span: cluster.span,
-    );
-    if (entry == null) return;
-    _emitEntry(
-      entry,
-      x: x,
-      wideText: cluster.span == 2,
-      foreground: _state.terminalForegroundArgb,
-    );
-  }
-
-  void _emitShapedChunk(int coreStart, int coreEnd) {
+  void _emitShapedChunk(int coreStart, int coreEnd, double spacing) {
     final textStart = math.max(0, coreStart - _operatorLigatureContextCells);
     final textEnd = math.min(
-      _operatorCodepoints.length,
+      _operatorLength,
       coreEnd + _operatorLigatureContextCells,
     );
     final text = String.fromCharCodes(_operatorCodepoints, textStart, textEnd);
-    final theme = _state.theme;
-    final textX = _operatorX + _metrics.cellWidth * textStart;
-    final coreX = _operatorX + _metrics.cellWidth * coreStart;
-    final coreWidth = _metrics.cellWidth * (coreEnd - coreStart);
-    final overhang = _style.italic
-        ? math.max(
-            1.0,
-            (theme.fontSize * _italicOverhangFontSizeFactor).ceilToDouble(),
-          )
+    final textX = (_operatorStart + textStart) * _metrics.cellWidth;
+    final coreX = (_operatorStart + coreStart) * _metrics.cellWidth;
+    final coreRight = (_operatorStart + coreEnd) * _metrics.cellWidth;
+    final overhang = coreEnd == _operatorLength
+        ? (math.max(0.0, -spacing).ceilToDouble() +
+                  (_style.italic
+                      ? math.max(
+                          1.0,
+                          (_pxFontSize * _italicOverhangFontSizeFactor)
+                              .ceilToDouble(),
+                        )
+                      : 0.0)) *
+              _inverseDpr
         : 0.0;
     final run = _atlas.paragraphs.acquire(
       text,
@@ -383,49 +457,67 @@ final class _RowBuilder({
       italic: _style.italic,
       x: textX,
       baselineY: _y + _metrics.baseline,
-      clip: Rect.fromLTWH(coreX, _y, coreWidth + overhang, _metrics.cellHeight),
+      clip: Rect.fromLTRB(
+        coreX,
+        _y,
+        coreRight + overhang,
+        _y + _metrics.cellHeight,
+      ),
     );
     _sprites.shaped.add(run);
   }
 
   void _flushBackgroundRun(int endCol) {
-    if (_backgroundRunArgb == null || _backgroundStart >= endCol) return;
+    if (_backgroundRunArgb == _noBackground) return;
     _sprites.background.add(
       _backgroundStart * _metrics.cellWidth,
       _y,
       endCol * _metrics.cellWidth,
       _y + _metrics.cellHeight,
-      _backgroundRunArgb!,
+      _backgroundRunArgb,
     );
   }
 
   void _flushForeground() {
-    if (_operatorCodepoints.isEmpty) return;
+    if (_operatorLength == 0) return;
 
-    if (_operatorCodepoints.length == 1 ||
-        _atlas.paragraphs
-            .operatorSpacing(bold: _style.bold, italic: _style.italic)
-            .isNaN) {
-      // Proportional punctuation needs a separate origin for each cell.
-      for (var i = 0; i < _operatorCodepoints.length; i++) {
-        _emitCodepoint(
-          _operatorCodepoints[i],
-          x: _operatorX + i * _metrics.cellWidth,
-        );
+    try {
+      final spacing = _operatorLength == 1
+          ? double.nan
+          : _atlas.paragraphs.operatorSpacing(
+              bold: _style.bold,
+              italic: _style.italic,
+            );
+      if (spacing.isNaN) {
+        // A common spacing cannot align differing advances within a paragraph.
+        // Keep proportional punctuation at its natural size on its own cell.
+        for (var i = 0; i < _operatorLength; i++) {
+          _emitCodepoint(
+            _operatorCodepoints[i],
+            x: (_operatorStart + i) * _metrics.cellWidth,
+          );
+        }
+      } else {
+        for (
+          var start = 0;
+          start < _operatorLength;
+          start += _operatorRunChunkCells
+        ) {
+          _emitShapedChunk(
+            start,
+            math.min(start + _operatorRunChunkCells, _operatorLength),
+            spacing,
+          );
+        }
       }
-    } else {
-      for (
-        var start = 0;
-        start < _operatorCodepoints.length;
-        start += _operatorRunChunkCells
-      ) {
-        _emitShapedChunk(
-          start,
-          math.min(start + _operatorRunChunkCells, _operatorCodepoints.length),
-        );
-      }
+    } finally {
+      _endOperatorRun();
     }
-    _operatorCodepoints.clear();
+  }
+
+  void _endOperatorRun() {
+    if (_operatorCodepoints.length > 32) _operatorCodepoints.clear();
+    _operatorLength = 0;
   }
 
   int _glyphSpan(int span) {
@@ -436,7 +528,7 @@ final class _RowBuilder({
 
     final codepoint = _row.codepoints[_column];
     final symbol = _isSymbolCodepoint(codepoint);
-    final graphicsElement = _isGraphicsElement(codepoint);
+    final graphicsElement = symbol && _isGraphicsElement(codepoint);
     final previousSymbol = _previousSymbol;
     _previousSymbol = symbol && !graphicsElement;
     if (!symbol ||
@@ -457,12 +549,11 @@ final class _RowBuilder({
   }
 
   HyperlinkStyle? _linkStyle() {
-    if (!_hasLinks) return null;
     final position = Position(row: _rowIndex, col: _column);
-    if (_links.isHighlighted(position)) {
+    if (_rowLinks.isHighlighted(position)) {
       return _state.theme.hyperlink.highlighted;
     }
-    return _links.contains(position) ? _state.theme.hyperlink.idle : null;
+    return _rowLinks.contains(position) ? _state.theme.hyperlink.idle : null;
   }
 
   void _resolveStyle({
@@ -470,11 +561,14 @@ final class _RowBuilder({
     required _CellHighlight highlight,
     required HyperlinkStyle? linkStyle,
   }) {
-    var (fg, bg, style, explicitBg) = _styles.resolve(
-      _row,
-      _column,
-      backgroundArgb: backgroundArgb,
-    );
+    final stored = _row.styles[_column];
+    final style = stored ?? const Style();
+
+    var (fg, bg) = _row.colorsAt(_state, _column, backgroundArgb);
+    var explicitBg =
+        style.inverse ||
+        style.background is! DefaultColor ||
+        backgroundArgb != null;
     final selection = switch (highlight) {
       .searchMatch => _state.theme.search.match,
       .selection => _state.theme.selection,
@@ -499,52 +593,53 @@ final class _RowBuilder({
     }
 
     fg = linkStyle?.textColor?.toARGB32() ?? fg;
-    if (linkStyle != null && linkStyle.underline != .none) {
-      style = Style(
-        bold: style.bold,
-        italic: style.italic,
-        faint: style.faint,
-        blink: style.blink,
-        inverse: style.inverse,
-        invisible: style.invisible,
-        overline: style.overline,
-        strikethrough: style.strikethrough,
-        foreground: style.foreground,
-        background: style.background,
-        underline: style.underline == .none ? linkStyle.underline : .double,
-        underlineColor: _rgbColor(linkStyle.underlineColor),
-      );
+    _canReuseStyle = stored != null;
+    _underline = style.underline;
+    final underlineColor = style.underlineColor;
+    _underlineColor = underlineColor == null
+        ? null
+        : _resolveColorArgb(underlineColor, _state.terminalPaletteArgb, fg);
+    if (_underline == .none &&
+        linkStyle != null &&
+        linkStyle.underline != .none) {
+      _underline = linkStyle.underline;
+      _underlineColor = linkStyle.underlineColor?.toARGB32();
+    }
+    if (style.faint) {
+      fg = _faint(fg);
+      if (_underlineColor case final color?) _underlineColor = _faint(color);
     }
 
-    _prevStyleId = _row.styleIds[_column];
     _prevBackgroundArgb = backgroundArgb;
     _style = style;
     _hidden = style.invisible || (!_state.blinkVisible && style.blink);
     _hasBlink = _hasBlink || style.blink;
     _hasDecoration =
-        style.underline != .none || style.strikethrough || style.overline;
+        _underline != .none || style.strikethrough || style.overline;
     _foregroundArgb = fg;
     _backgroundArgb = explicitBg
-        ? _cellBackgroundArgb(bg, inverse: style.inverse)
-        : null;
+        ? _cellBackgroundArgb(bg, inverse: style.inverse || selection != null)
+        : _noBackground;
     _prevHighlight = highlight;
     _prevLinkStyle = linkStyle;
   }
 
+  int _faint(int argb) {
+    final alpha = ((argb >>> 24) * _state.faintAlpha + 127) ~/ 255;
+    return (alpha << 24) | (argb & 0x00ffffff);
+  }
+
   void _skipPreeditCell(_PreeditRange range, int span) {
     if (!_preeditEmitted) {
-      // Emit the overlay once at the first covered terminal cell, after
-      // closing real background/text runs up to the overlay boundary.
       _flushForeground();
-      _flushBackgroundRun(range.startCol);
+      _flushBackgroundRun(_column);
       _backgroundStart = range.endCol;
-      _backgroundRunArgb = null;
+      _backgroundRunArgb = _noBackground;
       _emitPreedit(range);
       _preeditEmitted = true;
     }
 
     _column += span;
-    _x += _metrics.cellWidth * span;
   }
 
   void _syncBackgroundRun() {
@@ -556,11 +651,17 @@ final class _RowBuilder({
     _backgroundStart = _column;
   }
 
-  void _writeCell({required RowSelectionRange? selection}) {
+  void _writeCell({
+    required RowSelectionRange? selection,
+    required bool hasLinks,
+  }) {
     final span = _row.width(_column) == .wide ? 2 : 1;
     final glyphSpan = _glyphSpan(span);
     final preedit = _preeditRange;
-    if (preedit != null && preedit.overlaps(_rowIndex, _column, span)) {
+    if (preedit != null &&
+        preedit.row == _rowIndex &&
+        _column < preedit.endCol &&
+        _column + span > preedit.startCol) {
       _previousSymbol = false;
       _skipPreeditCell(preedit, span);
       return;
@@ -574,11 +675,10 @@ final class _RowBuilder({
           _column >= selection.startCol &&
           _column <= selection.endCol,
     );
-    final linkStyle = _linkStyle();
-    final backgroundArgb = _row.hasText(_column)
-        ? null
-        : _row.background(_column);
-    if (_row.styleIds[_column] != _prevStyleId ||
+    final linkStyle = hasLinks ? _linkStyle() : null;
+    final backgroundArgb = _row.background(_column);
+    if (!_canReuseStyle ||
+        !identical(_row.styles[_column], _style) ||
         backgroundArgb != _prevBackgroundArgb ||
         highlight != _prevHighlight ||
         linkStyle != _prevLinkStyle) {
@@ -591,7 +691,7 @@ final class _RowBuilder({
     }
     _syncBackgroundRun();
 
-    if (!_hidden) {
+    if (!_hidden && _row.flags[_column] & _DecodedRow._placeholder == 0) {
       _emitForeground(span: span, glyphSpan: glyphSpan);
       if (_hasDecoration) {
         _emitDecorations(span);
@@ -601,27 +701,24 @@ final class _RowBuilder({
       _previousSymbol = false;
     }
 
-    if (span == 2) {
-      _closeBackgroundSpan(span);
-    }
     _column += span;
-    _x += _metrics.cellWidth * span;
   }
 }
 
 /// Cell coverage precomputed when a search snapshot changes.
 final class _SearchHighlights() {
   var _cells = Uint8List(0);
-  var _snapshot = SearchSnapshot.empty;
+  var _active = false;
+  var _cols = 0;
+  var _rows = 0;
+  var _viewportOffset = 0;
 
   _CellHighlight at(int row, int col, {required bool selected}) {
-    if (row < 0 ||
-        row >= _snapshot._rows ||
-        col < 0 ||
-        col >= _snapshot._cols) {
+    if (!_active) return selected ? .selection : .none;
+    if (row < 0 || row >= _rows || col < 0 || col >= _cols) {
       return selected ? .selection : .none;
     }
-    return switch (_cells[row * _snapshot._cols + col]) {
+    return switch (_cells[row * _cols + col]) {
       2 => .selectedSearchMatch,
       1 when !selected => .searchMatch,
       _ when selected => .selection,
@@ -630,44 +727,58 @@ final class _SearchHighlights() {
   }
 
   void update(
-    SearchSnapshot search,
-    PaintState state,
-    RowDirtyTracker dirtyRows,
-  ) {
-    // Reflow and scrolling can move the text before this frame is painted.
-    final current =
-        search._rows == state.rows &&
-            search._cols == state.cols &&
-            search._offset == state.viewportOffset
-        ? search
-        : SearchSnapshot.empty;
-    if (identical(current, _snapshot)) return;
-
-    if (_snapshot != SearchSnapshot.empty) {
-      for (var index = 0; index < _cells.length; index++) {
-        if (_cells[index] != 0) dirtyRows.markRow(index ~/ _snapshot._cols);
-      }
+    List<Selection>? newMatches,
+    Selection? selected, {
+    required PaintState state,
+    required RowDirtyTracker dirtyRows,
+  }) {
+    if (newMatches == null &&
+        _rows == state.rows &&
+        _cols == state.cols &&
+        _viewportOffset == state.viewportOffset) {
+      return;
     }
-    _snapshot = current;
-    if (current == SearchSnapshot.empty) return;
+    final matches = newMatches ?? const <Selection>[];
+    if (!_active && matches.isEmpty && selected == null) return;
+    for (var index = 0; index < _cells.length;) {
+      if (_cells[index] == 0) {
+        index++;
+        continue;
+      }
+      final row = index ~/ _cols;
+      dirtyRows.markRow(row);
+      index = (row + 1) * _cols;
+    }
+    _rows = state.rows;
+    _cols = state.cols;
+    _viewportOffset = state.viewportOffset;
+    _active = matches.isNotEmpty || selected != null;
 
-    final length = state.rows * state.cols;
+    final length = _rows * _cols;
     if (_cells.length != length) {
       _cells = Uint8List(length);
     } else {
       _cells.fillRange(0, length, 0);
     }
+    if (!_active) return;
 
-    for (final range in current._matches) {
-      _mark(range, 1, dirtyRows);
+    for (final match in matches) {
+      _mark(match, 1, dirtyRows);
     }
     // The selected match overwrites ordinary matches at overlapping cells.
-    if (current._selected case final selected?) _mark(selected, 2, dirtyRows);
+    if (selected != null) _mark(selected, 2, dirtyRows);
   }
 
-  void _mark(ViewportSelection range, int value, RowDirtyTracker dirtyRows) {
+  void _mark(Selection selection, int value, RowDirtyTracker dirtyRows) {
+    final range = ViewportSelection.resolve(
+      selection,
+      rows: _rows,
+      cols: _cols,
+      viewportOffset: _viewportOffset,
+    );
+    if (range == null) return;
     for (var row = range.firstRow; row <= range.lastRow; row++) {
-      final offset = row * _snapshot._cols;
+      final offset = row * _cols;
       _cells.fillRange(
         offset + range.startColumn(row),
         offset + range.endColumn(row),

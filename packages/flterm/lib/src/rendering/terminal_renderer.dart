@@ -53,8 +53,7 @@ final class const TerminalRenderer({
   required final Listenable frameChanges,
   final ValueChanged<RenderSurfaceCallbacks?>? onRenderSurfaceCallbacksChanged,
 
-  /// Search highlights resolved before layout can resize the terminal.
-  final SearchSnapshot search = .empty,
+  final SearchSnapshot? search,
 
   /// Visual style applied to the terminal.
   ///
@@ -216,7 +215,7 @@ final class TerminalRenderBox({
   required var Terminal _terminal,
   required var Listenable _frameChanges,
   var ValueChanged<RenderSurfaceCallbacks?>? _onRenderSurfaceCallbacksChanged,
-  SearchSnapshot search = .empty,
+  var SearchSnapshot? _search,
   required TerminalTheme theme,
   required CellMetrics metrics,
   var EdgeInsets _surfacePadding = EdgeInsets.zero,
@@ -225,7 +224,7 @@ final class TerminalRenderBox({
   required AtlasPool atlasPool,
   required double devicePixelRatio,
   bool blinkVisible = true,
-  bool resizeDeferred = false,
+  var bool _resizeDeferred = false,
   var LinkInteraction? _links,
   var bool _mouseCursorHidden = false,
   String preeditText = '',
@@ -254,11 +253,9 @@ final class TerminalRenderBox({
       theme: theme,
       metrics: metrics,
       devicePixelRatio: devicePixelRatio,
-      search: search,
       preeditText: preeditText,
       focused: focused,
       blinkVisible: blinkVisible,
-      resizeDeferred: resizeDeferred,
       onImageReady: markNeedsPaint,
     );
   }
@@ -270,7 +267,7 @@ final class TerminalRenderBox({
   bool get blinkVisible => _surface.blinkVisible;
 
   set blinkVisible(bool value) {
-    if (_surface.updateBlinkVisible(visible: value)) markNeedsPaint();
+    if (_updateInput(blinkVisible: value)) markNeedsPaint();
   }
 
   @override
@@ -293,7 +290,7 @@ final class TerminalRenderBox({
   bool get focused => _surface.focused;
 
   set focused(bool value) {
-    if (!_surface.updateFocused(focused: value)) return;
+    if (!_updateInput(focused: value)) return;
     if (!value) {
       _cancelTextInputCompositionCallback?.call();
       _cancelTextInputCompositionCallback = null;
@@ -376,16 +373,27 @@ final class TerminalRenderBox({
   }
 
   set preeditText(String value) {
-    if (_surface.updatePreeditText(value)) markNeedsPaint();
+    if (_updateInput(preeditText: value)) markNeedsPaint();
   }
 
   set resizeDeferred(bool value) {
-    if (!_surface.updateResizeDeferred(deferred: value)) return;
+    if (_resizeDeferred == value) return;
+    _resizeDeferred = value;
+    _surface.invalidateGeometry();
     markNeedsLayout();
   }
 
-  set search(SearchSnapshot value) {
-    if (_surface.updateSearch(value)) markNeedsPaint();
+  bool _updateInput({bool? focused, bool? blinkVisible, String? preeditText}) =>
+      _surface.updateInput(
+        focused: focused ?? _surface.focused,
+        blinkVisible: blinkVisible ?? _surface.blinkVisible,
+        preeditText: preeditText ?? _surface.preeditText,
+      );
+
+  set search(SearchSnapshot? value) {
+    _search = value;
+    _surface.requestSearchSync();
+    markNeedsPaint();
   }
 
   set surfacePadding(EdgeInsets value) {
@@ -506,10 +514,14 @@ final class TerminalRenderBox({
 
     canvas.save();
     canvas.translate(offset.dx, offset.dy);
+    final syncSearch = _surface.needsSearchSync;
+    final search = syncSearch ? _search?.call() : null;
     _surface.draw(
       canvas,
       _terminal,
-      linkSnapshot: _links?.snapshot() ?? .empty,
+      links: _links?.snapshot,
+      searchMatches: syncSearch ? search?.$1 ?? const [] : null,
+      selectedSearchMatch: search?.$2,
     );
     canvas.restore();
   }
@@ -519,10 +531,11 @@ final class TerminalRenderBox({
     _performingLayout = true;
     try {
       final metrics = _surface.metrics;
-      size = _surface.computeSize(constraints);
+      final grid = _surface.measureGrid(constraints);
+      size = grid.size;
       final needsPaint = _surface.layout(
         terminal: _terminal,
-        constraints: constraints,
+        grid: grid,
         surfacePadding: _surfacePadding,
         onGeometryChanged: _onGeometryChanged,
       );
@@ -551,12 +564,8 @@ final class TerminalRenderBox({
   bool _handleRenderHold({required bool held}) {
     if (!attached) return false;
     if (held) {
-      if (!_surface.captureRenderHold(
-        _terminal,
-        linkSnapshot: _links?.snapshot() ?? .empty,
-      )) {
-        return false;
-      }
+      _surface.captureRenderHold(_terminal, links: _links?.snapshot);
+      if (!_surface.hasRenderHold) return false;
     } else {
       _surface.releaseRenderHold();
     }

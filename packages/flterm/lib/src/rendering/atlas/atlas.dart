@@ -106,17 +106,69 @@ final class Atlas(AtlasConfig config, {AtlasBudget? budget}) {
     _budget.clearIndexes();
   }
 
+  Glyph? resolve({
+    required String? content,
+    required int codepoint,
+    required int graphemeLength,
+    required Style style,
+    required int span,
+    bool borrowedCell = false,
+  }) {
+    if (graphemeLength == 0 ||
+        codepoint == 0x10eeee ||
+        content == '' ||
+        content == ' ' ||
+        (graphemeLength == 1 && codepoint == 0x20)) {
+      return null;
+    }
+    final single = graphemeLength == 1;
+    if (single) {
+      return addCodepoint(
+        codepoint,
+        bold: style.bold,
+        italic: style.italic,
+        span: span,
+        centerInFirstCell: borrowedCell,
+        emoji: span == 2 && !borrowedCell && _isEmoji(codepoint),
+      );
+    }
+    final text = content ?? String.fromCharCode(codepoint);
+    return add(
+      (text: text, bold: style.bold, italic: style.italic),
+      span: span,
+      emoji:
+          text.contains('\uFE0F') ||
+          (span == 2 &&
+              !borrowedCell &&
+              _isEmoji(codepoint) &&
+              !text.contains('\uFE0E')),
+      centerInFirstCell: borrowedCell,
+    );
+  }
+
   static int _variant({required bool bold, required bool italic}) =>
       (bold ? 1 : 0) | (italic ? 2 : 0);
 
   static int _asciiIndex(int codepoint, int variant) =>
       codepoint - 0x21 + variant * _asciiCount;
 
+  AtlasEntry? cachedAscii(int codepoint, Style style) {
+    assert(
+      codepoint >= 0x21 && codepoint <= 0x7e,
+      'Expected printable ASCII excluding space',
+    );
+    return _ascii[_asciiIndex(
+      codepoint,
+      _variant(bold: style.bold, italic: style.italic),
+    )];
+  }
+
   Glyph addCodepoint(
     int codepoint, {
     required bool bold,
     required bool italic,
     int span = 1,
+    bool emoji = false,
     bool centerInFirstCell = false,
   }) {
     // ASCII needs only a single indexed read. For other characters put the
@@ -124,6 +176,7 @@ final class Atlas(AtlasConfig config, {AtlasBudget? budget}) {
     final style = _variant(bold: bold, italic: italic);
     final ascii =
         span == 1 &&
+        !emoji &&
         !centerInFirstCell &&
         codepoint >= 0x21 &&
         codepoint <= 0x7e;
@@ -149,12 +202,14 @@ final class Atlas(AtlasConfig config, {AtlasBudget? budget}) {
         : codepoint |
               (style << 21) |
               (centerInFirstCell ? 1 << 23 : 0) |
-              (span << 24);
+              (emoji ? 1 << 24 : 0) |
+              (span << 25);
     final hit = ascii ? _ascii[index] : _codepoints[index];
     if (hit != null) return hit;
     final glyph = add(
       (text: String.fromCharCode(codepoint), bold: bold, italic: italic),
       span: span,
+      emoji: emoji,
       centerInFirstCell: centerInFirstCell,
     );
     // The primary entry may have consumed the last available slot.
@@ -247,3 +302,9 @@ final class Atlas(AtlasConfig config, {AtlasBudget? budget}) {
     return glyph;
   }
 }
+
+// Cell width alone cannot distinguish color emoji from wide text such as
+// CJK extensions, Tangut and Kana. Limit the color lane to the Unicode
+// symbol and pictograph ranges that contain wide emoji.
+bool _isEmoji(int cp) =>
+    cp >= 0x2300 && cp <= 0x2bff || cp >= 0x1f000 && cp <= 0x1faff;

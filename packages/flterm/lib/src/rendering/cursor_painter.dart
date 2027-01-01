@@ -3,29 +3,16 @@ import 'dart:ui';
 import 'package:flutter/painting.dart';
 import 'package:libghostty/libghostty.dart';
 
-import '../atlas/atlas.dart';
-import '../paint_state.dart';
+import 'atlas/atlas.dart';
+import 'paint_state.dart';
 
 /// Renders the terminal cursor in block, hollow, underline, and bar shapes.
-///
-/// Shape rules:
-/// - Focused: uses the shape reported by the terminal (block, underline, bar).
-/// - Unfocused: block becomes hollow outline; other shapes draw as-is.
-/// - Password input + focused: forces filled block with a centered black dot
-///   (no character glyph is drawn). When unfocused, normal rules apply.
-///
-/// For focused block cursors (non-password), draws the character under
-/// the cursor using an atlas glyph tinted with the terminal background
-/// color, so the text contrasts against the cursor fill. The glyph and
-/// paint are pre-resolved during state sync.
-///
-/// Cursor opacity from [CursorTheme.opacity] is applied when focused.
-/// Unfocused cursors draw at full opacity.
 class CursorPainter(final PaintState _state, final Atlas _atlas) {
   final _paint = Paint();
 
   void paint(Canvas canvas) {
     final cursor = _state.cursor;
+    final focused = _state.cursorFocused;
     if (_state.preeditActive) return;
     if (!cursor.viewportHasValue ||
         !cursor.visible ||
@@ -33,13 +20,16 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
         cursor.viewportY >= _state.rows ||
         cursor.viewportX < 0 ||
         cursor.viewportX >= _state.cols ||
-        !_state.blinkVisible) {
+        (focused &&
+            !cursor.passwordInput &&
+            cursor.blinking &&
+            !_state.blinkVisible)) {
       return;
     }
 
     final metrics = _state.metrics;
-    final focused = _state.cursorFocused;
     final opacity = focused ? (_state.theme.cursor.opacity * 255).ceil() : 255;
+    if (opacity == 0) return;
     _paint.color = Color(
       (opacity << 24) | (_state.cursorColorArgb & 0x00FFFFFF),
     );
@@ -60,7 +50,7 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
       cursor.visualStyle,
     )) {
       (true, true, _) => .block,
-      (false, _, .block) => .blockHollow,
+      (false, _, _) => .blockHollow,
       _ => cursor.visualStyle,
     };
 
@@ -68,7 +58,7 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
     switch (shape) {
       case .block when cursor.passwordInput:
         canvas.drawRect(rect, _paint);
-        _paint.color = const Color(0xFF000000);
+        _paint.color = Color(opacity << 24);
         canvas.drawCircle(
           rect.center,
           (metrics.cellHeight * 0.15).clamp(1.5, 4.0),
@@ -78,6 +68,7 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
         canvas.drawRect(rect, _paint);
         final glyph = _state.cursorGlyph;
         if (glyph == null) return;
+        _state.cursorGlyphPaint.color = Color((opacity << 24) | 0xffffff);
         if (glyph is DirectGlyph) {
           glyph.paint(
             canvas,
@@ -93,12 +84,6 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
         if (atlasImage == null) return;
 
         final inverseDpr = 1.0 / _atlas.devicePixelRatio;
-        final (sourceBearingX, sourceBearingY) = switch (entry.lane) {
-          .sprite ||
-          .text => (entry.bearingX * inverseDpr, entry.bearingY * inverseDpr),
-          _ => (0.0, 0.0),
-        };
-
         canvas.drawImageRect(
           atlasImage,
           Rect.fromLTRB(
@@ -108,8 +93,8 @@ class CursorPainter(final PaintState _state, final Atlas _atlas) {
             entry.srcBottom,
           ),
           Rect.fromLTWH(
-            cursor.viewportX * metrics.cellWidth + sourceBearingX,
-            cursor.viewportY * metrics.cellHeight + sourceBearingY,
+            rect.left + entry.bearingX * inverseDpr,
+            rect.top + entry.bearingY * inverseDpr,
             (entry.srcRight - entry.srcLeft) * inverseDpr,
             (entry.srcBottom - entry.srcTop) * inverseDpr,
           ),

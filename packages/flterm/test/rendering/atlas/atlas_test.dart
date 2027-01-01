@@ -464,5 +464,50 @@ void main() {
         expect(atlas.decorationImage, isNull);
       });
     });
+
+    group('resolve', () {
+      test('chooses the glyph lane from the codepoint and cluster', () {
+        for (final (text, span, lane) in [
+          ('', 1, null),
+          (' ', 1, null),
+          ('\u{10eeee}', 1, null),
+          ('A', 1, AtlasEntryLane.text),
+          ('\u4E00', 2, AtlasEntryLane.text),
+          ('\u{30000}', 2, AtlasEntryLane.text),
+          ('\u{17000}', 2, AtlasEntryLane.text),
+          ('\u{1F600}\uFE0E', 2, AtlasEntryLane.text),
+          ('\u{1F600}', 2, AtlasEntryLane.emoji),
+          ('\u2764\uFE0F', 1, AtlasEntryLane.emoji),
+          ('\u2500', 2, AtlasEntryLane.sprite),
+        ]) {
+          final glyph = atlas.resolve(
+            content: text.runes.length == 1 ? null : text,
+            codepoint: text.runes.firstOrNull ?? 0,
+            graphemeLength: text.runes.length,
+            style: const Style(),
+            span: span,
+          );
+          expect(glyph?.lane, lane, reason: text);
+        }
+      });
+
+      test('wide emoji and borrowed text keep separate atlas entries', () {
+        Glyph resolve({required bool borrowed}) => atlas.resolve(
+          content: null,
+          codepoint: 0x1F600,
+          graphemeLength: 1,
+          style: const Style(),
+          span: 2,
+          borrowedCell: borrowed,
+        )!;
+
+        final emoji = resolve(borrowed: false);
+        final text = resolve(borrowed: true);
+        expect(emoji.lane, AtlasEntryLane.emoji);
+        expect(text.lane, AtlasEntryLane.text);
+        expect(resolve(borrowed: false), same(emoji));
+        expect(resolve(borrowed: true), same(text));
+      });
+    });
   });
 }

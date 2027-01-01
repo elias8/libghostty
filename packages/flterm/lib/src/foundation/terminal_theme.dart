@@ -67,50 +67,57 @@ const _lightAnsiColors = [
 /// ```
 @immutable
 final class const CursorTheme({
-  /// Cursor shape: block, underline, bar, or block-hollow.
+  /// Shape to use when the terminal reports a block cursor.
+  ///
+  /// Other shapes requested by the running program take precedence.
   final CursorStyle shape = CursorStyle.block,
 
-  /// Cursor fill color. When null, defaults to the terminal foreground.
-  /// See [DynamicColor] for per-cell variants.
+  /// Fill color when the terminal has no explicit cursor color.
+  ///
+  /// Defaults to the terminal foreground.
   final DynamicColor? color,
 
   /// Character color under a block cursor. When null, defaults to the
   /// terminal background. See [DynamicColor] for per-cell variants.
-  final DynamicColor? text,
+  final DynamicColor? textColor,
 
-  /// Time between blink state toggles.
+  /// Time between changes in cursor visibility while blinking is enabled.
+  ///
+  /// A zero or negative interval keeps the cursor steady. The view also
+  /// respects the platform's reduced motion setting.
   final Duration blinkInterval = const Duration(milliseconds: 600),
 
   /// Cursor opacity from 0.0 (invisible) to 1.0 (fully opaque).
   final double opacity = 1.0,
 }) {
   @override
-  int get hashCode => Object.hash(shape, color, text, blinkInterval, opacity);
+  int get hashCode =>
+      Object.hash(shape, color, textColor, blinkInterval, opacity);
 
   @override
   bool operator ==(Object other) =>
       other is CursorTheme &&
       other.shape == shape &&
       other.color == color &&
-      other.text == text &&
+      other.textColor == textColor &&
       other.blinkInterval == blinkInterval &&
       other.opacity == opacity;
 
   @override
   String toString() =>
-      'CursorTheme(shape: $shape, color: $color, text: $text, '
+      'CursorTheme(shape: $shape, color: $color, textColor: $textColor, '
       'blinkInterval: $blinkInterval, opacity: $opacity)';
 
   /// Linearly interpolates between two cursor themes.
   ///
-  /// Non-interpolable fields ([shape], [color], [text]) snap at `t >= 0.5`.
+  /// [shape], [color], and [textColor] switch at `t >= 0.5`.
   static CursorTheme? lerp(CursorTheme? a, CursorTheme? b, double t) {
     if (identical(a, b)) return a;
     if (a == null || b == null) return t < 0.5 ? a : b;
     return CursorTheme(
       shape: t < 0.5 ? a.shape : b.shape,
       color: t < 0.5 ? a.color : b.color,
-      text: t < 0.5 ? a.text : b.text,
+      textColor: t < 0.5 ? a.textColor : b.textColor,
       blinkInterval: Duration(
         microseconds: lerpDouble(
           a.blinkInterval.inMicroseconds.toDouble(),
@@ -157,8 +164,10 @@ final class const HyperlinkStyle({
       'HyperlinkStyle(underline: $underline, '
       'underlineColor: $underlineColor, textColor: $textColor)';
 
+  /// Interpolates the colors and switches the underline style halfway through.
   static HyperlinkStyle? lerp(HyperlinkStyle? a, HyperlinkStyle? b, double t) {
-    if (identical(a, b)) return a;
+    if (identical(a, b) || t == 0) return a;
+    if (t == 1) return b;
     if (a == null || b == null) return t < 0.5 ? a : b;
     return HyperlinkStyle(
       underline: t < 0.5 ? a.underline : b.underline,
@@ -200,6 +209,7 @@ final class const HyperlinkTheme({
   @override
   String toString() => 'HyperlinkTheme(idle: $idle, highlighted: $highlighted)';
 
+  /// Interpolates the idle and highlighted styles independently.
   static HyperlinkTheme? lerp(HyperlinkTheme? a, HyperlinkTheme? b, double t) {
     if (identical(a, b)) return a;
     if (a == null || b == null) return t < 0.5 ? a : b;
@@ -215,7 +225,7 @@ final class const HyperlinkTheme({
 /// Both styles use [SelectionTheme] so foreground and background colors can
 /// be fixed or resolved against each matched cell. A null color preserves the
 /// matched cell's corresponding color. The selected style paints above
-/// terminal selection; ordinary matches paint below it.
+/// terminal selection. Ordinary matches paint below it.
 ///
 /// ```dart
 /// final theme = TerminalTheme.dark().copyWith(
@@ -304,137 +314,78 @@ final class const SelectionTheme({
   }
 }
 
-/// Visual configuration for a terminal.
+/// The appearance of one terminal view.
 ///
-/// **Terminal-configuring properties** (pushed to the terminal on creation
-/// and theme change via the renderer):
-/// - [palette]: background, foreground, and the 256-color palette
-/// - [cursor].color: cursor color
-///
-/// **Rendering-only properties** (used by Flutter painters directly):
-/// - [fontSize], [fontFamily], [fontFamilyFallback]: text layout
-/// - [selection]: selection highlight colors
-/// - [search]: search match and selected-match highlight colors
-/// - [hyperlink]: idle and highlighted hyperlink styling
-/// - [cursor].shape: initial cursor shape (terminal programs may override)
-/// - [cursor].blinkInterval, [cursor].opacity: cursor animation
-/// - [boldIsBright], [boldColor], [faintOpacity], [minimumContrast]: text
-///   rendering
-/// - [backgroundOpacity], [backgroundOpacityCells]: transparent background
+/// Use [TerminalTheme.dark] or [TerminalTheme.light] as a starting point.
+/// Change the font, cursor, or highlights with [copyWith].
 ///
 /// ```dart
-/// final theme = TerminalTheme.dark();
-/// final fg = theme.resolveColor(cell.foreground, isForeground: true);
+/// final theme = TerminalTheme.dark().copyWith(
+///   fontSize: 16,
+///   cursor: const CursorTheme(blinkInterval: Duration.zero),
+/// );
 /// ```
+///
+/// The theme supplies the view background and fallback colors. The grid
+/// uses the terminal's active colors, including changes made by the running
+/// program. To change the default colors, call
+/// [ColorPalette.applyTo] on the terminal.
 @immutable
-final class const TerminalTheme._({
+// ignore: prefer_const_constructors_in_immutables
+final class TerminalTheme({
   /// Background, foreground, and the 256-color palette as a single bundle.
   /// See [ColorPalette] for how indices 16–255 are produced.
   required final ColorPalette palette,
 
   /// Cursor appearance settings.
-  required final CursorTheme cursor,
+  final CursorTheme cursor = const CursorTheme(),
 
   /// Hyperlink appearance for idle and highlighted states.
-  required final HyperlinkTheme hyperlink,
+  final HyperlinkTheme hyperlink = const HyperlinkTheme(),
 
-  /// Font size in logical pixels.
-  required final double fontSize,
+  /// Font size in logical pixels. Must be positive.
+  final double fontSize = 14.0,
 
   /// Base font weight for regular (non-bold) terminal text.
-  required final FontWeight fontWeight,
+  final FontWeight fontWeight = FontWeight.normal,
 
   /// Font family name for rendering terminal text.
-  required final String fontFamily,
+  final String fontFamily = 'JetBrains Mono',
 
-  /// Fallback font families tried when a glyph is missing from [fontFamily].
-  ///
-  /// Defaults to common monospace fonts followed by platform emoji fonts. Emoji
-  /// fonts are kept last so text-like glyphs, including digits and symbols,
-  /// stay grid-aligned when a monospace fallback can render them.
-  /// Treat the supplied list as immutable; use [copyWith] with a new list to
-  /// change fallback families.
-  required final List<String> fontFamilyFallback,
+  List<String> fontFamilyFallback = _defaultFontFamilyFallback,
 
   /// Selection highlight colors.
-  required final SelectionTheme selection,
+  final SelectionTheme selection = const SelectionTheme(),
 
   /// Search match and selected-match highlight colors.
-  required final SearchTheme search,
+  final SearchTheme search = const SearchTheme(),
 
   /// When true, bold text uses bright palette colors (indices 8-15).
-  required final bool boldIsBright,
+  final bool boldIsBright = false,
 
-  /// Explicit color for bold text. When non-null, takes precedence over
-  /// [boldIsBright]: bold cells render in this color regardless of their
-  /// original foreground.
-  required final Color? boldColor,
+  /// Overrides the foreground color of bold text, including [boldIsBright].
+  final Color? boldColor,
 
   /// Opacity multiplier for faint (dim) text, from 0.0 to 1.0.
-  required final double faintOpacity,
-
-  /// Minimum contrast ratio between foreground and background colors.
-  /// A value of 1.0 disables contrast enforcement.
-  required final double minimumContrast,
+  final double faintOpacity = 0.5,
 
   /// Opacity multiplier for the default terminal background, from 0.0
   /// (fully transparent) to 1.0 (fully opaque).
   ///
-  /// Only applies to cells that use the default background. Cells with an
-  /// explicit background color stay opaque unless [backgroundOpacityCells]
-  /// is also true; inverse cells and the selection highlight always stay
+  /// Set [applyOpacityToCellBackgrounds] to include cells with an explicit
+  /// background color. Inverse cells and the selection highlight always stay
   /// opaque. Requires a host surface that allows transparency (a
   /// translucent Flutter window, or placement over other widgets) for
   /// the effect to be visible.
-  required final double backgroundOpacity,
+  final double backgroundOpacity = 1.0,
 
   /// Whether [backgroundOpacity] also applies to cells with an explicit
   /// (non-default) background color.
   ///
-  /// Off by default: terminal apps like Neovim and tmux often repaint the
-  /// grid with the theme background color, and making those cells
-  /// translucent leaks the host surface through the editor chrome.
-  required final bool backgroundOpacityCells,
-
-  /// [backgroundOpacity] precomputed as an alpha byte in 0 to 255, for
-  /// alpha scaling in the per-cell hot loop of the frame builder.
-  required final int backgroundOpacityAlpha,
+  /// Defaults to false so that programs such as Neovim and tmux can draw
+  /// opaque panels over a translucent terminal background.
+  final bool applyOpacityToCellBackgrounds = false,
 }) {
-  new({
-    required ColorPalette palette,
-    CursorTheme cursor = const CursorTheme(),
-    HyperlinkTheme hyperlink = const HyperlinkTheme(),
-    double fontSize = 14.0,
-    FontWeight fontWeight = FontWeight.normal,
-    String fontFamily = 'JetBrains Mono',
-    List<String> fontFamilyFallback = _defaultFontFamilyFallback,
-    SelectionTheme selection = const SelectionTheme(),
-    SearchTheme search = const SearchTheme(),
-    bool boldIsBright = false,
-    Color? boldColor,
-    double faintOpacity = 0.5,
-    double minimumContrast = 1.0,
-    double backgroundOpacity = 1.0,
-    bool backgroundOpacityCells = false,
-  }) : this._(
-         palette: palette,
-         cursor: cursor,
-         hyperlink: hyperlink,
-         fontSize: fontSize,
-         fontWeight: fontWeight,
-         fontFamily: fontFamily,
-         fontFamilyFallback: fontFamilyFallback,
-         selection: selection,
-         search: search,
-         boldIsBright: boldIsBright,
-         boldColor: boldColor,
-         faintOpacity: faintOpacity,
-         minimumContrast: minimumContrast,
-         backgroundOpacity: backgroundOpacity,
-         backgroundOpacityCells: backgroundOpacityCells,
-         backgroundOpacityAlpha: (backgroundOpacity * 255).round(),
-       );
-
   this
     : assert(fontSize > 0, 'fontSize must be positive'),
       assert(
@@ -442,23 +393,32 @@ final class const TerminalTheme._({
         'backgroundOpacity must be >= 0.0 && <= 1.0',
       );
 
-  /// A dark-background terminal theme using the Tomorrow Night color scheme.
-  factory dark() => TerminalTheme(
-    palette: ColorPalette(
-      ansiColors: _darkAnsiColors,
-      background: const Color(0xFF1D1F21),
-      foreground: const Color(0xFFC5C8C6),
-    ),
+  /// Fallback font families tried when a glyph is missing from [fontFamily].
+  ///
+  /// Defaults to common monospace fonts followed by platform emoji fonts. Emoji
+  /// fonts are kept last so text-like glyphs, including digits and symbols,
+  /// stay grid-aligned when a monospace fallback can render them.
+  /// The theme stores an unmodifiable copy. Pass a new list to [copyWith]
+  /// to change fallback families.
+  final List<String> fontFamilyFallback = List.unmodifiable(fontFamilyFallback);
+
+  static final _darkPalette = ColorPalette(
+    ansiColors: _darkAnsiColors,
+    background: const Color(0xFF1D1F21),
+    foreground: const Color(0xFFC5C8C6),
   );
 
-  /// A light-background terminal theme using the Atom One Light color scheme.
-  factory light() => TerminalTheme(
-    palette: ColorPalette(
-      ansiColors: _lightAnsiColors,
-      background: const Color(0xFFFAFAFA),
-      foreground: const Color(0xFF383A42),
-    ),
+  static final _lightPalette = ColorPalette(
+    ansiColors: _lightAnsiColors,
+    background: const Color(0xFFFAFAFA),
+    foreground: const Color(0xFF383A42),
   );
+
+  /// A dark-background terminal theme using the Tomorrow Night color scheme.
+  factory dark() => TerminalTheme(palette: _darkPalette.copyWith());
+
+  /// A light-background terminal theme using the Atom One Light color scheme.
+  factory light() => TerminalTheme(palette: _lightPalette.copyWith());
 
   /// Default background color when a cell uses [DefaultColor].
   ///
@@ -484,9 +444,8 @@ final class const TerminalTheme._({
     boldIsBright,
     boldColor,
     faintOpacity,
-    minimumContrast,
     backgroundOpacity,
-    backgroundOpacityCells,
+    applyOpacityToCellBackgrounds,
   );
 
   @override
@@ -504,9 +463,8 @@ final class const TerminalTheme._({
       other.boldIsBright == boldIsBright &&
       other.boldColor == boldColor &&
       other.faintOpacity == faintOpacity &&
-      other.minimumContrast == minimumContrast &&
       other.backgroundOpacity == backgroundOpacity &&
-      other.backgroundOpacityCells == backgroundOpacityCells;
+      other.applyOpacityToCellBackgrounds == applyOpacityToCellBackgrounds;
 
   /// Returns a copy of this theme with the given fields replaced.
   ///
@@ -525,9 +483,8 @@ final class const TerminalTheme._({
     bool? boldIsBright,
     Color? boldColor,
     double? faintOpacity,
-    double? minimumContrast,
     double? backgroundOpacity,
-    bool? backgroundOpacityCells,
+    bool? applyOpacityToCellBackgrounds,
   }) => TerminalTheme(
     palette: palette ?? this.palette,
     cursor: cursor ?? this.cursor,
@@ -541,28 +498,10 @@ final class const TerminalTheme._({
     boldIsBright: boldIsBright ?? this.boldIsBright,
     boldColor: boldColor ?? this.boldColor,
     faintOpacity: faintOpacity ?? this.faintOpacity,
-    minimumContrast: minimumContrast ?? this.minimumContrast,
     backgroundOpacity: backgroundOpacity ?? this.backgroundOpacity,
-    backgroundOpacityCells:
-        backgroundOpacityCells ?? this.backgroundOpacityCells,
+    applyOpacityToCellBackgrounds:
+        applyOpacityToCellBackgrounds ?? this.applyOpacityToCellBackgrounds,
   );
-
-  /// Resolves a [CellColor] to a Flutter [Color] using this theme's palette.
-  ///
-  /// For [DefaultColor], returns [foreground] or [background] based on
-  /// [isForeground]. For [PaletteColor], looks up the index in [palette].
-  /// For [RgbColor], converts directly.
-  ///
-  /// The theme palette matches the terminal palette at theme-change time.
-  /// OSC 4 individual entry overrides are not reflected until the next
-  /// theme update.
-  Color resolveColor(CellColor color, {required bool isForeground}) {
-    return switch (color) {
-      DefaultColor() => isForeground ? foreground : background,
-      RgbColor(:final r, :final g, :final b) => Color.fromARGB(255, r, g, b),
-      PaletteColor(:final index) => palette[index],
-    };
-  }
 
   @override
   String toString() =>
@@ -573,7 +512,8 @@ final class const TerminalTheme._({
   ///
   /// Non-interpolable fields ([fontFamily]) snap at `t >= 0.5`.
   static TerminalTheme? lerp(TerminalTheme? a, TerminalTheme? b, double t) {
-    if (identical(a, b)) return a;
+    if (identical(a, b) || t == 0) return a;
+    if (t == 1) return b;
     if (a == null || b == null) return t < 0.5 ? a : b;
     return TerminalTheme(
       palette: ColorPalette.lerp(a.palette, b.palette, t)!,
@@ -588,15 +528,14 @@ final class const TerminalTheme._({
       boldIsBright: t < 0.5 ? a.boldIsBright : b.boldIsBright,
       boldColor: Color.lerp(a.boldColor, b.boldColor, t),
       faintOpacity: lerpDouble(a.faintOpacity, b.faintOpacity, t)!,
-      minimumContrast: lerpDouble(a.minimumContrast, b.minimumContrast, t)!,
       backgroundOpacity: lerpDouble(
         a.backgroundOpacity,
         b.backgroundOpacity,
         t,
       )!,
-      backgroundOpacityCells: t < 0.5
-          ? a.backgroundOpacityCells
-          : b.backgroundOpacityCells,
+      applyOpacityToCellBackgrounds: t < 0.5
+          ? a.applyOpacityToCellBackgrounds
+          : b.applyOpacityToCellBackgrounds,
     );
   }
 }

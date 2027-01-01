@@ -3,6 +3,9 @@ import 'package:libghostty/libghostty.dart' show Position;
 
 import '../foundation/cell_range.dart';
 import 'link_settings.dart';
+import 'logical_line.dart';
+
+typedef LinkSnapshotBuilder = LinkSnapshot Function(LinkFrame frame);
 
 /// Link styling state for the visible viewport.
 @internal
@@ -29,6 +32,21 @@ final class const LinkSnapshot(
           listEquals(matches, other.matches) &&
           highlighted == other.highlighted;
 
+  LinkSnapshot forRow(int row) {
+    bool spans(CellRange range) =>
+        range.start.row <= row && row <= range.end.row;
+    if (matches.isEmpty) {
+      return highlighted != null && spans(highlighted!) ? this : empty;
+    }
+    final local = [
+      for (final match in matches)
+        if (spans(match.link.range)) match,
+    ];
+    return local.isEmpty
+        ? empty
+        : LinkSnapshot(local, highlighted: highlighted);
+  }
+
   /// Whether [position] is in a link with idle styling.
   bool contains(Position position) {
     return matches.any((match) => match.visibleAt(position));
@@ -41,6 +59,15 @@ final class const LinkSnapshot(
     if (!range.contains(position)) return false;
     if (matches.isEmpty) return true;
     return matches.any((match) => match.contains(position));
+  }
+
+  LinkSnapshot frozen() {
+    if (identical(matches, empty.matches)) {
+      return highlighted == null ? empty : this;
+    }
+    return isEmpty
+        ? empty
+        : LinkSnapshot(List.unmodifiable(matches), highlighted: highlighted);
   }
 
   /// Returns this snapshot with a different highlighted range.

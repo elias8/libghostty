@@ -25,6 +25,8 @@ import 'package:libghostty/libghostty.dart'
 import 'package:libghostty/libghostty.dart' hide ColorScheme, KeyEvent;
 import 'package:material_ui/material_ui.dart';
 
+import '../support/surface_pixels.dart' show capturePixels;
+
 extension _SelectionEdges on Selection {
   Position get _startPoint => start.positionIn(.viewport)!;
 
@@ -802,28 +804,10 @@ void main() {
         ),
       );
 
-      Future<Uint8List> capturePixels() async {
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(surfaceKey),
-        );
-        final bytes = await tester.runAsync(() async {
-          final image = await boundary.toImage();
-          try {
-            final data = await image.toByteData();
-            return Uint8List.fromList(
-              data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-            );
-          } finally {
-            image.dispose();
-          }
-        });
-        return bytes!;
-      }
-
       await tester.pumpWidget(host());
       writeUtf8(controller, '\x1b[48;2;40;50;60m \x1b[0mBEFORE');
       await tester.pump();
-      final pixelsBefore = await capturePixels();
+      final pixelsBefore = await capturePixels(tester, surfaceKey);
       expect(pixelsBefore.take(4), [40, 50, 60, 255]);
       final renderBoxBefore = tester.renderObject<TerminalRenderBox>(
         find.byType(TerminalRenderer),
@@ -842,7 +826,7 @@ void main() {
 
       writeUtf8(controller, '\r\x1b[2K\x1b[48;2;11;22;33m \x1b[0mAFTER');
       await tester.pump();
-      final pixelsAfter = await capturePixels();
+      final pixelsAfter = await capturePixels(tester, surfaceKey);
       expect(pixelsAfter, hasLength(pixelsBefore.length));
       expect(pixelsAfter, isNot(orderedEquals(pixelsBefore)));
       expect(pixelsAfter.take(4), [11, 22, 33, 255]);
@@ -868,26 +852,10 @@ void main() {
       controller.onOutput = output.add;
       replacement.onOutput = output.add;
 
-      Future<Uint8List> capturePixels() async {
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(const ValueKey('reparented terminal surface')),
-        );
-        final bytes = await tester.runAsync(() async {
-          final image = await boundary.toImage();
-          try {
-            final data = await image.toByteData();
-            return Uint8List.fromList(
-              data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-            );
-          } finally {
-            image.dispose();
-          }
-        });
-        return bytes!;
-      }
+      const surfaceKey = ValueKey('reparented terminal surface');
 
       Widget terminalWithBoundary(TerminalController target) => RepaintBoundary(
-        key: const ValueKey('reparented terminal surface'),
+        key: surfaceKey,
         child: TerminalView(
           key: key,
           controller: target,
@@ -935,7 +903,7 @@ void main() {
         '\x1b]8;;https://before.example\x07BEFORE\x1b]8;;\x07',
       );
       await tester.pump();
-      final pixelsBefore = await capturePixels();
+      final pixelsBefore = await capturePixels(tester, surfaceKey);
       await tester.tapAt(
         tester.getTopLeft(find.byType(TerminalView)) + const Offset(4, 8),
       );
@@ -955,7 +923,7 @@ void main() {
         '\r\x1b[2K\x1b]8;;https://after.example\x07AFTER\x1b]8;;\x07',
       );
       await tester.pump();
-      final pixelsAfter = await capturePixels();
+      final pixelsAfter = await capturePixels(tester, surfaceKey);
       expect(pixelsAfter, hasLength(pixelsBefore.length));
       expect(pixelsAfter, isNot(orderedEquals(pixelsBefore)));
       await tester.tapAt(
@@ -3865,73 +3833,53 @@ void main() {
       });
     });
 
-    group('transparent background', () {
-      testWidgets('opaque theme paints ColoredBox with theme.background', (
+    for (final opacity in [1.0, 0.5]) {
+      testWidgets('OSC 11 and reverse video at opacity $opacity', (
         tester,
       ) async {
-        final theme = TerminalTheme.dark();
+        const key = ValueKey('backdrop');
+        final theme = TerminalTheme.dark().copyWith(backgroundOpacity: opacity);
         await tester.pumpWidget(
-          wrapInApp(controller: controller, theme: theme),
-        );
-        await tester.pumpAndSettle();
-
-        final box = tester.widget<ColoredBox>(
-          find.descendant(
-            of: find.byType(TerminalView),
-            matching: find.byType(ColoredBox),
+          MaterialApp(
+            home: RepaintBoundary(
+              key: key,
+              child: ColoredBox(
+                color: const Color(0xff000000),
+                child: TerminalView(controller: controller, theme: theme),
+              ),
+            ),
           ),
         );
-        expect(box.color, theme.background);
-      });
-
-      testWidgets('backgroundOpacity < 1 scales backdrop alpha to match', (
-        tester,
-      ) async {
-        final theme = TerminalTheme.dark().copyWith(backgroundOpacity: 0.5);
-        await tester.pumpWidget(
-          wrapInApp(controller: controller, theme: theme),
-        );
         await tester.pumpAndSettle();
-
-        final box = tester.widget<ColoredBox>(
-          find.descendant(
-            of: find.byType(TerminalView),
-            matching: find.byType(ColoredBox),
-          ),
-        );
-        expect(box.color.a, closeTo(0.5, 0.01));
-        expect(box.color.r, theme.background.r);
-        expect(box.color.g, theme.background.g);
-        expect(box.color.b, theme.background.b);
+        writeUtf8(controller, '\x1b]10;#00ff00\x07\x1b]11;#ff0000\x07');
+        await tester.pump();
+        final width = tester.getSize(find.byKey(key)).width.toInt();
+        final index = 4 * (width * 32 + 32);
+        final normal = await capturePixels(tester, key);
+        final channel = closeTo(255 * opacity, 1);
+        expect(normal.sublist(index, index + 4), [channel, 0, 0, 255]);
+        expect(normal.first, closeTo(theme.background.r * 255 * opacity, 1));
+        writeUtf8(controller, '\x1b[?5h');
+        await tester.pump();
+        final reversed = await capturePixels(tester, key);
+        expect(reversed.sublist(index, index + 4), [0, channel, 0, 255]);
+        expect(reversed.take(4), normal.take(4));
       });
-    });
+    }
 
     group('synchronized output', () {
       const syncOutput = TerminalMode.syncOutput();
 
-      Future<Uint8List> surfacePixels(WidgetTester tester) async {
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(const ValueKey('synchronized output surface')),
-        );
-        final pixels = await tester.runAsync(() async {
-          final image = await boundary.toImage();
-          try {
-            final data = await image.toByteData();
-            return Uint8List.fromList(
-              data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-            );
-          } finally {
-            image.dispose();
-          }
-        });
-        return pixels!;
-      }
+      const surfaceKey = ValueKey('synchronized output surface');
+
+      Future<Uint8List> surfacePixels(WidgetTester tester) =>
+          capturePixels(tester, surfaceKey);
 
       Widget wrappedPixelSurface({TerminalController? pixelController}) =>
           MaterialApp(
             home: Scaffold(
               body: RepaintBoundary(
-                key: const ValueKey('synchronized output surface'),
+                key: surfaceKey,
                 child: SizedBox(
                   width: 800,
                   height: 480,

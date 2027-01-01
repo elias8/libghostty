@@ -1,7 +1,16 @@
 import 'package:libghostty/libghostty.dart'
-    show GridRef, InvalidValueException, Position, Terminal;
+    show
+        CellIterator,
+        GridRef,
+        InvalidValueException,
+        Position,
+        RenderState,
+        RowIterator,
+        Terminal;
 
 import '../foundation/cell_range.dart';
+
+typedef LinkFrame = ({RenderState state, RowIterator rows, CellIterator cells});
 
 /// A wrapped logical line. Each retained cell ends at a UTF-16 offset in
 /// [text]. Wide cells contribute text once and occupy two hit targets.
@@ -108,7 +117,11 @@ final class LogicalLine(
     Terminal terminal, {
     required int rows,
     required int cols,
-  }) => _lines(terminal, 0, rows, cols).toList();
+    LinkFrame? frame,
+  }) {
+    if (frame != null) frame.rows.reset(frame.state);
+    return _lines(terminal, 0, rows, cols, frame).toList();
+  }
 
   static GridRef _ref(Terminal terminal, int row, int col) => GridRef.at(
     terminal,
@@ -120,8 +133,9 @@ final class LogicalLine(
     Terminal terminal,
     int firstRow,
     int rows,
-    int cols,
-  ) sync* {
+    int cols, [
+    LinkFrame? frame,
+  ]) sync* {
     if (cols <= 0) return;
     var row = firstRow;
     while (row < rows) {
@@ -136,20 +150,48 @@ final class LogicalLine(
       var wraps = false;
       do {
         try {
-          final first = _ref(terminal, row, 0);
-          wraps = first.rowWrap;
-          for (var col = 0; col < cols; col++) {
-            final cell = col == 0 ? first : _ref(terminal, row, col);
-            final width = cell.wide;
+          GridRef? first;
+          if (frame != null) {
+            if (!frame.rows.next()) return;
+            wraps = frame.rows.wrap;
+            frame.cells.reset(frame.rows);
+          } else {
+            first = _ref(terminal, row, 0);
+            wraps = first.rowWrap;
+          }
+          final end = frame == null || wraps
+              ? cols
+              : frame.cells.contentEnd.clamp(0, cols);
+          for (var col = 0; col < end; col++) {
+            final live = frame == null
+                ? (col == 0 ? first! : _ref(terminal, row, col))
+                : null;
+            final cell = frame?.cells;
+            if (cell != null && !cell.next()) break;
+            final width = cell?.wide ?? live!.wide;
             if (width == .spacerTail || width == .spacerHead) continue;
-            final content = cell.content;
+            final content = live?.content;
+            final hidden = cell == null
+                ? live!.style.invisible || content!.startsWith('\u{10eeee}')
+                : cell.codepoint == 0x10eeee ||
+                      (cell.hasStyling && cell.style.invisible);
             String? uri;
-            if (cell.style.invisible || content.startsWith('\u{10eeee}')) {
+            if (hidden) {
               (concealed ??= <int>{}).add(count);
               buffer.write(' ');
+            } else if (cell == null) {
+              uri = live!.hyperlinkUri;
+              buffer.write(content!.isEmpty ? ' ' : content);
             } else {
-              uri = cell.hyperlinkUri;
-              buffer.write(content.isEmpty ? ' ' : content);
+              if (cell.hasHyperlink) {
+                uri = _ref(terminal, row, col).hyperlinkUri;
+              }
+              if (cell.graphemeLength > 1) {
+                buffer.write(cell.content);
+              } else {
+                final codepoint = cell.codepoint;
+                buffer.writeCharCode(codepoint == 0 ? 0x20 : codepoint);
+              }
             }
             if (width == .wide && col + 1 < cols) {
               (wide ??= <int>{}).add(count);

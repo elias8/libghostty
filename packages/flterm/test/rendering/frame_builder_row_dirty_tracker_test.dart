@@ -17,7 +17,7 @@ void main() {
         expect(tracker.isDirty(5), isFalse);
       });
 
-      test('reuses existing buffer when big enough', () {
+      test('shrinking and growing never restores discarded dirty rows', () {
         final tracker = RowDirtyTracker()..resize(100);
         tracker.markAll();
 
@@ -26,8 +26,13 @@ void main() {
         expect(tracker.isDirty(5), isFalse);
         expect(tracker.isDirty(9), isFalse);
 
+        tracker.markRow(10);
+        expect(tracker.anyDirty, isFalse);
         tracker.resize(50);
         expect(tracker.anyDirty, isFalse);
+        expect([
+          for (var i = 0; i < 50; i++) tracker.isDirty(i),
+        ], everyElement(isFalse));
       });
     });
 
