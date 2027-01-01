@@ -95,8 +95,8 @@ final class _RowBuilder({
     _hasLinks = !links.isEmpty;
     final theme = _state.theme;
     _backgroundAlpha =
-        theme.backgroundOpacityCells && theme.backgroundOpacity < 1.0
-        ? theme.backgroundOpacityAlpha
+        theme.applyOpacityToCellBackgrounds && theme.backgroundOpacity < 1.0
+        ? (theme.backgroundOpacity * 255).round()
         : null;
   }
 

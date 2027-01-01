@@ -2,7 +2,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:libghostty/libghostty.dart'
-    show RenderStateCursor, TerminalColors;
+    show RenderStateCursor, RgbColor, TerminalColors;
 
 import '../foundation.dart' show CellMetrics, TerminalTheme;
 import 'atlas/atlas.dart';
@@ -25,13 +25,13 @@ final class PaintState(var TerminalTheme theme, var CellMetrics metrics) {
 
   late int terminalForegroundArgb;
   late int terminalBackgroundArgb;
+  List<RgbColor>? _terminalPalette;
   final terminalPaletteArgb = Uint32List(256);
 
   /// Alpha byte (0-255) applied to faint text foregrounds.
   int faintAlpha = (theme.faintOpacity * 255).ceil();
 
   var viewportOffset = 0;
-
   var cursor = const RenderStateCursor();
   var cursorWide = false;
   var cursorFocused = true;
@@ -51,39 +51,31 @@ final class PaintState(var TerminalTheme theme, var CellMetrics metrics) {
     _updateThemePalette();
   }
 
+  bool updateTerminalColors(TerminalColors colors) {
+    final foreground = colors.foreground.toArgb32;
+    final background = colors.background.toArgb32;
+    if (!identical(_terminalPalette, colors.palette)) {
+      _terminalPalette = colors.palette;
+      for (var i = 0; i < terminalPaletteArgb.length; i++) {
+        terminalPaletteArgb[i] = colors.palette[i].toArgb32;
+      }
+    } else if (terminalForegroundArgb == foreground &&
+        terminalBackgroundArgb == background) {
+      return false;
+    }
+    terminalForegroundArgb = foreground;
+    terminalBackgroundArgb = background;
+    return true;
+  }
+
   void updateTheme(TerminalTheme newTheme) {
     theme = newTheme;
     faintAlpha = (newTheme.faintOpacity * 255).ceil();
     _updateThemePalette();
   }
 
-  /// Updates resolved terminal colors.
-  ///
-  /// Returns true when any color changed so cached paint data containing
-  /// packed ARGB values can be rebuilt.
-  bool updateTerminalColors(TerminalColors colors) {
-    var changed = false;
-    final foreground = colors.foreground.toArgb32;
-    final background = colors.background.toArgb32;
-    if (terminalForegroundArgb != foreground) {
-      terminalForegroundArgb = foreground;
-      changed = true;
-    }
-    if (terminalBackgroundArgb != background) {
-      terminalBackgroundArgb = background;
-      changed = true;
-    }
-    final palette = colors.palette;
-    for (var i = 0; i < terminalPaletteArgb.length; i++) {
-      final color = palette[i].toArgb32;
-      if (terminalPaletteArgb[i] == color) continue;
-      terminalPaletteArgb[i] = color;
-      changed = true;
-    }
-    return changed;
-  }
-
   void _updateThemePalette() {
+    _terminalPalette = null;
     final palette = theme.palette;
     for (var i = 0; i < terminalPaletteArgb.length; i++) {
       terminalPaletteArgb[i] = palette[i].toARGB32();

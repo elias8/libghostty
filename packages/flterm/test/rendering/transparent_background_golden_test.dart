@@ -75,21 +75,16 @@ void main() {
                 key: sceneKey,
                 child: ColoredBox(
                   color: backdrop,
-                  child: ColoredBox(
-                    color: theme.background.withValues(
-                      alpha: theme.backgroundOpacity,
-                    ),
-                    child: TerminalRenderer(
-                      terminal: terminal,
-                      frameChanges: frameChanges,
-                      theme: theme,
-                      metrics: metrics,
-                      offset: ViewportOffset.zero(),
-                      atlasPool: atlasPool(),
-                      focused: true,
-                      onGeometryChanged: SurfaceGeometry.tryFrom,
-                      onViewportRowChanged: (_) {},
-                    ),
+                  child: TerminalRenderer(
+                    terminal: terminal,
+                    frameChanges: frameChanges,
+                    theme: theme,
+                    metrics: metrics,
+                    offset: ViewportOffset.zero(),
+                    atlasPool: atlasPool(),
+                    focused: true,
+                    onGeometryChanged: SurfaceGeometry.tryFrom,
+                    onViewportRowChanged: (_) {},
                   ),
                 ),
               ),
@@ -128,7 +123,7 @@ void main() {
         tester,
         baseTheme.copyWith(
           backgroundOpacity: 0.5,
-          backgroundOpacityCells: true,
+          applyOpacityToCellBackgrounds: true,
         ),
         content: 'default bg\r\n${explicitBgAnsi}explicit bg\x1b[0m',
       );
@@ -142,7 +137,7 @@ void main() {
         tester,
         baseTheme.copyWith(
           backgroundOpacity: 0.5,
-          backgroundOpacityCells: true,
+          applyOpacityToCellBackgrounds: true,
         ),
         content: 'normal\r\n\x1b[7minverse\x1b[0m',
       );

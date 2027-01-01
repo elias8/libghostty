@@ -277,10 +277,8 @@ final class _TerminalViewState()
         return GestureDetector(
           behavior: .translucent,
           onTap: _attachment.requestFocus,
-          child: ColoredBox(
-            color: _theme.background.withValues(
-              alpha: _theme.backgroundOpacity,
-            ),
+          child: DecoratedBox(
+            decoration: _paddingDecoration(),
             child: Stack(
               fit: .expand,
               children: [
@@ -501,6 +499,21 @@ final class _TerminalViewState()
     _metrics = _measureMetrics(fontData: data);
     _syncLinkInteraction();
     setState(() {});
+  }
+
+  BoxDecoration _paddingDecoration() {
+    final padding = widget.padding;
+    final color = _theme.background.withValues(alpha: _theme.backgroundOpacity);
+    BorderSide side(double width) =>
+        width == 0 ? BorderSide.none : BorderSide(color: color, width: width);
+    return BoxDecoration(
+      border: Border(
+        left: side(padding.left),
+        top: side(padding.top),
+        right: side(padding.right),
+        bottom: side(padding.bottom),
+      ),
+    );
   }
 
   void _syncAppearance(TerminalView oldWidget, bool controllerChanged) {

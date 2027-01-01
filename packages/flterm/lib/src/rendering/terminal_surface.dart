@@ -10,18 +10,11 @@ import '../links/link_snapshot.dart';
 import 'atlas/atlas.dart';
 import 'atlas/sprite_buffer.dart';
 import 'atlas_pool.dart';
+import 'cursor_painter.dart';
 import 'frame_builder.dart';
 import 'kitty_image_cache.dart';
 import 'kitty_placement_cache.dart';
 import 'paint_state.dart';
-import 'painters/background_painter.dart';
-import 'painters/cursor_painter.dart';
-import 'painters/decoration_painter.dart';
-import 'painters/emoji_painter.dart';
-import 'painters/shaped_run_painter.dart';
-import 'painters/sprite_painter.dart';
-import 'painters/terminal_text_painter.dart';
-import 'painters/underline_painter.dart';
 
 typedef SurfaceGeometryCallback = SurfaceGeometry? Function(
   SurfaceMeasurement measurement,
@@ -69,15 +62,10 @@ final class TerminalSurface({
   final _state = PaintState(theme, metrics);
   final SpriteBuffer _sprites;
   final _kittyImageCache = KittyImageCache(onImageReady: onImageReady);
-  late final ShapedRunPainter _shapedRunPainter;
-  late final BackgroundPainter _backgroundPainter;
-  late final DecorationPainter _decorationPainter;
+  final _backgroundPaint = Paint();
+  final _contentPaint = Paint();
   late final KittyPlacementCache _kittyPlacementCache;
-  late EmojiPainter _emojiPainter;
-  late SpritePainter _spritePainter;
   late CursorPainter _cursorPainter;
-  late TerminalTextPainter _textPainter;
-  late UnderlinePainter _underlinePainter;
   late FrameBuilder _frameBuilder;
   late LinkSnapshot _linkSnapshot;
   var _lastCellHeight = 0.0;
@@ -103,14 +91,11 @@ final class TerminalSurface({
     _atlasLease = _atlasPool.acquireAtlas(_atlasConfig);
     final atlas = _atlasLease.atlas;
     _frameBuilder = FrameBuilder(atlas, _sprites, _state);
-    _shapedRunPainter = ShapedRunPainter(_sprites.shaped);
-    _backgroundPainter = BackgroundPainter(_state, _sprites);
-    _decorationPainter = DecorationPainter(_sprites);
     _kittyPlacementCache = KittyPlacementCache(
       state: _state,
       images: _kittyImageCache,
     );
-    _bindAtlas(atlas);
+    _cursorPainter = CursorPainter(_state, atlas);
   }
 
   bool get blinkVisible => _state.blinkVisible;
@@ -453,14 +438,6 @@ final class TerminalSurface({
     return fontChanged;
   }
 
-  void _bindAtlas(Atlas atlas) {
-    _textPainter = TerminalTextPainter(atlas, _sprites.wide, _sprites.regular);
-    _spritePainter = SpritePainter(atlas, _sprites);
-    _cursorPainter = CursorPainter(_state, atlas);
-    _emojiPainter = EmojiPainter(atlas, _sprites);
-    _underlinePainter = UnderlinePainter(atlas, _sprites);
-  }
-
   /// Acquires the atlas matching the current theme, metrics, and DPR.
   ///
   /// Returns whether the atlas changed.
@@ -486,17 +463,38 @@ final class TerminalSurface({
   }
 
   void _paint(Canvas canvas) {
-    _kittyPlacementCache.paintLayer(canvas, .belowBackground);
-    _backgroundPainter.paint(canvas);
-    _kittyPlacementCache.paintLayer(canvas, .belowText);
-    _underlinePainter.paint(canvas);
-    _textPainter.paint(canvas);
-    _shapedRunPainter.paint(canvas);
-    _spritePainter.paint(canvas);
+    final atlas = _atlasLease.atlas;
+    final inverseDpr = 1.0 / atlas.devicePixelRatio;
+    final hasKitty = _kittyPlacementCache.snapshots.isNotEmpty;
+    final size = Size(
+      _state.cols * _state.metrics.cellWidth,
+      _state.rows * _state.metrics.cellHeight,
+    );
+    _backgroundPaint.color = Color(_state.terminalBackgroundArgb)
+        .withValues(alpha: _state.theme.backgroundOpacity);
+    canvas.drawRect(Offset.zero & size, _backgroundPaint);
+    if (hasKitty) _kittyPlacementCache.paintLayer(canvas, .belowBackground);
+    _sprites.background.paint(canvas, _contentPaint);
+
+    if (hasKitty) _kittyPlacementCache.paintLayer(canvas, .belowText);
+    _sprites.underline.paint(
+      canvas,
+      atlas.decorationImage,
+      inverseDpr,
+      _contentPaint,
+    );
+    _sprites.paintText(canvas, atlas.textImage, inverseDpr);
+    _sprites.paintSprites(canvas, atlas.spriteImage, inverseDpr);
     _cursorPainter.paint(canvas);
-    _emojiPainter.paint(canvas);
-    _decorationPainter.paint(canvas);
-    _kittyPlacementCache.paintLayer(canvas, .aboveText);
+    _sprites.emoji.paint(
+      canvas,
+      atlas.emojiImage,
+      inverseDpr,
+      _contentPaint,
+      tinted: false,
+    );
+    _sprites.decoration.paint(canvas, _contentPaint);
+    if (hasKitty) _kittyPlacementCache.paintLayer(canvas, .aboveText);
   }
 
   void _prepare(Terminal terminal, {LinkSnapshot linkSnapshot = .empty}) {
@@ -534,7 +532,7 @@ final class TerminalSurface({
         ..configure(_state.rows, _state.cols)
         ..markAllRowsDirty();
     }
-    _bindAtlas(atlas);
+    _cursorPainter = CursorPainter(_state, atlas);
     previousBuilder.dispose();
     previousLease.release();
     _needsTerminalSync = true;

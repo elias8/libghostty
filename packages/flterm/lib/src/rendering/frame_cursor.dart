@@ -28,7 +28,7 @@ final class _CursorFrameBuilder(
     // terminal background when unset) so it contrasts with the cursor fill.
     final (cellFg, cellBg) = _resolveCellColors(cell);
     final glyphColor =
-        _state.theme.cursor.text?.resolve(
+        _state.theme.cursor.textColor?.resolve(
           cellForeground: cellFg,
           cellBackground: cellBg,
         ) ??

@@ -939,7 +939,7 @@ void main() {
           overrideTheme: theme.copyWith(
             cursor: const CursorTheme(
               color: DynamicColor.fixed(Color(0xFFFFFFFF)),
-              text: DynamicColor.fixed(Color(0xFFFF00FF)),
+              textColor: DynamicColor.fixed(Color(0xFFFF00FF)),
             ),
           ),
         );
