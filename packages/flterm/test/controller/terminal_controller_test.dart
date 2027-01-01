@@ -7,7 +7,6 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flterm/flterm.dart' as flterm;
 import 'package:flterm/src/controller/terminal_controller.dart';
 import 'package:flterm/src/foundation.dart';
-import 'package:flterm/src/input/input_message.dart';
 import 'package:flterm/src/input/selection_session.dart';
 import 'package:flterm/src/links/link_interaction.dart';
 import 'package:flutter/painting.dart' show EdgeInsets;
@@ -845,16 +844,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
         controller.onResize = (_, _) {
-          inputFor(binding).onMouseInput(
-            const MouseInput(
-              action: .press,
-              anyButtonPressed: true,
-              button: .left,
-              mods: Mods.none(),
-              pixelX: 4,
-              pixelY: 8,
-            ),
-          );
+          inputFor(binding).onMouseInput(const (
+            action: .press,
+            anyButtonPressed: true,
+            button: .left,
+            mods: Mods.none(),
+            pixelX: 4,
+            pixelY: 8,
+          ));
         };
 
         binding.handleResize(measurement(80, 24, dpr: 2));
@@ -962,26 +959,22 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .press,
-            anyButtonPressed: true,
-            button: .right,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: false,
-            button: null,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .press,
+          anyButtonPressed: true,
+          button: .right,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: false,
+          button: null,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
 
         expect(output, hasLength(2));
         expect(utf8.decode(output.last), startsWith('\x1b[<35;'));
@@ -992,27 +985,23 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: false,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 1000,
-            pixelY: 1000,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: false,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 1000,
+          pixelY: 1000,
+        ));
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .motion,
-            anyButtonPressed: true,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 1000,
-            pixelY: 1000,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .motion,
+          anyButtonPressed: true,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 1000,
+          pixelY: 1000,
+        ));
 
         expect(output, hasLength(1));
       });
@@ -1026,16 +1015,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onMouseInput(
-          const MouseInput(
-            action: .press,
-            anyButtonPressed: true,
-            button: .left,
-            mods: Mods.none(),
-            pixelX: 4,
-            pixelY: 8,
-          ),
-        );
+        inputFor(binding).onMouseInput(const (
+          action: .press,
+          anyButtonPressed: true,
+          button: .left,
+          mods: Mods.none(),
+          pixelX: 4,
+          pixelY: 8,
+        ));
 
         expect(utf8.decode(output.single), '\x1b[<0;8;16M');
       });
@@ -1050,16 +1037,14 @@ void main() {
           final output = <Uint8List>[];
           controller.onOutput = output.add;
 
-          inputFor(binding).onMouseInput(
-            const MouseInput(
-              action: .press,
-              anyButtonPressed: true,
-              button: .left,
-              mods: Mods.none(),
-              pixelX: 4,
-              pixelY: 8,
-            ),
-          );
+          inputFor(binding).onMouseInput(const (
+            action: .press,
+            anyButtonPressed: true,
+            button: .left,
+            mods: Mods.none(),
+            pixelX: 4,
+            pixelY: 8,
+          ));
 
           expect(utf8.decode(output.single), '\x1b[<0;4;8M');
         },
@@ -1089,16 +1074,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: true,
-            vertical: -1,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: true,
+          vertical: -1,
+        ));
 
         expect(utf8.decode(output.single), '\x1b[<64;4;2M');
       });
@@ -1108,16 +1091,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: true,
-            vertical: -3,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: true,
+          vertical: -3,
+        ));
 
         expect(output, hasLength(1));
       });
@@ -1131,16 +1112,14 @@ void main() {
           final output = <Uint8List>[];
           controller.onOutput = output.add;
 
-          inputFor(binding).onScrollInput(
-            const ScrollInput(
-              horizontal: 0,
-              mods: Mods.none(),
-              pixelX: 24,
-              pixelY: 16,
-              reportMouse: false,
-              vertical: -1,
-            ),
-          );
+          inputFor(binding).onScrollInput(const (
+            horizontal: 0,
+            mods: Mods.none(),
+            pixelX: 24,
+            pixelY: 16,
+            reportMouse: false,
+            vertical: -1,
+          ));
 
           expect(output, isEmpty);
         },
@@ -1152,16 +1131,14 @@ void main() {
         final output = <Uint8List>[];
         controller.onOutput = output.add;
 
-        inputFor(binding).onScrollInput(
-          const ScrollInput(
-            horizontal: 0,
-            mods: Mods.none(),
-            pixelX: 24,
-            pixelY: 16,
-            reportMouse: false,
-            vertical: -1,
-          ),
-        );
+        inputFor(binding).onScrollInput(const (
+          horizontal: 0,
+          mods: Mods.none(),
+          pixelX: 24,
+          pixelY: 16,
+          reportMouse: false,
+          vertical: -1,
+        ));
 
         expect(output, isEmpty);
       });
